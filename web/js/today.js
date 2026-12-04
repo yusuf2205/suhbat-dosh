@@ -52,6 +52,17 @@ export async function openToday() {
       ...section('today.waiting', r.waiting.map((w) => row(
         h('button', { class: 'today-main', type: 'button', onclick: () => go(w.chat_id, w.message_id) }, h('b', { class: 'ellipsis' }, chatName(w.chat_id) || '…'), h('span', { class: 'today-wait' }, waitLabel(w.at))),
         w.kind === 'text' ? w.text : previewText({ kind: w.kind, text: w.text })))),
+      ...section('today.approve', (r.approve || []).map((a) => row(
+        h('button', { class: 'today-main', type: 'button', onclick: () => go(a.chat_id, a.message_id) }, h('b', { class: 'ellipsis' }, `\u{1F4DD} ${[a.title, a.amount].filter(Boolean).join(' · ')}`)),
+        chatName(a.chat_id)))),
+      ...section('today.awaiting', (r.awaiting || []).map((a) => row(
+        h('button', { class: 'today-main', type: 'button', onclick: () => go(a.chat_id, a.message_id) }, h('b', { class: 'ellipsis' }, chatName(a.chat_id) || '…'), h('span', { class: `today-wait${a.due_at < Date.now() ? ' bad' : ''}` }, dueLabel(a.due_at))),
+        a.text,
+        [h('button', { class: 'btn small secondary', type: 'button', onclick: () => import('./awaits.js').then((w) => w.nudge(a.chat_id, a.message_id)) }, t('await.nudge'))]))),
+      ...section('today.acks', (r.acks || []).map((a) => row(
+        h('button', { class: 'today-main', type: 'button', onclick: () => go(a.chat_id, a.message_id) }, h('b', { class: 'ellipsis' }, chatName(a.chat_id) || '…')),
+        a.text,
+        [h('button', { class: 'btn small', type: 'button', onclick: async () => { await api('POST', `/api/messages/${a.message_id}/ack`, {}).catch((e) => toast(errText(e.code))); load(); } }, t('ack.button'))]))),
       ...section('today.tasks', r.tasks.map((k) => row(
         h('button', { class: 'today-main', type: 'button', onclick: () => go(k.chat_id, k.message_id) }, h('b', { class: 'ellipsis' }, k.title), h('span', { class: `today-wait${k.due_at < Date.now() ? ' bad' : ''}` }, dueLabel(k.due_at))),
         chatName(k.chat_id),

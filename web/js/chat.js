@@ -10,6 +10,9 @@ import { eventNode, openEventCreate } from './events.js';
 import { miniNode, openMiniCreate } from './mini.js';
 import { openTaskCreate, openTasks, taskNode } from './tasks.js';
 import { dealNode, openDealCreate } from './deals.js';
+import { approvalNode, openApprovalCreate } from './approvals.js';
+import { ackMenuItem, ackNode } from './acks.js';
+import { awaitChip, canAwait, openAwaitMenu } from './awaits.js';
 import { openDigest } from './digest.js';
 import { noteNode, openNoteCreate } from './notes.js';
 import { firstUrl, linkCard } from './linkcard.js';
@@ -700,6 +703,7 @@ function renderComposer() {
       ...(featureOn('mini') ? [{ label: t('mini.new'), onClick: () => openMiniCreate(S.active) }] : []),
       ...(featureOn('tasks') ? [{ label: t('task.new'), onClick: () => openTaskCreate(S.active) }] : []),
       ...(featureOn('deals') ? [{ label: t('deal.new'), onClick: () => openDealCreate(S.active) }] : []),
+      ...(!isSecret(activeChat()) && activeChat()?.imported !== 'tgbridge' && activeChat()?.type !== 'channel' && !activeChat()?.saved ? [{ label: t('appr.new'), onClick: () => openApprovalCreate(S.active) }] : []),
       ...(featureOn('notes') ? [{ label: t('note.new'), onClick: () => openNoteCreate(S.active) }] : []),
       { label: t('vnote.title'), onClick: async () => {
         const chatId = S.active;
@@ -1401,7 +1405,7 @@ function renderMessages() {
       dividerDone = true;
     }
     const sig = JSON.stringify([m.text, m.edited_at, m.tg_deleted, m.tg_prev?.length, m.deal && JSON.stringify(m.deal), m.forward_note, m.forward_path?.length, m.reactions, m.pending, m.upload?.state, m.failed, m.reply_to?.text, m.forward_from,
-      m.file?.id, m.file?.thumb, grp && grp.map((x) => [x.id, x.file?.id, x.file?.thumb, x.pending, x.upload?.state, Math.round(((x.upload?.loaded || 0) / (x.file?.size || 1)) * 20), selected.has(x.id)]), m.markup, m.poll, m.event, m.mini, m.task, m.note, m.urgent, autoOn(c.id), m.once, m.live_until, m.comments, c.comments, m.topic_id, m.import_author, m.transcript, m.replies, cfg.transcribe, m.access_until, S.users.get(m.sender_id)?.name, aliasSig(c, m.sender_id), c.type, highlightId === m.id, S.me.id, selectMode, selected.has(m.id)]);
+      m.file?.id, m.file?.thumb, grp && grp.map((x) => [x.id, x.file?.id, x.file?.thumb, x.pending, x.upload?.state, Math.round(((x.upload?.loaded || 0) / (x.file?.size || 1)) * 20), selected.has(x.id)]), m.markup, m.poll, m.event, m.mini, m.task, m.note, m.approval, m.ack, c.my_role, S.awaits.get(m.id), m.urgent, autoOn(c.id), m.once, m.live_until, m.comments, c.comments, m.topic_id, m.import_author, m.transcript, m.replies, cfg.transcribe, m.access_until, S.users.get(m.sender_id)?.name, aliasSig(c, m.sender_id), c.type, highlightId === m.id, S.me.id, selectMode, selected.has(m.id)]);
     const entry = cached(`m:${m.id}`, sig, () => buildMessage(m, c));
     entry.status && updateStatus(entry, m, c);
     want.push(entry);
@@ -1492,9 +1496,10 @@ function buildMessage(m, c) {
   if (m.kind === 'event' && m.event) bubble.append(eventNode(m));
   if (m.kind === 'task' && m.task) bubble.append(taskNode(m));
   if (m.kind === 'deal' && m.deal) bubble.append(dealNode(m));
+  if (m.kind === 'approval' && m.approval) bubble.append(approvalNode(m));
   if (m.kind === 'note' && m.note) bubble.append(noteNode(m));
   if (m.kind === 'miniapp' && m.mini) bubble.append(miniNode(m));
-  else if ((m.kind === 'poll' && m.poll) || (m.kind === 'event' && m.event) || (m.kind === 'task' && m.task) || (m.kind === 'deal' && m.deal) || (m.kind === 'note' && m.note)) { /* the card shows the text */ }
+  else if ((m.kind === 'poll' && m.poll) || (m.kind === 'event' && m.event) || (m.kind === 'task' && m.task) || (m.kind === 'deal' && m.deal) || (m.kind === 'approval' && m.approval) || (m.kind === 'note' && m.note)) { /* the card shows the text */ }
   else if (m.kind === 'sticker' || m.kind === 'secret') { /* shown above */ }
   else if (m.kind === 'location') bubble.append(locationNode(m));
   else if (m.kind === 'contact') bubble.append(contactNode(m));
@@ -1504,6 +1509,7 @@ function buildMessage(m, c) {
   if (m.kind === 'text' && !c.secret && m.text && typeof m.id === 'number') { const card = linkCard(firstUrl(m.text)); if (card) bubble.append(card); }
   if (c.comments && c.type === 'channel' && typeof m.id === 'number' && !m.pending) bubble.append(commentsButton(m));
   if (m.markup?.inline_keyboard) bubble.append(keyboardNode(m));
+  if (m.ack) bubble.append(ackNode(m, c));
   const reacts = Object.entries(m.reactions || {});
   if (reacts.length) {
     bubble.append(h('div', { class: 'reactions' }, reacts.map(([emoji, ids]) =>
@@ -1518,6 +1524,7 @@ function buildMessage(m, c) {
     bubble.append(h('button', { class: 'thread-chip', type: 'button', onclick: () => openThread(m, c) }, `\u21a9 ${repliesLabel(m.replies)}`));
   }
   const status = mine ? h('span', { class: 'tick' }) : null;
+  if (mine && S.awaits.has(m.id)) bubble.append(awaitChip(m));
   if (m.tg_deleted) bubble.append(h('div', { class: 'tg-gone' }, `\u{1F5D1} ${t('br.deleted_in_tg')}`));
   if (m.tg_prev?.length) bubble.append(h('details', { class: 'tg-prev' }, h('summary', null, t('br.was_edited')), ...m.tg_prev.map((p) => h('div', { class: 'tg-prev-v' }, h('small', { class: 'muted' }, fmtTime(p.at)), ` ${p.text}`))));
   bubble.append(h('div', { class: 'meta' }, m.edited_at ? h('span', null, t('chat.edited')) : null, h('span', null, fmtTime(m.created_at)), status));
@@ -1840,6 +1847,8 @@ function messageMenu(anchor, m) {
   if (typeof m.id === 'number') {
     if (!mine) more.push({ icon: 'flag', label: t('msg.report'), danger: true, onClick: () => reportMenu(anchor, m) });
     if (!isSecret(c) && c.can_post && ['text', 'image', 'video', 'file', 'voice', 'audio'].includes(m.kind)) more.push(...(featureOn('tasks') ? [{ icon: 'tasks', label: t('task.make'), onClick: () => openTaskCreate(c.id, m) }] : []), ...(featureOn('deals') ? [{ icon: 'check', label: t('deal.make'), onClick: () => openDealCreate(c.id, m) }] : []));
+    if (!isSecret(c) && canAwait(m, c)) more.push({ icon: 'clock', label: t('await.menu'), onClick: () => openAwaitMenu(anchor, m) });
+    if (!isSecret(c)) { const ack = ackMenuItem(m, c); if (ack) more.push(ack); }
     more.push({ icon: 'bell', label: t('msg.remind'), onClick: () => pickTime(anchor, (ts) => remind(previewText(m).slice(0, 300), c.id, ts).catch((e) => toast(errText(e.code)))) });
     items.push({ icon: 'selectc', label: t('msg.select'), onClick: () => enterSelect(m.id) });
   }
@@ -1879,6 +1888,7 @@ function messageMenu(anchor, m) {
 }
 
 on('open-chat', (id) => openChat(id));
+on('awaits', () => { if (view && S.active) renderMessages(); });
 on('jump', ({ chatId, msgId }) => jumpTo(chatId, msgId));
 on('visibility', () => markRead());
 

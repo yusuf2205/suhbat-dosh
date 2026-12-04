@@ -4,6 +4,7 @@ import { t, errText, getLang } from './i18n.js';
 import { S, fire, on, chatTitle } from './state.js';
 import { api } from './net.js';
 import { modal, toast } from './ui.js';
+import { guessDue } from '../../shared/duetext.js';
 
 const loc = () => (getLang() === 'uz' ? 'uz-UZ' : 'ru-RU');
 const nameOf = (id) => (id === S.me.id ? t('task.me') : S.users.get(id)?.name || '');
@@ -51,7 +52,16 @@ export function openTaskCreate(chatId, source = null) {
   // in a conversation with one person the likely answer is "that person", or "me" in Saved messages
   if (chat?.saved) who.value = String(S.me.id);
   else if (chat?.type === 'direct' && chat.peer) who.value = String(chat.peer.id);
+  if (source?.self) who.value = String(S.me.id);   // my own voice note: a task for myself
   const due = h('input', { class: 'input', type: 'datetime-local', 'aria-label': t('task.due') });
+  // "завтра до обеда отправить договор": the time goes into the field, the rest becomes the title
+  const guess = source?.text ? guessDue(source.text) : null;
+  const guessNote = guess ? h('small', { class: 'task-guess' }, t('task.from_text')) : null;
+  if (guess) {
+    due.value = toLocalInput(new Date(guess.at));
+    if (guess.rest) title.value = guess.rest.slice(0, 200);
+    due.addEventListener('input', () => guessNote.remove(), { once: true });
+  }
   const quick = h('div', { class: 'task-quick' });
   const setIn = (fn) => { const d = fn(new Date()); due.value = toLocalInput(d); };
   const at = (days, hour) => (d) => { d.setDate(d.getDate() + days); d.setHours(hour, 0, 0, 0); return d; };
@@ -64,7 +74,7 @@ export function openTaskCreate(chatId, source = null) {
   const err = h('div', { class: 'err', role: 'alert' });
   const win = modal({
     title: t('task.new'),
-    body: [title, h('label', { class: 'field' }, h('span', null, t('task.assignee')), who), h('label', { class: 'field' }, h('span', null, t('task.due')), due), quick, err,
+    body: [title, h('label', { class: 'field' }, h('span', null, t('task.assignee')), who), h('label', { class: 'field' }, h('span', null, t('task.due')), due), guessNote, quick, err,
       h('button', { class: 'btn', type: 'button', onclick: async () => {
         if (!title.value.trim()) { err.textContent = t('task.need_title'); return; }
         const ts = due.value ? new Date(due.value).getTime() : null;
@@ -80,7 +90,7 @@ export function openTaskCreate(chatId, source = null) {
 }
 
 // ---------------------------------------------------------------- "My tasks"
-const TABS = ['mine', 'given', 'free', 'done'];
+const TABS = ['mine', 'given', 'wait', 'approve', 'free', 'done'];
 export async function openTasks() {
   let tab = 'mine';
   const tabs = h('div', { class: 'poll-tabs task-tabs', role: 'tablist' });
@@ -89,6 +99,7 @@ export async function openTasks() {
   const load = async () => {
     clear(tabs).append(...TABS.map((k) => h('button', { class: 'chip', type: 'button', role: 'tab', 'aria-pressed': String(tab === k), onclick: () => { tab = k; load(); } }, t(`task.tab_${k}`))));
     clear(list).append(h('p', { class: 'muted' }, t('net.connecting')));
+    if (tab === 'wait' || tab === 'approve') { await (tab === 'wait' ? listAwaits : listApprovals)(list, win, load); return; }
     const r = await call('GET', `/api/tasks?scope=${tab}`);
     clear(list);
     if (!r) return;
@@ -106,6 +117,40 @@ export async function openTasks() {
     }
   };
   load();
+}
+
+const chatName = (id, fallback = '') => (S.chats.get(id) ? chatTitle(S.chats.get(id)) : fallback);
+const jump = (win, chatId, messageId) => { win.close(); import('./chat.js').then((c) => c.jumpTo(chatId, messageId)); };
+
+/** "Жду ответа": my marks nobody has answered yet. */
+async function listAwaits(list, win, reload) {
+  const r = await call('GET', '/api/awaits');
+  clear(list);
+  const open = (r?.awaits || []).filter((a) => !a.answered_at);
+  if (!open.length) { list.append(h('p', { class: 'muted drive-empty' }, t('task.none_wait'))); return; }
+  const { nudge } = await import('./awaits.js');
+  for (const a of open) {
+    const late = a.due_at < Date.now();
+    list.append(h('div', { class: `task-row${late ? ' overdue' : ''}` },
+      h('button', { class: 'task-row-main', type: 'button', onclick: () => jump(win, a.chat_id, a.message_id) },
+        h('b', { class: 'ellipsis' }, a.text || '…'),
+        h('small', { class: 'muted ellipsis' }, [chatName(a.chat_id, a.chat_title), dueLabel(a.due_at)].filter(Boolean).join(' · '))),
+      h('button', { class: 'btn small secondary', type: 'button', onclick: () => nudge(a.chat_id, a.message_id) }, t('await.nudge')),
+      h('button', { class: 'btn small secondary', type: 'button', onclick: async () => { await call('DELETE', `/api/messages/${a.message_id}/await`); S.awaits?.delete(a.message_id); fire('awaits'); reload(); } }, t('await.drop'))));
+  }
+}
+
+/** Requests waiting for my decision, then my own still in progress. */
+async function listApprovals(list, win) {
+  const r = await call('GET', '/api/approvals');
+  clear(list);
+  if (!r || (!r.mine.length && !r.sent.length)) { list.append(h('p', { class: 'muted drive-empty' }, t('task.none_approve'))); return; }
+  const row = (a, sub) => h('div', { class: 'task-row' },
+    h('button', { class: 'task-row-main', type: 'button', onclick: () => jump(win, a.chat_id, a.message_id) },
+      h('b', { class: 'ellipsis' }, [a.title, a.amount].filter(Boolean).join(' · ')),
+      h('small', { class: 'muted ellipsis' }, [chatName(a.chat_id), sub].filter(Boolean).join(' · '))));
+  if (r.mine.length) list.append(h('h3', null, t('today.approve')), ...r.mine.map((a) => row(a, nameOf(a.creator_id))));
+  if (r.sent.length) list.append(h('h3', null, t('appr.badge')), ...r.sent.map((a) => row(a, t('appr.waiting', { name: nameOf(a.current) }))));
 }
 
 // ---------------------------------------------------------------- counter for the rail

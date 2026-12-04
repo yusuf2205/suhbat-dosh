@@ -2081,6 +2081,45 @@ button.nbx-row { cursor: pointer; }
 .deal-bar i { display: block; height: 100%; background: var(--brand); border-radius: 3px; transition: width .3s; }
 .deal-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .deal.done .deal-title { text-decoration: line-through; opacity: .7; }
+/* "Жду ответа": the author's private chip under the message */
+.await-chip { display: inline-flex; align-items: center; margin-top: 6px; padding: 3px 10px; border-radius: 999px; border: 0; font: inherit; font-size: .78rem; font-weight: 600; cursor: pointer; background: rgba(127, 127, 127, .16); color: inherit; }
+.await-chip.late { background: color-mix(in srgb, #d97706 24%, transparent); color: #8a3f04; }
+.await-chip.ok { background: color-mix(in srgb, #2e9e57 22%, transparent); color: #14632f; }
+:root[data-theme='dark'] .await-chip.late { color: #fbbf72; }
+:root[data-theme='dark'] .await-chip.ok { color: #86efac; }
+/* "Ознакомлен" */
+.ack { display: grid; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(127, 127, 127, .25); min-width: min(240px, 66vw); }
+.ack-badge { font-size: .76rem; font-weight: 700; color: var(--brand-text); }
+.msg.out .bubble .ack-badge { color: inherit; opacity: .8; }
+.ack-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.ack-ok { font-size: .84rem; font-weight: 600; color: #2e9e57; }
+.ack-list h3 { margin: 12px 0 4px; font-size: .86rem; color: var(--muted); }
+.ack-list .btn { margin-top: 10px; width: 100%; }
+.ack-person { display: flex; justify-content: space-between; gap: 10px; padding: 7px 2px; border-bottom: 1px solid var(--line, rgba(128, 128, 128, .2)); }
+/* approvals */
+.appr { display: grid; gap: 8px; min-width: min(270px, 72vw); padding: 2px 0; }
+.appr-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.appr-state { padding: 2px 10px; border-radius: 999px; font-size: .76rem; font-weight: 700; background: color-mix(in srgb, #d97706 22%, transparent); color: #8a3f04; }
+.appr-state.ok { background: color-mix(in srgb, #2e9e57 22%, transparent); color: #14632f; }
+.appr-state.no { background: color-mix(in srgb, #d6453d 20%, transparent); color: #9b1c1c; }
+:root[data-theme='dark'] .appr-state { color: #fbbf72; }
+:root[data-theme='dark'] .appr-state.ok { color: #86efac; }
+:root[data-theme='dark'] .appr-state.no { color: #fca5a5; }
+.appr-title { display: flex; justify-content: space-between; align-items: baseline; gap: 4px 12px; flex-wrap: wrap; font-weight: 700; font-size: 1.02rem; overflow-wrap: anywhere; }
+.appr-amount { white-space: nowrap; }
+.appr-steps { display: grid; gap: 4px; }
+.appr-step { display: flex; align-items: center; gap: 10px; }
+.appr-who { display: grid; min-width: 0; }
+.appr-dot { flex: none; width: 24px; height: 24px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: .78rem; font-weight: 700; background: rgba(127, 127, 127, .18); }
+.appr-step.now .appr-dot { background: #d97706; color: #fff; }
+.appr-step.approved .appr-dot { background: #2e9e57; color: #fff; }
+.appr-step.rejected .appr-dot { background: #d6453d; color: #fff; }
+.appr-reason { padding: 6px 10px; border-radius: 10px; background: color-mix(in srgb, #d6453d 14%, transparent); font-size: .9rem; overflow-wrap: anywhere; }
+.appr-pick { display: grid; gap: 4px; margin-top: 6px; max-height: 40vh; overflow: auto; }
+.appr-pick-row { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--line, rgba(128, 128, 128, .25)); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.appr-pick-row.on { border-color: var(--brand); background: var(--brand-soft); }
+.appr-pick-row.on .appr-dot { background: var(--brand); color: var(--brand-ink); }
+.task-guess { display: block; margin-top: -4px; color: #b45309; }
 .today h3 { margin: 14px 0 6px; font-size: .86rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
 .today-row { display: grid; gap: 2px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .today-main { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; width: 100%; border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }

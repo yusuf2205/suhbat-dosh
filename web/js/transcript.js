@@ -7,6 +7,7 @@ import { api } from './net.js';
 import { popMenu, toast } from './ui.js';
 import { hasMinutes, minutesText, summarize } from '../../shared/minutes.js';
 import { openTaskCreate } from './tasks.js';
+import { featureOn } from './features.js';
 
 const UNSURE = 0.55;
 
@@ -65,6 +66,8 @@ export function transcriptNode(m, enabled) {
   const box = h('div', { class: 'tr-box done' }, body,
     h('small', { class: 'tr-note muted' }, anyUnsure ? t('tr.note_unsure') : t('tr.note')),
     h('div', { class: 'tr-actions' }, copy,
+      tr.text && featureOn('tasks') && S.chats.get(m.chat_id)?.can_post
+        ? h('button', { class: 'btn link', type: 'button', onclick: () => openTaskCreate(m.chat_id, { id: m.id, text: tr.text, self: m.sender_id === S.me.id }) }, t('tr.to_task')) : null,
       tr.text.length >= 160 ? h('button', { class: 'btn link', type: 'button', onclick: (e) => {
         if (mins) { mins.remove(); mins = null; return; }
         mins = minutesNode(m, tr);

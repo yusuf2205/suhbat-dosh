@@ -1,4 +1,5 @@
 // User-facing extras: chat folders, scheduled messages & reminders, polls, global search, data export.
+import { awaitStillOpen } from './awaits.js';
 import express from 'express';
 import { config } from './config.js';
 import { q, tx } from './db.js';
@@ -191,6 +192,7 @@ function runDue() {
       const user = getUser(s.user_id);
       if (!user || user.banned_at) continue;
       if (s.kind === 'reminder') {
+        if (s.ref?.startsWith('await:') && !awaitStillOpen(s.ref)) continue;   // answered in the meantime
         serviceMessage(s.user_id, `⏰ Напоминание: ${s.text}`);
       } else if (membership(s.chat_id, s.user_id)) {
         const chat = q.get('SELECT * FROM chats WHERE id = ?', s.chat_id);

@@ -140,6 +140,32 @@ export function dealOut(row) {
   };
 }
 
+/** People asked to confirm a "Ознакомлен" message: members who are not bots, without the author. */
+export const ackAskedIds = (m) => q.all(
+  `SELECT mb.user_id FROM members mb JOIN users u ON u.id = mb.user_id
+   WHERE mb.chat_id = ? AND mb.banned = 0 AND u.is_bot = 0 AND mb.user_id != ?`, m.chat_id, m.sender_id ?? 0).map((r) => r.user_id);
+
+export function ackOut(row) {
+  const asked = new Set(ackAskedIds(row));
+  const by = q.all('SELECT user_id FROM message_acks WHERE message_id = ? ORDER BY at', row.id).map((r) => r.user_id).filter((id) => asked.has(id));
+  return { by, total: asked.size };
+}
+
+export const approvalSteps = (id) => q.all('SELECT pos, user_id, decision, at FROM approval_steps WHERE approval_id = ? ORDER BY pos', id);
+export const currentStep = (steps) => steps.find((s) => !s.decision) || null;
+
+export function approvalOut(row) {
+  const a = q.get('SELECT * FROM approvals WHERE message_id = ?', row.id);
+  if (!a) return null;
+  const steps = approvalSteps(a.id);
+  const cur = a.status === 'pending' ? currentStep(steps) : null;
+  return {
+    id: a.id, title: a.title, amount: a.amount, status: a.status, reason: a.reason, creator_id: a.creator_id,
+    created_at: a.created_at, decided_at: a.decided_at, current: cur ? cur.user_id : null,
+    steps: steps.map((s) => ({ user_id: s.user_id, name: s.user_id ? q.get('SELECT name FROM users WHERE id = ?', s.user_id)?.name || '' : '', decision: s.decision, at: s.at })),
+  };
+}
+
 export function miniOut(row) {
   const a = q.get('SELECT * FROM mini_apps WHERE message_id = ?', row.id);
   if (!a) return null;
@@ -228,6 +254,8 @@ export function messageOut(row) {
     mini: row.kind === 'miniapp' ? miniOut(row) : null,
     task: row.kind === 'task' ? taskOut(row) : null,
     deal: row.kind === 'deal' ? dealOut(row) : null,
+    ...(row.kind === 'approval' ? { approval: approvalOut(row) } : {}),
+    ...(row.need_ack ? { ack: ackOut(row) } : {}),
     note: row.kind === 'note' ? noteOut(row) : null,
     ...(row.urgent ? { urgent: true } : {}),
     ...(row.once ? { once: { views: q.all('SELECT user_id FROM once_views WHERE message_id = ?', row.id).map((r) => r.user_id) } } : {}),

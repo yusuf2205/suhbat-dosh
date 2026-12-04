@@ -10,6 +10,7 @@ import { openCalendar } from './events.js';
 import { openNearby } from './nearby.js';
 import { openScanner } from './scanner.js';
 import { openTasks, refreshTaskCount } from './tasks.js';
+import { loadAwaits } from './awaits.js';
 import { focusOn, openFocus } from './focus.js';
 import { openRooms, roomsLive } from './rooms.js';
 import { openSelfNotes } from './selfnotes.js';
@@ -44,6 +45,7 @@ export function mount(node) {
     on('gcalls', render);
     on('focus', render);
     if (featureOn('tasks')) refreshTaskCount();
+    loadAwaits();
   }
   render();
 }

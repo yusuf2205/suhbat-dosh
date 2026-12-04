@@ -2,6 +2,8 @@
 import express from 'express';
 import { q } from './db.js';
 import { now } from './util.js';
+import { myAwaits } from './awaits.js';
+import { approvalsFor } from './approvals.js';
 
 export const today = express.Router();
 
@@ -45,8 +47,23 @@ export function todayFor(uid) {
      WHERE e.canceled = 0 AND e.start_at BETWEEN ? AND ? AND COALESCE(r.status, '') != 'no' ORDER BY e.start_at LIMIT 10`, uid, uid, t, t + 36 * 3600_000,
   );
 
-  const count = waiting.length + tasks.length + deals.length + confirm.length + events.length;
-  return { waiting, tasks, deals, confirm, events, count, at: t };
+  // "Жду ответа": my marks that nobody has answered yet
+  const awaiting = myAwaits(uid).filter((a) => !a.answered_at).slice(0, 15)
+    .map((a) => ({ id: a.id, chat_id: a.chat_id, message_id: a.message_id, due_at: a.due_at, text: clip(q.get('SELECT text FROM messages WHERE id = ?', a.message_id)?.text, 90) }));
+
+  // requests whose turn to decide is mine
+  const approve = approvalsFor(uid).mine.slice(0, 15);
+
+  // announcements I am asked to confirm (the last month)
+  const acks = q.all(
+    `SELECT m.id AS message_id, m.chat_id, m.text, m.created_at AS at FROM messages m JOIN members mem ON mem.chat_id = m.chat_id AND mem.user_id = ? AND mem.banned = 0
+     WHERE m.need_ack = 1 AND m.created_at > ? AND (m.sender_id IS NULL OR m.sender_id != ?)
+       AND NOT EXISTS (SELECT 1 FROM message_acks a WHERE a.message_id = m.id AND a.user_id = ?)
+     ORDER BY m.created_at DESC LIMIT 10`, uid, t - 30 * DAY, uid, uid,
+  ).map((r) => ({ ...r, text: clip(r.text, 90) }));
+
+  const count = waiting.length + tasks.length + deals.length + confirm.length + events.length + awaiting.length + approve.length + acks.length;
+  return { waiting, tasks, deals, confirm, events, awaiting, approve, acks, count, at: t };
 }
 
 today.get('/today', (req, res) => res.json(todayFor(req.user.id)));
