@@ -98,8 +98,8 @@ export async function sendTelegramButtons(tgId, text, rows = null) {
 }
 /** The menu of "/" commands: for everybody, or only in one chat (the main administrator's). */
 export async function setTelegramCommands(commands, chatId = null) {
-  if (!telegramEnabled()) return;
-  try { await tg('setMyCommands', { commands, scope: chatId ? { type: 'chat', chat_id: String(chatId) } : { type: 'all_private_chats' } }); } catch (e) { log('warn', 'telegram commands not set', { err: e.message }); }
+  if (!telegramEnabled()) return true;
+  try { await tg('setMyCommands', { commands, scope: chatId ? { type: 'chat', chat_id: String(chatId) } : { type: 'all_private_chats' } }); return true; } catch (e) { log('warn', 'telegram commands not set', { err: e.message }); return false; }
 }
 export async function editTelegramMessage(tgId, messageId, text, rows = null) {
   if (!telegramEnabled() || !tgId || !messageId) return;

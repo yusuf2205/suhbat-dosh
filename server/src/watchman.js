@@ -498,13 +498,19 @@ async function onTelegramCommand(tgId, text) {
   return answer(user, text);
 }
 
+/** The "/" menus in Telegram; tried again until Telegram is reached (the connection drops now and then). */
+async function telegramMenus(left = 30) {
+  let ok = await setTelegramCommands(USER_COMMANDS);
+  for (const u of owners()) if (telegramOf(u)) ok = (await setTelegramCommands(ADMIN_COMMANDS, telegramOf(u))) && ok;
+  if (!ok && left > 0) setTimeout(() => telegramMenus(left - 1), 60_000).unref();
+}
+
 export function startWatchman() {
   if (!enabled()) return;
   ensureWatchman();
   wireWatchmanCallbacks({ callback: onCallback });
   wireTelegramWatchman({ callback: onTelegramCallback, command: onTelegramCommand });
-  setTelegramCommands(USER_COMMANDS);
-  for (const u of owners()) if (telegramOf(u)) setTelegramCommands(ADMIN_COMMANDS, telegramOf(u));
+  telegramMenus();
   // the bridge needs a few minutes after a start to connect everybody
   setTimeout(() => { runWatch(); setInterval(runWatch, every()).unref(); }, Number(process.env.WATCHMAN_FIRST_MS) || 6 * 60_000).unref();
 }
