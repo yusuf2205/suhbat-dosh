@@ -87,6 +87,25 @@ export async function notifyTelegram(tgId, text) {
   try { await send(String(tgId), String(text).slice(0, 3500)); } catch { /* blocked the bot, or no network: the in-app message is still there */ }
 }
 
+// the watchman agent writes to the main administrator here too, with its permission buttons
+let watchman = { callback: null, command: null };
+export function wireTelegramWatchman(h) { watchman = h; }
+const inline = (rows) => ({ inline_keyboard: rows || [] });
+/** Returns the number of the message, or null when it could not be sent (no network, the bot is blocked). */
+export async function sendTelegramButtons(tgId, text, rows = null) {
+  if (!telegramEnabled() || !tgId) return null;
+  try { return (await send(String(tgId), String(text).slice(0, 3500), { reply_markup: inline(rows) })).message_id; } catch { return null; }
+}
+/** The menu of "/" commands: for everybody, or only in one chat (the main administrator's). */
+export async function setTelegramCommands(commands, chatId = null) {
+  if (!telegramEnabled()) return;
+  try { await tg('setMyCommands', { commands, scope: chatId ? { type: 'chat', chat_id: String(chatId) } : { type: 'all_private_chats' } }); } catch (e) { log('warn', 'telegram commands not set', { err: e.message }); }
+}
+export async function editTelegramMessage(tgId, messageId, text, rows = null) {
+  if (!telegramEnabled() || !tgId || !messageId) return;
+  try { await tg('editMessageText', { chat_id: String(tgId), message_id: messageId, text: String(text).slice(0, 3500), reply_markup: inline(rows) }); } catch { /* too old, unchanged or no network */ }
+}
+
 function confirmText(row) {
   return `Подтвердить вход в Suhbat-dosh? / Suhbat-dosh’ga kirishni tasdiqlaysizmi?\n\n` +
     `Устройство: ${row.device || '—'}\nIP: ${row.ip || '—'}\nВремя: ${new Date(row.created_at).toISOString().replace('T', ' ').slice(0, 19)} UTC\n\n` +
@@ -183,6 +202,11 @@ async function onMessage(m) {
     try { await sendUpdate(chatId); } catch (e) { log('warn', 'update send failed', { err: String(e.message).slice(0, 100) }); await send(chatId, 'Не удалось отправить файл. Откройте suhbat-dosh.uz/download в браузере.'); }
     return undefined;
   }
+  if (/^\//.test(m.text || '')) {
+    // null: not a command of the watchman (/start, /update) or the watchman is off
+    const answer = await watchman.command?.(String(m.from.id), m.text);
+    if (answer) return void send(chatId, answer.text.slice(0, 3500), answer.rows ? { reply_markup: inline(answer.rows) } : {});
+  }
   const start = /^\/start(?:\s+([A-Za-z0-9_-]{10,64}))?/.exec(m.text || '');
   if (!start) return void send(chatId, T.help);
   if (!start[1]) return void send(chatId, T.help);
@@ -203,6 +227,12 @@ async function onMessage(m) {
 }
 
 async function onCallback(cb) {
+  if (String(cb.data || '').startsWith('w:')) {
+    await tg('answerCallbackQuery', { callback_query_id: cb.id }).catch(() => {});
+    // only a press in the person's own private chat with the bot counts
+    if (cb.message?.chat?.type === 'private' && String(cb.message.chat.id) === String(cb.from.id)) await watchman.callback?.(String(cb.from.id), cb.message.message_id, cb.data);
+    return;
+  }
   const m = /^([yn]):(\d+)$/.exec(cb.data || '');
   if (!m) return;
   const row = q.get('SELECT * FROM login_tokens WHERE id = ?', Number(m[2]));

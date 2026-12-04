@@ -42,6 +42,10 @@ export async function bridgeAvailable() {
   health = { at: Date.now(), ok };
   return ok;
 }
+/** Used by the watchman, only after the administrator allowed it: copy the history again / restart the bridge container. */
+export async function bridgeBackfill(uid) { return call('POST', '/backfill', uid); }
+export async function bridgeRestart() { return call('POST', '/restart', 0); }
+
 export const bridgeReady = () => { bridgeAvailable(); return health.ok; };
 
 async function call(method, path, uid, body) {
@@ -97,23 +101,31 @@ function stateOf(req) {
   };
 }
 
+/** BRIDGE_GROUPS_PAUSED_USERS (ids, comma-separated): for these people the copying of groups and channels is on pause: nothing new is taken in, what was copied stays. */
+const pausedUsers = () => String(process.env.BRIDGE_GROUPS_PAUSED_USERS || '').split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0);
+const groupsPaused = (uid) => pausedUsers().includes(Number(uid));
+/** May this chat be answered from here right now: switched on, the account is linked, and its kind is not on pause. */
+const liveTwoWay = (chatId) => q.get(`SELECT t.* FROM tg_chats t JOIN tg_bridge b ON b.user_id = t.user_id
+  WHERE t.chat_id = ? AND t.two_way = 1 AND (t.kind = 'user' OR t.user_id NOT IN (${pausedUsers().join(',') || 0}))`, chatId);
+
 /** Tell the bridge which chats it may forward and in which of them answering is allowed. */
 async function pushRules(uid) {
   const o = link(uid);
   if (!o) return;
-  const rows = q.all("SELECT tg_chat, two_way, kind, tg_photo FROM tg_chats WHERE user_id = ? ORDER BY (kind != 'user') DESC, two_way DESC LIMIT 600", uid);
+  const rows = q.all(`SELECT tg_chat, two_way, kind, tg_photo FROM tg_chats WHERE user_id = ? ${groupsPaused(uid) ? "AND kind = 'user'" : ''} ORDER BY (kind != 'user') DESC, two_way DESC LIMIT 600`, uid);
   await call('POST', '/chats', uid, { auto_private: !!o.auto_private, chats: rows.map((r) => ({ id: r.tg_chat, two_way: !!r.two_way, photo: r.tg_photo || '' })) });
 }
 
 bridge.get('/bridge', async (req, res) => {
   let st = stateOf(req);
   st.running = st.available ? await bridgeAvailable() : false;
-  // the session was ended from the phone (or the bridge was reset): forget the link here too; the copied chats stay
+  // the session was ended from the phone (or the bridge was reset): forget the link here too; the copied chats and their switches stay,
+  // so linking again continues in the same chats with nothing to set up anew
   if (st.linked && st.running) {
     try {
       const r = await call('GET', '/login/status', req.user.id);
-      if (r.linked === false) {
-        tx(() => { q.run('DELETE FROM tg_chats WHERE user_id = ?', req.user.id); q.run('DELETE FROM tg_bridge WHERE user_id = ?', req.user.id); });
+      if (r.linked === false && !r.starting) {
+        q.run('DELETE FROM tg_bridge WHERE user_id = ?', req.user.id);
         audit(req.user.id, 'bridge.ended_remotely');
         st = { ...stateOf(req), running: true };
       } else {
@@ -577,6 +589,7 @@ function deliver(b, file = null) {
     pushRules(uid).catch(() => { /* the bridge applies the default for a new personal chat anyway */ });
     row = q.get('SELECT * FROM tg_chats WHERE user_id = ? AND tg_chat = ?', uid, tgChat);
   }
+  if (groupsPaused(uid) && row.kind !== 'user') return { ok: true, skipped: true };
   const key = `tg:${row.tg_chat}:${int(b.tg_msg, 'tg_msg')}`;
   const topicId = topicOfTelegram(uid, row, b);
   // the pictures Telegram sent as one album share its number
@@ -707,7 +720,7 @@ bridgeIn.get('/bridge/pending', (req, res) => {
   // personal chats first, then groups, channels last; within a kind the newest first (an ordering by an expression makes the database look at every
   // waiting message on each call, so each kind is asked for on its own and the next one only when the one before has nothing waiting)
   let items = [];
-  for (const kind of ['user', 'group', 'channel']) {
+  for (const kind of groupsPaused(uid) ? ['user'] : ['user', 'group', 'channel']) {
     items = q.all(`SELECT m.id, c.tg_chat, m.import_key FROM messages m JOIN tg_chats c ON c.chat_id = m.chat_id WHERE c.kind = ? AND ${where} ORDER BY m.id DESC LIMIT ?`, kind, ...args, limit)
       .map((r) => ({ id: r.id, tg_chat: r.tg_chat, tg_msg: Number(String(r.import_key).split(':').pop()) })).filter((r) => Number.isInteger(r.tg_msg));
     if (items.length) break;
@@ -760,7 +773,7 @@ bridgeIn.post('/bridge/photo', async (req, res) => {
 });
 
 // ------------------------------------------------------------------ answering from here (two-way chats only)
-export const bridgeTwoWay = (chatId) => !!q.get('SELECT 1 AS x FROM tg_chats WHERE chat_id = ? AND two_way = 1', chatId);
+export const bridgeTwoWay = (chatId) => !!liveTwoWay(chatId);
 
 /** Called for every message written in a mirrored chat. The row gets the Telegram id so the echo is not copied twice. */
 const SEND_KINDS = ['image', 'video', 'voice', 'audio', 'file'];
@@ -819,7 +832,7 @@ export function bridgeCleanup(userId) {
 // ------------------------------------------------------------------ keeping both sides equal
 /** Read here → read in Telegram too (only in chats that may be answered from here: reading there is visible to the other person). */
 export function bridgeRead(chatId, upToLocalId) {
-  const row = q.get('SELECT * FROM tg_chats WHERE chat_id = ? AND two_way = 1', chatId);
+  const row = liveTwoWay(chatId);
   if (!row) return;
   const m = q.get("SELECT import_key FROM messages WHERE chat_id = ? AND id <= ? AND import_key LIKE 'tg:%' ORDER BY id DESC LIMIT 1", chatId, upToLocalId);
   const tgId = m ? tgNum(m.import_key) : 0;
@@ -913,6 +926,6 @@ export function startBridge() {
     if (!bridgeConfigured()) return;
     for (const o of q.all('SELECT user_id FROM tg_bridge')) { try { await pushRules(o.user_id); } catch { /* the bridge is not up yet */ } }
   };
-  setTimeout(run, 20_000).unref();
+  for (const wait of [20_000, 90_000, 240_000]) setTimeout(run, wait).unref();   // the bridge may still be connecting
   setInterval(run, 30 * 60_000).unref();
 }

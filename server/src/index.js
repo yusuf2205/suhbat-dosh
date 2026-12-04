@@ -14,6 +14,7 @@ import { resumeTranscriptions } from './transcribe.js';
 import { startIndexer } from './semantic.js';
 import { startIntegrity } from './integrity.js';
 import { startBridge } from './bridge.js';
+import { startWatchman } from './watchman.js';
 import { botApi } from './bots.js';
 import { counters, setWsCounter, startMonitors } from './ops.js';
 import { startScheduler } from './features.js';
@@ -327,6 +328,7 @@ server.listen(config.port, config.host, () => {
   startScheduler();
   setTimeout(resumeTranscriptions, 5000).unref();
   startBridge();
+  startWatchman(); // the agent that watches the server and asks before doing anything (WATCHMAN=on)
   startIntegrity(); // the daily check that everything is recorded
   startIndexer(); // vectors for search by meaning (only when the embed service is configured)
   startSafetyJobs();

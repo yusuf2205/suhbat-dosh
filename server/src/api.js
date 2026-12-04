@@ -21,6 +21,7 @@ import {
 import { admin } from './admin.js';
 import { botsRouter, notifyBots, wireBots } from './bots.js';
 import { handleFatherMessage } from './botfather.js';
+import { handleWatchmanMessage } from './watchman.js';
 import { pushNewMessage, pushRouter } from './push.js';
 import { consumeInvite, gateRegistration, registrationMode, getSetting } from './access.js';
 import { serviceMessage, wireNotify } from './notify.js';
@@ -1246,6 +1247,7 @@ export function postMessage({ chat, user, text = '', kind = 'text', fileId = nul
   }
   try { notifyBots(chat, getMessage(id)); } catch (e) { log('error', 'notifyBots', { err: e.message }); }
   try { handleFatherMessage(chat, getMessage(id)); } catch (e) { log('error', 'botfather', { err: e.message }); }
+  try { handleWatchmanMessage(chat, getMessage(id)); } catch (e) { log('error', 'watchman', { err: e.message }); }
   if (!silent) { try { pushNewMessage(chat, getMessage(id)); } catch (e) { log('error', 'push', { err: e.message }); } }
   try { checkSpam(user, chat, text); } catch (e) { log('error', 'spam', { err: e.message }); }
   if (!auto) { try { maybeAutoReply(chat, user, kind); } catch (e) { log('error', 'autoreply', { err: e.message }); } }

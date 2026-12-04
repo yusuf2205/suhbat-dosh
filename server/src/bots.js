@@ -563,6 +563,9 @@ export function deleteBotAccount(owner, id) {
 // BotFather answers button presses itself (it has no token and no external process)
 let fatherHooks = { callback: null };
 export function wireBotFatherCallbacks(h) { fatherHooks = h; }
+// the same for the watchman agent
+let watchmanHooks = { callback: null };
+export function wireWatchmanCallbacks(h) { watchmanHooks = h; }
 
 botsRouter.get('/', (req, res) => {
   res.json({ bots: listOwnBots(req.user.id).map((b) => botOut(b)) });
@@ -592,6 +595,10 @@ botsRouter.post('/callback', async (req, res) => {
   if (!ok) throw new HttpError(400, 'invalid_input');
   if (bot.phone === 'system:botfather') {
     await fatherHooks.callback?.(req.user, m, data);
+    return res.json({ ok: true });
+  }
+  if (bot.phone === 'system:watchman') {
+    await watchmanHooks.callback?.(req.user, m, data);
     return res.json({ ok: true });
   }
   const id = rid(9);

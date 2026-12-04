@@ -240,6 +240,7 @@ class Acct:
         self.client = None
         self.login = None          # { qr, task, status, url, started }
         self.me = None             # { name, username }
+        self.pending = False       # a saved session that could not be connected yet and is being tried again
         self.auto_private = True   # mirror every one-to-one chat
         self.chats = {}            # tg chat id (str) -> { two_way: bool }
         self.sent = deque(maxlen=500)   # ids this service sent itself (their echo is not forwarded back)
@@ -1094,6 +1095,7 @@ async def start_existing():
 
 async def _start_existing():
     os.makedirs(DATA, exist_ok=True)
+    first = []
     for name in os.listdir(DATA):
         m = re.fullmatch(r"session-(\d{1,12})\.bin", name)
         if not m:
@@ -1111,29 +1113,70 @@ async def _start_existing():
             a.client.authorized = True
             a.me = {"name": "Мок Аккаунт", "username": f"mock_{a.uid}"}
             continue
-        a.client = telethon_client(raw)
-        await a.client.connect()
-        if not await a.client.is_user_authorized():
-            log("a session was ended on Telegram's side")
-            await a.wipe()
-            continue
-        me = await a.client.get_me()
-        a.me = {"name": display_name(me), "username": getattr(me, "username", "") or "", "phone": getattr(me, "phone", "") or ""}
-        attach_handlers(a)
-        await asyncio.sleep(1.0)
-        try:
-            await a.client.catch_up()  # everything that arrived, was edited or deleted while this service was not running
-        except Exception as e:
-            log("catch-up failed:", type(e).__name__)
-        log("connected account", a.uid)
-        t = asyncio.create_task(catchup_loop(a))   # a safety net for updates that Telegram holds back after a gap
+        # each account on its own: one that cannot be reached (no network yet after a reboot) never holds back or stops the others
+        a.pending = True
+        tried = asyncio.Event()
+        first.append(tried)
+        t = asyncio.create_task(keep_connecting(a, raw, tried))
         FILLS.add(t)
         t.add_done_callback(FILLS.discard)
-        if not a.synced or not a.deep:   # an account copied the old short way (150 messages) gets the whole history once
-            a.bf_task = asyncio.create_task(delayed_backfill(a))
+        await asyncio.sleep(1.0)
+    for tried in first:
+        await tried.wait()
+
+
+async def keep_connecting(a: Acct, raw: str, tried: asyncio.Event):
+    """Connect a saved session, trying again (up to every five minutes) for as long as the session is kept."""
+    delay = RETRY_FIRST
+    try:
+        while not a.me and os.path.exists(a.session_file):
+            try:
+                await connect_saved(a, raw)
+                return
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                log("account", a.uid, "not connected yet:", type(e).__name__, "- next try in", delay, "s")
+                try:
+                    await a.client.disconnect()
+                except Exception:
+                    pass
+            tried.set()
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, 300)
+    finally:
+        a.pending = False
+        tried.set()
+
+
+async def connect_saved(a: Acct, raw: str):
+    a.client = telethon_client(raw)
+    await asyncio.wait_for(a.client.connect(), CONNECT_TIMEOUT)
+    if not await asyncio.wait_for(a.client.is_user_authorized(), CONNECT_TIMEOUT):
+        log("a session was ended on Telegram's side")
+        await a.wipe()
+        return
+    me = await asyncio.wait_for(a.client.get_me(), CONNECT_TIMEOUT)
+    if not os.path.exists(a.session_file):   # disconnected by the person while we were connecting
+        await a.client.disconnect()
+        return
+    a.me = {"name": display_name(me), "username": getattr(me, "username", "") or "", "phone": getattr(me, "phone", "") or ""}
+    attach_handlers(a)
+    try:
+        await asyncio.wait_for(a.client.catch_up(), 120)  # everything that arrived, was edited or deleted while this service was not running
+    except Exception as e:
+        log("catch-up failed:", type(e).__name__)
+    log("connected account", a.uid)
+    t = asyncio.create_task(catchup_loop(a))   # a safety net for updates that Telegram holds back after a gap
+    FILLS.add(t)
+    t.add_done_callback(FILLS.discard)
+    if not a.synced or not a.deep:   # an account copied the old short way (150 messages) gets the whole history once
+        a.bf_task = asyncio.create_task(delayed_backfill(a))
 
 
 CATCHUP_EVERY = int(os.environ.get("CATCHUP_EVERY", "45"))
+CONNECT_TIMEOUT = int(os.environ.get("CONNECT_TIMEOUT", "90"))
+RETRY_FIRST = int(os.environ.get("CONNECT_RETRY", "10"))
 
 
 async def catchup_loop(a: Acct):
@@ -1210,6 +1253,14 @@ async def resync(r):
     return web.json_response({"ok": True})
 
 
+async def restart(_r):
+    """Stop the process; Docker starts it again and every saved session reconnects. Asked for by the administrator through the watchman."""
+    log("restart asked for by the administrator")
+    if not MOCK:
+        asyncio.get_running_loop().call_later(1.0, os._exit, 0)
+    return web.json_response({"ok": True})
+
+
 async def health(_r):
     return web.json_response({"ok": True, "accounts": sum(1 for a in ACCTS.values() if a.me), "mock": MOCK})
 
@@ -1264,7 +1315,7 @@ async def finish_login(a: Acct):
 
 async def login_start(r):
     a = who(r)
-    if a.me or (not READY and os.path.exists(a.session_file)):
+    if a.me or ((not READY or a.pending) and os.path.exists(a.session_file)):
         return web.json_response({"error": "already_linked"}, status=409)
     if not MOCK and (not API_ID or not API_HASH):
         return web.json_response({"error": "no_api_keys"}, status=503)
@@ -1302,7 +1353,7 @@ def login_error(e) -> web.Response:
 async def login_phone(r):
     """A person with one phone cannot scan a QR code with itself: the code comes to the Telegram app on that same phone."""
     a = who(r)
-    if a.me or (not READY and os.path.exists(a.session_file)):
+    if a.me or ((not READY or a.pending) and os.path.exists(a.session_file)):
         return web.json_response({"error": "already_linked"}, status=409)
     if not MOCK and (not API_ID or not API_HASH):
         return web.json_response({"error": "no_api_keys"}, status=503)
@@ -1374,7 +1425,7 @@ async def login_status(r):
     a = who(r)
     L = a.login
     # a saved session that is still being connected after a start is not an ended one: the server must not forget the link
-    waiting = a.me is None and not READY and os.path.exists(a.session_file)
+    waiting = a.me is None and (not READY or a.pending) and os.path.exists(a.session_file)
     linked = a.me is not None or waiting
     if not L:
         return web.json_response({"status": "none", "linked": linked, "starting": waiting, "account": a.me})
@@ -1751,7 +1802,7 @@ async def mock_media(r):
 def app():
     a = web.Application(middlewares=[guard], client_max_size=SEND_MAX + 1024 * 1024)
     a.add_routes([
-        web.get("/health", health), web.get("/accounts", accounts), web.post("/resync", resync),
+        web.get("/health", health), web.get("/accounts", accounts), web.post("/resync", resync), web.post("/restart", restart),
         web.post("/login/start", login_start), web.post("/login/phone", login_phone), web.post("/login/code", login_code), web.get("/login/status", login_status), web.post("/login/password", login_password),
         web.get("/dialogs", dialogs), web.post("/chats", set_chats), web.post("/send", send), web.post("/send-file", send_file), web.post("/logout", logout),
         web.post("/backfill", backfill), web.get("/backfill/status", backfill_status),

@@ -1,3 +1,4 @@
+import { ADMIN_COMMANDS, WATCHMAN_PHONE } from './watchcommands.js';
 import fs from 'node:fs';
 import { q } from './db.js';
 import { thumbPath } from './files.js';
@@ -32,6 +33,8 @@ function canSee(owner, viewerId, field) {
   return isContact(owner.id, viewerId);
 }
 
+const isMainAdmin = (id) => !!id && !!q.get('SELECT 1 AS x FROM users WHERE id = ? AND admin_owner = 1', id);
+
 export function publicUser(u, viewerId) {
   if (!u) return null;
   const photoOk = canSee(u, viewerId, 'photo');
@@ -48,7 +51,7 @@ export function publicUser(u, viewerId) {
     online: seenOk ? isOnline(u.id) : false,
     last_seen: seenOk ? u.last_seen : null,
     birthday: canSee(u, viewerId, 'birthday') ? u.birthday || null : null,
-    ...(u.is_bot ? { is_bot: true, commands: JSON.parse(u.bot_commands || '[]') } : {}),
+    ...(u.is_bot ? { is_bot: true, commands: u.phone === WATCHMAN_PHONE && isMainAdmin(viewerId) ? ADMIN_COMMANDS : JSON.parse(u.bot_commands || '[]') } : {}),
   };
 }
 
@@ -309,7 +312,7 @@ export function chatOut(chatId, viewerId) {
   const pins = pinRows.map((r) => getMessage(r.message_id)).filter(Boolean).map(messageOut);
   const pinned = pins.length ? pins[pins.length - 1] : null;
   const themeOf = (v) => { try { return v ? JSON.parse(v) : null; } catch { return null; } };
-  const bridgeLocked = c.imported_from === 'tgbridge' && !q.get('SELECT 1 AS x FROM tg_chats WHERE chat_id = ? AND two_way = 1', chatId);
+  const bridgeLocked = c.imported_from === 'tgbridge' && !q.get(`SELECT 1 AS x FROM tg_chats t JOIN tg_bridge b ON b.user_id = t.user_id WHERE t.chat_id = ? AND t.two_way = 1 AND (t.kind = 'user' OR t.user_id NOT IN (${String(process.env.BRIDGE_GROUPS_PAUSED_USERS || '').split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0).join(',') || 0}))`, chatId);
   const canPost = !bridgeLocked &&
     !(c.type === 'channel' && m.role === 'member') && !(m.role === 'member' && !m.can_send) && !blocked_by_me && !blocked_me;
   return {
