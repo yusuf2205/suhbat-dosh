@@ -103,31 +103,39 @@ function focusComposer() {
   } catch { /* no focus, no harm */ }
 }
 
-/** Keeps the end of the conversation in view while pictures and the rest settle; the first touch of the reader ends it. */
+/** Keeps the very end of the conversation in view, however late a picture arrives, until the reader takes over (a touch, the wheel, a key). */
 let letGo = () => {};
-function holdBottom(ms = 3000) {
+let tookOver = false;
+function holdBottom() {
   letGo();
   const list = view?.list;
   if (!list) return;
+  tookOver = false;
   const touches = ['wheel', 'touchstart', 'pointerdown'];
-  const go = () => { if (view?.list === list) list.scrollTop = list.scrollHeight; };
-  const timer = setInterval(go, 100);
+  const go = () => { if (view?.list !== list) stop(); else if (list.scrollHeight - list.scrollTop - list.clientHeight > 1) list.scrollTop = list.scrollHeight; };
+  const timer = setInterval(go, 200);
   const stop = () => {
     clearInterval(timer);
     list.removeEventListener('load', go, true);
-    for (const name of touches) list.removeEventListener(name, stop);
-    window.removeEventListener('keydown', stop, true);
+    for (const name of touches) list.removeEventListener(name, taken);
+    window.removeEventListener('keydown', taken, true);
   };
-  for (const name of touches) list.addEventListener(name, stop, { passive: true });
-  window.addEventListener('keydown', stop, true);
+  const taken = () => { tookOver = true; stop(); };
+  for (const name of touches) list.addEventListener(name, taken, { passive: true });
+  window.addEventListener('keydown', taken, true);
   list.addEventListener('load', go, true);   // a picture that arrived
-  setTimeout(stop, ms);
   letGo = stop;
   go();
 }
 
 export async function openChat(id) {
-  if (S.active === id && view) { focusComposer(); return; }
+  if (S.active === id && view) {   // the open chat chosen again: to its very end
+    if (bucket(id).detached) await jumpToLatest(); else holdBottom();
+    focusComposer();
+    return;
+  }
+  letGo();
+  tookOver = false;
   closeRecorder();
   S.active = id;
   const c = S.chats.get(id);
@@ -175,7 +183,7 @@ export async function openChat(id) {
   if (c.forum) refreshTopics(id, true);
   // the chat opens at its latest message; a reader who has already gone up while it was loading is left where they are
   if (S.active === id) {
-    const stay = shown && !isNearBottom();
+    const stay = shown && tookOver && !isNearBottom();   // only a reader who moved up on purpose
     renderAll(stay ? {} : { scroll: 'bottom' });
     if (!stay) holdBottom();
   }
