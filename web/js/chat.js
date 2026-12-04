@@ -215,6 +215,10 @@ async function loadLatest(id) {
   }
 }
 
+// earlier messages are fetched well before the reader gets to the top (three screens ahead), in big portions, so scrolling up does not stop and wait
+const OLDER_PAGE = 100;
+const olderZone = (el) => Math.max(1500, el.clientHeight * 3);
+
 async function loadOlder() {
   const id = S.active;
   const b = bucket(id);
@@ -223,17 +227,23 @@ async function loadOlder() {
   if (!first) return;
   b.loading = true;
   const sc = view.list;
-  const prevH = sc.scrollHeight;
+  let more = false;
   try {
-    const r = await api('GET', `/api/chats/${id}/messages?limit=${LIMITS.PAGE_SIZE}&before=${first.id}${topicQuery(id)}`);
+    const r = await api('GET', `/api/chats/${id}/messages?limit=${OLDER_PAGE}&before=${first.id}${topicQuery(id)}`);
     if (S.active !== id) return;
+    // measured now, not before the request: the reader went on scrolling while it was on the way and must stay on the same line
+    const top = sc.scrollTop;
+    const height = sc.scrollHeight;
     b.list = [...r.messages, ...b.list];
     b.hasMore = r.has_more;
     renderMessages();
-    sc.scrollTop = sc.scrollHeight - prevH;
+    sc.scrollTop = top + (sc.scrollHeight - height);
+    more = r.messages.length > 0;
   } catch { /* offline: try again on next scroll */ } finally {
     b.loading = false;
   }
+  // still close to the top (a fast scroll, a stop at the very top): the next portion at once, without waiting for another scroll
+  if (more && b.hasMore && S.active === id && sc.clientHeight > 0 && sc.scrollTop < olderZone(sc)) loadOlder();
 }
 
 async function loadNewer() {
@@ -1198,7 +1208,7 @@ function scrollBottom() {
 
 function onScroll() {
   const l = view.list;
-  if (l.scrollTop < 100) loadOlder();
+  if (l.scrollTop < olderZone(l)) loadOlder();
   const far = l.scrollHeight - l.scrollTop - l.clientHeight;
   if (far < 200) {
     if (bucket(S.active).detached) loadNewer();
