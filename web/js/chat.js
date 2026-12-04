@@ -103,26 +103,43 @@ function focusComposer() {
   } catch { /* no focus, no harm */ }
 }
 
-/** Keeps the very end of the conversation in view, however late a picture arrives, until the reader takes over (a touch, the wheel, a key). */
+/** Keeps the very end of the conversation in view, however late a picture arrives, until the reader takes over
+ *  (a touch, the wheel, a scrolling key, or any scroll up: the scrollbar dragged, a screen reader, keys on the list). */
 let letGo = () => {};
 let tookOver = false;
+const SCROLL_KEYS = new Set(['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown', ' ']);
 function holdBottom() {
   letGo();
   const list = view?.list;
   if (!list) return;
   tookOver = false;
   const touches = ['wheel', 'touchstart', 'pointerdown'];
-  const go = () => { if (view?.list !== list) stop(); else if (list.scrollHeight - list.scrollTop - list.clientHeight > 1) list.scrollTop = list.scrollHeight; };
+  let lastTop = list.scrollTop;
+  const go = () => {
+    if (view?.list !== list) return stop();
+    if (list.scrollHeight - list.scrollTop - list.clientHeight > 1) list.scrollTop = list.scrollHeight;
+    lastTop = list.scrollTop;
+  };
   const timer = setInterval(go, 200);
   const stop = () => {
     clearInterval(timer);
     list.removeEventListener('load', go, true);
+    list.removeEventListener('scroll', moved);
     for (const name of touches) list.removeEventListener(name, taken);
-    window.removeEventListener('keydown', taken, true);
+    window.removeEventListener('keydown', key, true);
   };
   const taken = () => { tookOver = true; stop(); };
+  // typing in the message field is not taking over the list: only keys that scroll, pressed outside a text field
+  const key = (e) => { if (SCROLL_KEYS.has(e.key) && !e.target?.closest?.('input, textarea, [contenteditable]')) taken(); };
+  // the list went up and is not at its end: the reader moved it (a picture that arrives makes it longer, it never moves it up;
+  // a list that got taller, the keyboard closing, ends at the bottom again and does not count)
+  const moved = () => {
+    if (list.scrollTop < lastTop - 2 && list.scrollHeight - list.scrollTop - list.clientHeight > 2) taken();
+    else lastTop = list.scrollTop;
+  };
   for (const name of touches) list.addEventListener(name, taken, { passive: true });
-  window.addEventListener('keydown', taken, true);
+  window.addEventListener('keydown', key, true);
+  list.addEventListener('scroll', moved, { passive: true });
   list.addEventListener('load', go, true);   // a picture that arrived
   letGo = stop;
   go();
@@ -209,9 +226,12 @@ export async function switchTopic(topicId) {
   unreadFrom = (topicsOf(id).find((x) => x.id === topicId)?.unread || 0) > 0 ? 0 : 0;
   renderComposer();
   renderHeader();
+  letGo();
   renderAll();
   await loadLatest(id);
+  if (S.active !== id) return;
   renderAll({ scroll: 'bottom' });
+  holdBottom();
   markRead();
 }
 
@@ -225,9 +245,11 @@ export async function setFlatChat(on) {
   b.list = []; b.hasMore = true; b.detached = false;
   nodeCache.clear();
   replyTo = null; editing = null;
-  renderComposer(); renderHeader(); renderAll();
+  renderComposer(); renderHeader(); letGo(); renderAll();
   await loadLatest(id);
+  if (S.active !== id) return;
   renderAll({ scroll: 'bottom' });
+  holdBottom();
   markRead();
 }
 
@@ -313,8 +335,9 @@ export async function jumpToLatest() {
   const b = bucket(id);
   b.detached = false;
   await loadLatest(id);
+  if (S.active !== id) return;
   renderMessages();
-  scrollBottom();
+  holdBottom();   // pictures of the last messages arrive later and would push the end out of view
 }
 
 export async function jumpTo(chatId, msgId) {
@@ -1234,7 +1257,8 @@ export function renderAll({ scroll } = {}) {
   if (!view) return;
   renderHeader();
   renderMessages();
-  if (scroll === 'unread') {
+  if (scroll === 'bottom') scrollBottom();
+  else if (scroll === 'unread') {
     const d = nodeCache.get('unread')?.el;
     if (d) view.list.scrollTop = Math.max(0, d.offsetTop - 60);
     else scrollBottom();
