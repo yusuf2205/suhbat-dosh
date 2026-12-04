@@ -284,6 +284,28 @@ async function loadLatest(id) {
 const OLDER_PAGE = 100;
 const olderZone = (el) => Math.max(1500, el.clientHeight * 3);
 
+// Safari on the iPhone (and on a Mac trackpad) stops a fling dead, or bounces it, when scrollTop is written while the list is still
+// moving by itself or under a finger. Older messages are therefore put in only once the list is at rest: no finger on the screen and
+// no scroll for a moment. The portion is fetched ahead all the same, so it is there the moment the fling ends.
+let lastScrollAt = 0;
+let fingers = 0;
+for (const name of ['touchstart', 'touchend', 'touchcancel']) {
+  document.addEventListener(name, (e) => { fingers = e.touches.length; }, { passive: true, capture: true });
+}
+const REST_MS = 150;
+const REST_MAX_MS = 4000;   // a lost touchend must not keep the portion out for ever
+function listAtRest() {
+  const t0 = performance.now();
+  return new Promise((resolve) => {
+    const check = () => {
+      const now = performance.now();
+      if ((fingers === 0 && now - lastScrollAt > REST_MS) || now - t0 > REST_MAX_MS) resolve();
+      else setTimeout(check, 50);
+    };
+    check();
+  });
+}
+
 async function loadOlder() {
   const id = S.active;
   const b = bucket(id);
@@ -296,6 +318,9 @@ async function loadOlder() {
   try {
     const r = await api('GET', `/api/chats/${id}/messages?limit=${OLDER_PAGE}&before=${first.id}${topicQuery(id)}`);
     if (S.active !== id) return;
+    await listAtRest();
+    // the chat was left, or its list started over meanwhile (to the latest, another topic): this portion no longer joins on
+    if (S.active !== id || view?.list !== sc || b.list.find((m) => !m.pending) !== first) return;
     // measured now, not before the request: the reader went on scrolling while it was on the way and must stay on the same line
     const top = sc.scrollTop;
     const height = sc.scrollHeight;
@@ -1276,6 +1301,7 @@ function scrollBottom() {
 
 function onScroll() {
   const l = view.list;
+  lastScrollAt = performance.now();
   if (l.scrollTop < olderZone(l)) loadOlder();
   const far = l.scrollHeight - l.scrollTop - l.clientHeight;
   if (far < 200) {
