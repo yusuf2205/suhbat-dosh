@@ -103,6 +103,29 @@ function focusComposer() {
   } catch { /* no focus, no harm */ }
 }
 
+/** Keeps the end of the conversation in view while pictures and the rest settle; the first touch of the reader ends it. */
+let letGo = () => {};
+function holdBottom(ms = 3000) {
+  letGo();
+  const list = view?.list;
+  if (!list) return;
+  const touches = ['wheel', 'touchstart', 'pointerdown'];
+  const go = () => { if (view?.list === list) list.scrollTop = list.scrollHeight; };
+  const timer = setInterval(go, 100);
+  const stop = () => {
+    clearInterval(timer);
+    list.removeEventListener('load', go, true);
+    for (const name of touches) list.removeEventListener(name, stop);
+    window.removeEventListener('keydown', stop, true);
+  };
+  for (const name of touches) list.addEventListener(name, stop, { passive: true });
+  window.addEventListener('keydown', stop, true);
+  list.addEventListener('load', go, true);   // a picture that arrived
+  setTimeout(stop, ms);
+  letGo = stop;
+  go();
+}
+
 export async function openChat(id) {
   if (S.active === id && view) { focusComposer(); return; }
   closeRecorder();
@@ -126,15 +149,20 @@ export async function openChat(id) {
   const b = bucket(id);
   const t0 = performance.now();
   let shown = !!b.list.length && !b.detached;
-  if (!b.list.length || b.detached) {
+  if (!b.list.length || b.detached || b.partial) {
     b.list = b.list.filter((m) => m.pending);
     b.detached = false;
     b.hasMore = true;
     if (!c.secret) {
-      const cached = await snapGet(`m:${S.me.id}:${id}`);
-      if (cached?.length && S.active === id && !b.list.length) {
-        b.list = [...cached];
-        renderAll({ scroll: 'unread' });
+      // the latest message is there before the server answers: what is kept on the device, and the last one that the chat list already has
+      const cached = (await snapGet(`m:${S.me.id}:${id}`)) || [];
+      const last = !c.forum && c.last_message;
+      const first = last && !cached.some((m) => m.id === last.id) ? [...cached, last].sort((x, y) => x.created_at - y.created_at) : cached;
+      if (first.length && S.active === id && !b.list.length) {
+        b.list = [...first];
+        b.partial = true;          // not the server's answer yet: opening again asks for it
+        renderAll({ scroll: 'bottom' });
+        holdBottom();
         measure('open', performance.now() - t0);
         shown = true;
       }
@@ -145,7 +173,12 @@ export async function openChat(id) {
   }
   loadMembers(id);
   if (c.forum) refreshTopics(id, true);
-  renderAll({ scroll: 'unread' });
+  // the chat opens at its latest message; a reader who has already gone up while it was loading is left where they are
+  if (S.active === id) {
+    const stay = shown && !isNearBottom();
+    renderAll(stay ? {} : { scroll: 'bottom' });
+    if (!stay) holdBottom();
+  }
   if (!shown) measure('open', performance.now() - t0);
   markRead();
   if (S.active === id) focusComposer();   // the list that was clicked may have taken the focus back while the messages loaded
@@ -208,6 +241,7 @@ async function loadLatest(id) {
     const pending = b.list.filter((m) => m.pending);
     b.list = [...r.messages, ...pending];
     b.hasMore = r.has_more;
+    b.partial = false;
     if (!S.chats.get(id)?.secret) snapSet(`m:${S.me.id}:${id}`, r.messages);
   } catch (e) {
     if (e.status !== 0) toast(errText(e.code));
@@ -277,6 +311,7 @@ export async function jumpToLatest() {
 
 export async function jumpTo(chatId, msgId) {
   if (S.active !== chatId) await openChat(chatId);
+  letGo();   // going to a certain message, not to the end
   const b = bucket(chatId);
   if (!b.list.some((m) => m.id === msgId)) {
     try {
