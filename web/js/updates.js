@@ -29,6 +29,9 @@ const bridge = window.suhbatShell;                                          // p
 
 let banner = null;
 let pendingReload = false;
+// the build this code came from (the server writes it into every address of a module)
+const RUNNING = /^[a-f0-9]{12}$/.exec(new URL(import.meta.url).searchParams.get('v') || '')?.[0] || null;
+let newest = '';
 
 function cmp(a, b) {
   const x = a.split('.').map(Number);
@@ -59,7 +62,7 @@ let lastInput = Date.now();
 for (const ev of ['keydown', 'pointerdown', 'touchstart']) window.addEventListener(ev, () => { lastInput = Date.now(); }, { passive: true, capture: true });
 
 function safeToReload() {
-  if (document.querySelector('.call-overlay, .gcall, .recbar:not([hidden])')) return false;
+  if (document.querySelector('.call-overlay, .gcall')) return false;   // (the recording bar is always there, only hidden: see the next line)
   if (document.querySelector('.composer.recording')) return false;
   if (document.querySelector('#modal-root .overlay')) return false;
   const ta = document.querySelector('.composer textarea');
@@ -77,9 +80,9 @@ document.addEventListener('visibilitychange', maybeAutoReload);
 
 function applyWebUpdate() {
   pendingReload = true;
-  // drop caches of the app shell, then reload
+  // drop the app of the older builds kept on the device (not the new one, if it is there already), then reload
   const done = () => location.reload();
-  if (window.caches) caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('suhbat-shell')).map((k) => caches.delete(k)))).finally(done);
+  if (window.caches) caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('suhbat-shell') && !(newest && k.endsWith(newest))).map((k) => caches.delete(k)))).finally(done);
   else done();
 }
 
@@ -90,15 +93,19 @@ export async function checkForUpdate({ build, silent = false } = {}) {
     info = await api('GET', '/api/version');
   } catch { return null; }
   const serverBuild = build || info.build;
-  if (!S.build) S.build = serverBuild; // first look: this is what we are running
+  if (!S.build) S.build = RUNNING || serverBuild;
   const webNew = serverBuild !== S.build;
+  if (webNew) newest = serverBuild;
 
   const key = shell === 'mobile' ? 'android' : 'windows';
   const remote = info.apps?.[key];
   const appNew = !!(remote && appVersion && cmp(remote.version, appVersion) > 0);
 
   if (webNew && !pendingReload) {
-    if (silent) { updateWaiting = true; maybeAutoReload(); }
+    // by itself only once for each new build: never a circle of reloads, whatever goes wrong
+    let tried = false;
+    try { tried = sessionStorage.getItem('suhbat.reloaded') === serverBuild; if (!tried) sessionStorage.setItem('suhbat.reloaded', serverBuild); } catch { /* storage blocked */ }
+    if (silent && (!tried || updateWaiting)) { updateWaiting = true; maybeAutoReload(); }
   } else if (appNew && silent && shell === 'mobile') {
     if (nativeUpdater()) autoDownload(remote);
     else showBanner(t('update.app_available', { v: remote.version }), t('update.via_tg'), () => updateViaTelegram());

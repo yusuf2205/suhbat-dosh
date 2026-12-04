@@ -1,18 +1,22 @@
 // Offline app shell. API and WebSocket traffic is never cached (private data).
-const CACHE = 'suhbat-shell-v198';
+// The whole app of one build is kept in its own cache and the start page is answered from it, without waiting for the network. A new build
+// brings a new copy of this file (the build id below changes), which first fetches all of that build and only then takes over.
+const BUILD = '/?v=1'.split('?v=')[1];
+const CACHE = `suhbat-shell-v199-${BUILD}`;
 const SHELL = ['/', '/styles.css?v=30', '/splash.css?v=3', '/design2.css?v=15', '/js/main.js?v=9', '/icon.svg?v=2', '/manifest.webmanifest'];
 
+/** All of this build into the cache; the start page goes in last, so that it is never there without the rest. */
+async function fill() {
+  const c = await caches.open(CACHE);
+  const page = await fetch('/', { cache: 'no-store' });
+  if (!page.ok || !(await page.clone().text()).includes(`?v=${BUILD}`)) throw new Error('the server has another build');
+  const list = await (await fetch('/shell.json', { cache: 'no-store' })).json();
+  await c.addAll([...new Set([...SHELL.filter((u) => u !== '/'), ...list])]);
+  await c.put('/', page);
+}
+
 self.addEventListener('install', (e) => {
-  e.waitUntil((async () => {
-    const c = await caches.open(CACHE);
-    await c.addAll(SHELL);
-    // all modules of the build too: otherwise a start without a network works only after a second online visit
-    try {
-      const list = await (await fetch('/shell.json', { cache: 'no-store' })).json();
-      await Promise.allSettled(list.map((u) => c.add(u)));
-    } catch { /* the shell alone is still cached */ }
-    await self.skipWaiting();
-  })());
+  e.waitUntil(fill().then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -46,11 +50,32 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method === 'POST' && url.origin === location.origin && url.pathname === '/share-target') { e.respondWith(takeShare(e.request)); return; }
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/ws') || url.pathname.startsWith('/__nb/')) return; // /__nb/: files on this phone, served by the Android app
-  // network-first so updates ship immediately; cache is the offline fallback
+  const start = url.pathname === '/' || url.pathname === '/index.html';
+  // the app opens from the device at once
+  if (start && e.request.mode === 'navigate') {
+    e.respondWith(caches.open(CACHE).then((c) => c.match('/')).then((hit) => {
+      if (hit) return hit;
+      e.waitUntil(fill().catch(() => {}));
+      return fetch(e.request).catch(() => caches.match('/'));
+    }));
+    return;
+  }
+  // a file of this build never changes under its address
+  if (url.searchParams.get('v') === BUILD) {
+    e.respondWith(caches.open(CACHE).then(async (c) => {
+      const hit = await c.match(e.request);
+      if (hit) return hit;
+      const res = await fetch(e.request);
+      if (res.ok) c.put(e.request, res.clone());
+      return res;
+    }).catch(() => fetch(e.request)));
+    return;
+  }
+  // everything else: network first; the cache is the offline fallback
   e.respondWith(
     fetch(e.request)
       .then((res) => {
-        if (res.ok) {
+        if (res.ok && !start) {
           const copy = res.clone();
           caches.open(CACHE).then((c) => c.put(e.request, copy));
         }

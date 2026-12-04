@@ -1,5 +1,6 @@
 import { featureOn } from './features.js';
 import { snapGet, snapSet } from './snap.js';
+import { takePrefetched } from './warm.js';
 import { measure } from './timing.js';
 import { canCompress, compressImage } from './imgcompress.js';
 import { isVideoNote, recordVideoNote, videoNoteNode } from './videonote.js';
@@ -203,7 +204,7 @@ async function loadLatest(id) {
   const b = bucket(id);
   b.loading = true;
   try {
-    const r = await api('GET', `/api/chats/${id}/messages?limit=${LIMITS.PAGE_SIZE}${topicQuery(id)}`);
+    const r = (!topicQuery(id) && await takePrefetched(id)) || await api('GET', `/api/chats/${id}/messages?limit=${LIMITS.PAGE_SIZE}${topicQuery(id)}`);
     const pending = b.list.filter((m) => m.pending);
     b.list = [...r.messages, ...pending];
     b.hasMore = r.has_more;

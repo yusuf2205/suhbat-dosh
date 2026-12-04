@@ -82,10 +82,22 @@ export function tx(fn) {
   }
 }
 
+// A statement is prepared once and used again: preparing took most of the time of the chat list, which asks thousands of short questions.
+// The texts built on the fly (lists of different lengths) are why the oldest ones are let go.
+const statements = new Map();
+function prepared(sql) {
+  let s = statements.get(sql);
+  if (s) return s;
+  s = db.prepare(sql);
+  if (statements.size >= 800) statements.delete(statements.keys().next().value);
+  statements.set(sql, s);
+  return s;
+}
+
 export const q = {
-  get: (sql, ...p) => db.prepare(sql).get(...p),
-  all: (sql, ...p) => db.prepare(sql).all(...p),
-  run: (sql, ...p) => db.prepare(sql).run(...p),
+  get: (sql, ...p) => prepared(sql).get(...p),
+  all: (sql, ...p) => prepared(sql).all(...p),
+  run: (sql, ...p) => prepared(sql).run(...p),
 };
 
 /** Answers while the database answers (the health check). */
