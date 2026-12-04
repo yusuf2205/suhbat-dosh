@@ -45,6 +45,8 @@ export async function bridgeAvailable() {
 /** Used by the watchman, only after the administrator allowed it: copy the history again / restart the bridge container. */
 export async function bridgeBackfill(uid) { return call('POST', '/backfill', uid); }
 export async function bridgeRestart() { return call('POST', '/restart', 0); }
+/** The saved session of a linked account is gone (ended from the phone): not merely still connecting. */
+export async function bridgeSessionGone(uid) { const r = await call('GET', '/login/status', uid); return r.linked === false && !r.starting; }
 
 export const bridgeReady = () => { bridgeAvailable(); return health.ok; };
 

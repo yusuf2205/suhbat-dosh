@@ -13,7 +13,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = 4700 + Math.floor(Math.random() * 200);
 const BASE = `http://127.0.0.1:${PORT}`;
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'watch-'));
-const world = { accounts: {}, calls: [], down: false };
+const world = { accounts: {}, calls: [], down: false, gone: [] };
 const tgs = { sent: [], edited: [], queue: [], next: 1, upd: 1, push(u) { this.queue.push({ update_id: this.upd++, ...u }); } };
 let telegram;
 let server, bridge;
@@ -42,9 +42,10 @@ before(async () => {
   bridge = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x');
     if (world.down) { res.statusCode = 500; return res.end('{}'); }
-    if (u.pathname !== '/health' && u.pathname !== '/accounts') world.calls.push(`${u.pathname}:${u.searchParams.get('u')}`);
+    if (!['/health', '/accounts', '/login/status'].includes(u.pathname)) world.calls.push(`${u.pathname}:${u.searchParams.get('u')}`);
     res.setHeader('content-type', 'application/json');
-    res.end(JSON.stringify(u.pathname === '/accounts' ? { accounts: world.accounts } : { ok: true }));
+    const gone = u.pathname === '/login/status' && world.gone.includes(Number(u.searchParams.get('u')));
+    res.end(JSON.stringify(u.pathname === '/accounts' ? { accounts: world.accounts } : gone ? { linked: false, starting: false } : { ok: true }));
   });
   await new Promise((r) => bridge.listen(0, '127.0.0.1', r));
   telegram = http.createServer((req, res) => {
@@ -67,7 +68,7 @@ before(async () => {
 });
 after(() => { server?.kill(); bridge?.close(); telegram?.close(); });
 
-test('watchman', { timeout: 110_000 }, async () => {
+test('watchman', { timeout: 160_000 }, async () => {
   const owner = await new Client('Owner', '+998901110001').login();
   const ann = await new Client('Ann', '+998901110002').login();
   const d = db();
@@ -222,6 +223,25 @@ test('watchman', { timeout: 110_000 }, async () => {
   console.log('\n----- отключённый аккаунт -----\n' + lost.text + '\n' + buttons(lost).map((b) => `[ ${b.text} ]`).join('\n'));
   await owner.call('POST', '/api/bots/callback', { message_id: lost.id, data: buttons(lost)[0].callback_data });
   await until(() => { const d5 = db(); try { return d5.prepare("select 1 from messages m join members mb on mb.chat_id=m.chat_id where mb.user_id=? and m.text like 'Ваш Телеграм отключён%'").get(bobId); } finally { d5.close(); } }, 'reminder to the person');
+  // 12. whoever comes off is told by itself: through the bot where it may write, otherwise the administrator gets the link
+  const told = (uid) => { const d6 = db(); try { return d6.prepare("select count(*) n from messages m join members mb on mb.chat_id=m.chat_id join users s on s.id=m.sender_id where mb.user_id=? and s.phone='system:suhbat' and m.text like 'Ваш Телеграм отключён%'").get(uid).n; } finally { d6.close(); } };
+  assert.ok(lost.text.includes('?start=connect'), lost.text);
+  const d7 = db();
+  const catId = Number(d7.prepare("insert into users (phone,name,telegram_id,last_seen,created_at) values ('+998901110078','Cat','555',0,0)").run().lastInsertRowid);
+  d7.prepare("insert into tg_bridge (user_id, tg_name, tg_username, created_at) values (?,?,?,?)").run(catId, 'Cat', 'cat', 0);
+  d7.close();
+  world.gone = [catId];   // the session of this linked account was ended from the phone
+  const direct = await until(() => tgs.sent.find((x) => x.chat_id === '555'), 'the bot writes to the person', 20000);
+  assert.match(direct.text, /Ваш Телеграм отключён[\s\S]*Telegramingiz/);
+  await sleep(1500);
+  assert.equal(tgs.sent.filter((x) => x.chat_id === '555').length, 1, 'once, not at every check');
+  assert.equal(told(catId), 1);
+  const about = await until(() => agentMessages().find((x) => x.text.includes('Cat') && x.text.includes('отправлено ботом')), 'the administrator sees where it went');
+  console.log('\n----- администратору -----\n' + about.text);
+  const opened = await ask(999, '/start connect');
+  assert.match(opened.text, /Подключите заново/);
+  console.log('\n----- по ссылке в боте -----\n' + opened.text);
+
   world.down = true;   // the bridge stops answering: nothing the agent may repair, but it can look again
   const stale = await until(() => agentMessages().find((x) => x.text.includes('Мост с Телеграмом не отвечает') && x.markup), 'a recheck button', 25000);
   await owner.call('POST', '/api/bots/callback', { message_id: stale.id, data: buttons(stale).find((b) => b.callback_data.endsWith(':recheck')).callback_data });

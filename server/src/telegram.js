@@ -1,4 +1,5 @@
 import { config } from './config.js';
+import { RECONNECT } from './watchcommands.js';
 import { q } from './db.js';
 import { audit, getUser } from './service.js';
 import { consumeInvite, gateRegistration } from './access.js';
@@ -207,6 +208,8 @@ async function onMessage(m) {
     const answer = await watchman.command?.(String(m.from.id), m.text);
     if (answer) return void send(chatId, answer.text.slice(0, 3500), answer.rows ? { reply_markup: inline(answer.rows) } : {});
   }
+  // the link the administrator passes on to a person whose Telegram came off and whom the bot may not write first
+  if (/^\/start\s+connect\b/i.test(m.text || '')) return void send(chatId, RECONNECT);
   const start = /^\/start(?:\s+([A-Za-z0-9_-]{10,64}))?/.exec(m.text || '');
   if (!start) return void send(chatId, T.help);
   if (!start[1]) return void send(chatId, T.help);

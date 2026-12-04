@@ -8,13 +8,13 @@ import { q, tx } from './db.js';
 import { EVENTS } from '../../shared/contracts.js';
 import { config } from './config.js';
 import { getSetting, setSetting } from './access.js';
-import { bridgeAvailable, bridgeBackfill, bridgeConfigured, bridgeLiveAccounts, bridgeRestart, bridgeResync } from './bridge.js';
+import { bridgeAvailable, bridgeBackfill, bridgeConfigured, bridgeLiveAccounts, bridgeRestart, bridgeResync, bridgeSessionGone } from './bridge.js';
 import { cleanMarkup, getHost, wireWatchmanCallbacks } from './bots.js';
 import { counters, createBackup, filesMirror, listBackups, offsite } from './ops.js';
 import { emit } from './realtime.js';
-import { editTelegramMessage, sendTelegramButtons, setTelegramCommands, telegramEnabled, wireTelegramWatchman } from './telegram.js';
+import { editTelegramMessage, getBotUsername, sendTelegramButtons, setTelegramCommands, telegramEnabled, wireTelegramWatchman } from './telegram.js';
 import { serviceMessage } from './notify.js';
-import { ADMIN_COMMANDS, USER_COMMANDS, WATCHMAN_PHONE as PHONE } from './watchcommands.js';
+import { ADMIN_COMMANDS, RECONNECT, USER_COMMANDS, WATCHMAN_PHONE as PHONE } from './watchcommands.js';
 import { audit, directKey, getMessage, getUser, memberIds, messageOut } from './service.js';
 import { log, now, rateLimit } from './util.js';
 
@@ -90,10 +90,9 @@ const ACTIONS = {
   resync: { label: 'досинхронизировать', run: async (p) => each(p.users, bridgeResync, 'Синхронизация запущена') },
   backfill: { label: 'докачать историю', run: async (p) => each(p.users, bridgeBackfill, 'Копирование истории запущено') },
   backup: { label: 'сделать копию базы', run: async () => { await new Promise((r) => setTimeout(r, 400)); const b = createBackup('manual'); return `Копия сделана: ${b.name} (${gb(b.size)}).`; } },
-  remind: { label: 'напомнить пользователю', run: async (p) => { for (const u of p.users) serviceMessage(u, REMINDER); return `Напоминание отправлено: ${list(p.users)}.`; } },
+  remind: { label: 'напомнить ещё раз', run: async (p) => { await remind(p.users, true); return `Напоминание отправлено.\n${await delivery(p.users)}`; } },
   recheck: { label: 'проверить заново', run: null },   // looks again, changes nothing
 };
-const REMINDER = 'Ваш Телеграм отключён от Suhbat-dosh: новые сообщения не копируются. Откройте в настройках «Мост с Телеграмом» и подключите его заново по QR-коду. Прежние чаты и настройки сохранены.';
 const passive = (actions) => actions.every((a) => a === 'recheck' || a === 'remind');   // the agent cannot repair these itself
 
 async function each(users, fn, done) {
@@ -109,12 +108,16 @@ export async function look(state) {
   const add = (key, text, actions = ['recheck'], users = []) => found.push({ key, text, actions, users });
 
   if (bridgeConfigured()) {
+    const gone = [];
     let accounts = null;
     if (await bridgeAvailable()) { try { accounts = await bridgeLiveAccounts(); } catch { /* busy: reported below */ } }
     if (!accounts) add('bridge-down', 'Мост с Телеграмом не отвечает. Новые сообщения из Телеграма не приходят.');
     else {
       const linked = q.all('SELECT user_id FROM tg_bridge ORDER BY user_id').map((r) => r.user_id);
-      const off = linked.filter((u) => !accounts[u]?.connected);
+      const away = linked.filter((u) => !accounts[u]?.connected);
+      // a session ended from the phone is not repaired by a restart: only the person can link again
+      for (const u of away) { try { if (await bridgeSessionGone(u)) gone.push(u); } catch { /* busy: counted as not connected */ } }
+      const off = away.filter((u) => !gone.includes(u));
       const running = linked.filter((u) => ['running', 'queued'].includes(accounts[u]?.progress?.state));
       if (off.length) {
         add(`offline:${off.join(',')}`, `Не синхронизируются аккаунты: ${list(off)}.${running.length ? `\n⚠️ Перезапуск прервёт копирование истории у: ${list(running)}.` : ''}`, ['restart'], off);
@@ -133,7 +136,7 @@ export async function look(state) {
     // chats of a person are kept but the link is gone: only the person can link again
     const lost = q.all(`SELECT DISTINCT t.user_id FROM tg_chats t JOIN users u ON u.id = t.user_id
       WHERE u.banned_at IS NULL AND NOT EXISTS (SELECT 1 FROM tg_bridge b WHERE b.user_id = t.user_id)
-      AND NOT EXISTS (SELECT 1 FROM tg_denied d WHERE d.user_id = t.user_id) ORDER BY 1`).map((r) => r.user_id);
+      AND NOT EXISTS (SELECT 1 FROM tg_denied d WHERE d.user_id = t.user_id) ORDER BY 1`).map((r) => r.user_id).concat(gone).sort((a, b) => a - b);
     if (lost.length) add(`lost:${lost.join(',')}`, `Телеграм отключён, нужно подключить заново по QR (это делает сам человек): ${list(lost)}.`, ['remind'], lost);
   }
 
@@ -171,6 +174,58 @@ export async function look(state) {
   return found;
 }
 
+// ------------------------------------------------------------------ the people whose Telegram came off
+const reminded = () => { try { return JSON.parse(getSetting('watchman.reminded', '')) || {}; } catch { return {}; } };
+const WEEK = 7 * 24 * HOUR;
+
+/** The instruction to the person: in the messenger and, where the bot may write to them, in Telegram. Once per loss, unless asked again. */
+async function remind(users, again = false) {
+  for (const u of users) {
+    const done = reminded()[u] || {};
+    // said in the last week already (by a button): not repeated by itself
+    const already = done.app || q.get("SELECT 1 AS x FROM messages m JOIN members mb ON mb.chat_id = m.chat_id JOIN users s ON s.id = m.sender_id WHERE mb.user_id = ? AND s.phone = 'system:suhbat' AND m.created_at > ? AND m.text LIKE 'Ваш Телеграм отключён%' LIMIT 1", u, now() - WEEK);
+    if (again || !already) serviceMessage(u, RECONNECT);
+    let sent = !!done.tg;
+    const tg = telegramOf(u);
+    if (tg && (again || !sent)) sent = !!(await sendTelegramButtons(tg, RECONNECT));   // not sent (no network): tried at the next check
+    const all = reminded();
+    all[u] = { app: true, tg: sent, at: now() };
+    setSetting('watchman.reminded', JSON.stringify(all));
+  }
+}
+
+/** For the administrator: who got the instruction where, and the link to pass on to those the bot may not write to. */
+async function delivery(users) {
+  const sent = reminded();
+  const lines = users.map((u) => `${nameOf(u)}: в Suhbat-dosh — отправлено; в Телеграм — ${sent[u]?.tg ? 'отправлено ботом' : telegramOf(u) ? 'пока не дошло, повторю' : 'бот не может написать первым'}`);
+  if (users.some((u) => !sent[u]?.tg && !telegramOf(u))) {
+    const bot = await getBotUsername();
+    if (bot) lines.push(`Перешлите этим людям ссылку, бот сразу даст инструкцию:\nhttps://t.me/${bot}?start=connect`);
+  }
+  return lines.join('\n');
+}
+
+async function tellThePeople(found) {
+  const known = load().incidents || {};
+  // whoever is connected again is told anew the next time it comes off
+  const all = reminded();
+  for (const u of Object.keys(all)) {
+    const lostNow = found.some((f) => f.key.startsWith('lost:') && f.users.includes(Number(u)));
+    const unknown = found.some((f) => f.key === 'bridge-down');
+    if (!lostNow && !unknown) delete all[u];
+  }
+  setSetting('watchman.reminded', JSON.stringify(all));
+  for (const f of found) {
+    if (!f.key.startsWith('lost:')) continue;
+    // like every problem, only when seen twice: a user is counted once any earlier check saw them among the lost
+    const before = Object.entries(known).filter(([k]) => k.startsWith('lost:')).flatMap(([, i]) => i.users || []);
+    const sure = f.users.filter((u) => before.includes(u));
+    if (!sure.length) continue;
+    await remind(sure);
+    f.text = `${f.text}\n\n${await delivery(sure)}`;
+  }
+}
+
 // ------------------------------------------------------------------ telling
 const rowsFor = (inc) => [
   ...inc.actions.map((a) => [{ text: `✅ Разрешить: ${ACTIONS[a].label}`, callback_data: `w:ok:${inc.id}:${a}` }]),
@@ -186,6 +241,7 @@ export function runWatch() {
 async function watch() {
   const seen = { copying: [...(load().copying || [])] };
   const found = await look(seen);
+  await tellThePeople(found);
   const state = load();   // read after the looking: a button pressed meanwhile is not overwritten
   state.incidents ||= {};
   state.copying = seen.copying;
