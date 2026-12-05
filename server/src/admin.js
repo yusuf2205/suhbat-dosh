@@ -1,4 +1,5 @@
 import express from 'express';
+import crypto from 'node:crypto';
 import { OFFICE } from './office.js';
 import { bridgeAdmin, bridgeCleanup } from './bridge.js';
 import { q, tx, place } from './db.js';
@@ -720,6 +721,23 @@ admin.post('/users/:id/logout', (req, res) => {
   q.run('UPDATE sessions SET revoked = 1 WHERE user_id = ?', u.id);
   audit(req.user.id, 'admin.logout_user', { target_type: 'user', target_id: String(u.id), ip: req.ip });
   res.json({ ok: true });
+});
+
+/** A forgotten password: the main administrator gives a new one (shown once, never written to the journal); the old sessions end. */
+admin.post('/users/:id/password', (req, res) => {
+  ownerOnly(req);
+  const u = target(req);
+  if (u.id === req.user.id) throw new HttpError(400, 'cannot_self');
+  if (u.is_bot) throw new HttpError(400, 'invalid_input');
+  if (u.is_admin && u.admin_pass) throw new HttpError(400, 'admin_account');   // an administrator's own password is not this one
+  if (!u.username) throw new HttpError(400, 'no_login');
+  const abc = 'abcdefghjkmnpqrstuvwxyz23456789';
+  const password = Array.from({ length: 12 }, () => abc[crypto.randomInt(abc.length)]).join('');
+  q.run('UPDATE users SET pw_hash = ? WHERE id = ?', hashPassword(password), u.id);
+  for (const s of q.all('SELECT id FROM sessions WHERE user_id = ? AND revoked = 0', u.id)) dropSession(s.id);
+  q.run('UPDATE sessions SET revoked = 1 WHERE user_id = ?', u.id);
+  audit(req.user.id, 'admin.reset_password', { target_type: 'user', target_id: String(u.id), ip: req.ip });
+  res.json({ ok: true, login: u.username, password });
 });
 
 /** Promote / demote a super administrator. The last one cannot be removed. */

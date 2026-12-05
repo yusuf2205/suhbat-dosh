@@ -115,7 +115,7 @@ const LABELS = {
   'message.delete': 'удалил сообщение', 'chat.pin': 'закрепил сообщение', 'chat.unpin': 'открепил сообщение',
   'admin.view_user': 'открыл профиль пользователя (админ)', 'admin.view_chat': 'открыл переписку (админ)', 'admin.export_chat': 'выгрузил переписку (админ)', 'client.media_error': 'не удалась запись звука или видео', 'admin.search': 'искал в сообщениях (админ)', 'admin.integrity_run': 'запустил проверку записи данных (админ)', 'admin.export_data': 'выгрузил данные (админ)', 'admin.export_link': 'создал ссылку на выгрузку (админ)', 'admin.export_revoke': 'отозвал ссылку на выгрузку (админ)', 'export.download': 'скачали выгрузку по ссылке', 'export.view': 'открыли ссылку на выгрузку', 'admin.export_extend': 'продлил ссылку на выгрузку (админ)',
   'call.start': 'начал звонок', 'call.end': 'завершил звонок', 'call.quality': 'показатели качества звонка',
-  'admin.ban_user': 'заблокировал аккаунт (админ)', 'admin.unban_user': 'разблокировал аккаунт (админ)', 'admin.delete_user': 'удалил аккаунт (админ)',
+  'admin.reset_password': 'выдал новый пароль (админ)', 'admin.ban_user': 'заблокировал аккаунт (админ)', 'admin.unban_user': 'разблокировал аккаунт (админ)', 'admin.delete_user': 'удалил аккаунт (админ)',
   'admin.logout_user': 'завершил все сессии (админ)', 'admin.grant_admin': 'выдал права администратора', 'admin.revoke_admin': 'снял права администратора',
   'admin.settings': 'изменил настройки сервера', 'admin.invite_create': 'создал приглашение', 'admin.broadcast': 'сделал рассылку',
   'admin.backup_create': 'создал резервную копию', 'admin.backup_restore': 'восстановил из резервной копии', 'admin.backup_delete': 'удалил резервную копию',
@@ -600,6 +600,14 @@ async function showUser(id) {
       !may('journal') ? null : act('list', 'Журнал', 'secondary', () => { state.preset = { actor: id }; setTab('journal'); }, 'Действия этого пользователя в журнале'),
       !may('chats_export') ? null : act('download', 'Выгрузить', 'secondary', () => openExportDialog({ scope: 'user', id, title: `Всё, что написал ${u.name}: в личных чатах, группах и каналах` }), 'Скачать сообщения пользователя или дать ссылку на них'),
       !may('users_manage') ? null : act('logout', 'Завершить сессии', 'secondary', run('Завершить все сессии пользователя?', () => send('POST', `/api/admin/users/${id}/logout`))),
+      u.is_bot || !state.owner || !u.username || u.id === state.meId ? null : act('key', 'Новый пароль', 'secondary', async () => {
+        if (!(await askConfirm(`Выдать «${u.name}» новый пароль? Старый перестанет работать, все сессии будут завершены.`, 'Выдать', false))) return;
+        try {
+          const r = await send('POST', `/api/admin/users/${id}/password`);
+          await askConfirm(`Передайте человеку. Пароль показывается один раз.\nЛогин: ${r.login}\nПароль: ${r.password}`, 'Готово', false);
+          await openUser(id);
+        } catch (e) { notify(e.message === 'admin_account' ? 'Это администратор: у него свой пароль админки' : errMsg(e)); }
+      }, 'Если человек забыл пароль'),
       u.is_bot || !state.owner ? null : act('shield', u.is_admin ? 'Снять админа' : 'Сделать админом', 'secondary', run(u.is_admin ? 'Снять права администратора?' : 'Выдать права администратора?', () => send('POST', `/api/admin/users/${id}/admin`, { is_admin: !u.is_admin }))),
       h('span', { class: 'ud-sp' }),
       !may('users_manage') ? null : u.banned_at
@@ -2500,11 +2508,15 @@ function showLogin(note = '') {
   const pass = h('input', { class: 'input', type: 'password', autocomplete: 'current-password', placeholder: 'Пароль', 'aria-label': 'Пароль' });
   const err = h('div', { class: 'err', role: 'alert' });
   const go = h('button', { class: 'btn', type: 'submit' }, 'Войти');
+  const help = h('div', { class: 'muted adm-forgot', hidden: true },
+    h('p', null, 'Здесь нужен пароль админки (не обычный пароль мессенджера). Вместо логина админки можно ввести свой @логин.'),
+    h('p', null, 'Если пароль админки забыт, новый задаётся только на самом сервере командой set-admin-login (см. scripts/set-admin-login.mjs). По почте или с этой страницы его не сбросить: это защита переписки.'));
+  const forgot = h('button', { class: 'btn link', type: 'button', onclick: () => { help.hidden = !help.hidden; } }, 'Забыли пароль?');
   const form = h('form', { class: 'adm-login-card' },
     h('img', { src: '/icon.svg?v=2', alt: '', width: 64, height: 64 }),
     h('h1', null, 'Вход администратора'),
     note ? h('p', { class: 'muted' }, note) : h('p', { class: 'muted' }, 'Логин и пароль, заданные в консоли администратора.'),
-    login, pass, err, go,
+    login, pass, err, go, forgot, help,
     h('a', { href: '/', class: 'muted' }, '← В мессенджер'));
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -2533,6 +2545,7 @@ async function boot() {
   try {
     const rights = await get('/api/admin/me');
     state.owner = rights.owner;
+    state.meId = me.id;
     state.perms = new Set(rights.perms);
     state.readLimited = !!rights.read_limited;
     state.catalog = rights.catalog;

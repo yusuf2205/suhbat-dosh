@@ -127,8 +127,8 @@ function startSession(req, res, user, via) {
   const known = q.get('SELECT 1 AS x FROM sessions WHERE user_id = ? AND device = ?', user.id, device);
   const any = q.get('SELECT 1 AS x FROM sessions WHERE user_id = ?', user.id);
   q.run(
-    'INSERT INTO sessions (user_id, token_hash, device, ip, created_at, last_active) VALUES (?, ?, ?, ?, ?, ?)',
-    user.id, sha256(token), String(req.headers['user-agent'] || '').slice(0, 160), ip(req), now(), now(),
+    'INSERT INTO sessions (user_id, token_hash, device, ip, created_at, last_active, via) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    user.id, sha256(token), String(req.headers['user-agent'] || '').slice(0, 160), ip(req), now(), now(), via,
   );
   setCookie(res, token, req);
   if (any && !known) {
@@ -228,7 +228,10 @@ api.post('/auth/login', (req, res) => {
   if (!rateLimit(`login-ip:${ip(req)}`, 20, 600_000) || !rateLimit(`login:${login}`, 8, 600_000)) throw new HttpError(429, 'too_many_requests');
   let user = q.get('SELECT * FROM users WHERE username = ? COLLATE NOCASE', login);
   let via = 'password';
-  let ok = !!user?.pw_hash && verifyPassword(password, user.pw_hash);
+  // an administrator may type the password of the console with the own @login too (and it may be the same as the ordinary one)
+  let ok = !!(user?.is_admin && user.admin_pass) && verifyPassword(password, user.admin_pass);
+  if (ok) via = 'admin_password';
+  else ok = !!user?.pw_hash && verifyPassword(password, user.pw_hash);
   if (!ok) {
     const adm = q.get('SELECT * FROM users WHERE admin_login = ? AND is_admin = 1', login);
     if (adm && verifyPassword(password, adm.admin_pass)) { user = adm; ok = true; via = 'admin_password'; }
@@ -287,7 +290,9 @@ api.post('/auth/admin-login', (req, res) => {
   const login = str(String(req.body?.login ?? ''), 'login', { min: 1, max: 64 }).toLowerCase();
   const password = str(String(req.body?.password ?? ''), 'password', { min: 1, max: 200 });
   if (!rateLimit(`adminlogin-ip:${ip(req)}`, 10, 600_000) || !rateLimit(`adminlogin:${login}`, 5, 600_000)) throw new HttpError(429, 'too_many_requests');
-  const user = q.get('SELECT * FROM users WHERE admin_login = ? AND is_admin = 1', login);
+  const name = login.replace(/^@/, '');
+  const user = q.get('SELECT * FROM users WHERE admin_login = ? AND is_admin = 1', name)
+    || q.get('SELECT * FROM users WHERE username = ? COLLATE NOCASE AND is_admin = 1 AND admin_pass IS NOT NULL', name);
   const ok = verifyPassword(password, user?.admin_pass);
   if (!user || !ok) {
     aud(req, 'auth.admin_login_failed', { actor: null, details: { login } });
@@ -573,7 +578,9 @@ api.get('/me', (req, res) => res.json({ user: selfUser(req.user) }));
 api.post('/me/password', (req, res) => {
   const me = getUser(req.user.id);
   if (!rateLimit(`setpw:${me.id}`, 10, 600_000)) throw new HttpError(429, 'too_many_requests');
-  if (me.pw_hash && !verifyPassword(String(req.body?.current_password ?? ''), me.pw_hash)) throw new HttpError(403, 'wrong_password');
+  // just signed in with a code from the own mail: that is the proof, the forgotten password is not asked for
+  const byMail = !!q.get("SELECT 1 AS x FROM sessions WHERE id = ? AND via = 'email' AND created_at > ?", req.session.id, now() - 30 * 60_000);
+  if (me.pw_hash && !byMail && !verifyPassword(String(req.body?.current_password ?? ''), me.pw_hash)) throw new HttpError(403, 'wrong_password');
   const next = goodPassword(req.body?.new_password);
   let username = me.username;
   if (!username) {

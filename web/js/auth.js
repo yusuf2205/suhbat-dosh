@@ -69,8 +69,10 @@ export async function showLogin(root, { onLoggedIn }) {
       err, btn),
       ...(wideScreen() ? [(() => { card.classList.add('wide'); return h('div', { class: 'qrlogin-side' }, h('b', null, t('qrl.signin')), (qrPanel = qrLoginPanel(onLoggedIn)).node); })()] : [h('button', { class: 'btn secondary qr-signin', type: 'button', style: { width: '100%', marginTop: '10px' }, onclick: () => { step = 'qr'; draw(); } }, icon('qr', 20), h('span', null, t('qrl.signin')))]),
       h('button', { class: 'btn secondary', type: 'button', style: { width: '100%', marginTop: '10px' }, onclick: () => { step = 'register'; draw(); } }, t('login.signup')),
-      ...(providers.email ? [link(t('login.forgot'), 'email')] : []));
+      link(t('login.forgot'), providers.email ? 'email' : 'forgot'));
       (login ? pass : user).focus();
+    } else if (step === 'forgot') {
+      card.append(h('p', { class: 'muted' }, t('login.forgot_ask')), h('p', { class: 'muted' }, t('login.forgot_admin')), link(t('login.back_pw'), 'login'));
     } else if (step === 'qr') {
       qrPanel = qrLoginPanel(onLoggedIn);
       card.append(h('p', { class: 'muted' }, t('qrl.sub')), qrPanel.node, link(t('login.back_pw'), 'login'));
