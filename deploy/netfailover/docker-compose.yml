@@ -8,6 +8,9 @@ services:
     network_mode: host
     cap_drop: [ALL]
     cap_add: [NET_ADMIN, NET_RAW]
+    env_file:
+      - path: ./telegram.env   # TG_TOKEN=... and TG_CHAT=... of the notification bot (not in git)
+        required: false
     environment:
       PRIMARY: eth0   # LAN1, 192.168.1.105
       BACKUP: eth1    # LAN2, 192.168.1.192

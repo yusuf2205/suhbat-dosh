@@ -34,9 +34,26 @@ alive() {
 
 current() { ip route show default | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}'; }
 
+# a message to the Telegram bot (TG_TOKEN and TG_CHAT in telegram.env); sent in the background and retried, because
+# right after a switch the new route may need a few seconds. Nothing happens when the bot is not set up.
+notify() {
+  [ -n "${TG_TOKEN:-}" ] && [ -n "${TG_CHAT:-}" ] || return 0
+  (
+    n=0
+    while [ $n -lt 12 ]; do
+      wget -q -O /dev/null -T 10 --header 'Content-Type: application/json'         --post-data "{\"chat_id\":\"$TG_CHAT\",\"text\":\"$1\"}" "https://api.telegram.org/bot$TG_TOKEN/sendMessage" 2>/dev/null && exit 0
+      n=$((n + 1)); sleep 10
+    done
+  ) &
+}
+
 switch_to() {
-  log "default route: $(current) -> $1 ($2)"
-  ip route replace default via "$GW" dev "$1" || log "could not change the route"
+  from=$(current)
+  log "default route: $from -> $1 ($2)"
+  if ip route replace default via "$GW" dev "$1"; then
+    if [ "$1" = "$PRIMARY" ]; then notify "✅ NAS: основной порт ($PRIMARY, LAN1) снова с интернетом, сеть вернулась на него"
+    else notify "⚠️ NAS: на основном порту ($PRIMARY, LAN1) пропал интернет, сеть переключена на запасной ($1, LAN2). Проверьте кабель или порт роутера LAN1"; fi
+  else log "could not change the route"; fi
 }
 
 fails=0; oks=0
@@ -64,5 +81,5 @@ step() {
 }
 
 [ "${SOURCE_ONLY:-}" = 1 ] && return 0 2>/dev/null
-log "netfailover: main $PRIMARY, backup $BACKUP, gateway $GW"
+log "netfailover: main $PRIMARY, backup $BACKUP, gateway $GW, telegram: $([ -n "${TG_TOKEN:-}" ] && echo on || echo off)"
 while true; do step; sleep "$INTERVAL"; done

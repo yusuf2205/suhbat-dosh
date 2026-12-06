@@ -33,3 +33,5 @@ __pycache__/
 backups-offsite/
 tgbridge/wheels/*.whl
 .playwright-mcp/
+
+deploy/netfailover/telegram.env
