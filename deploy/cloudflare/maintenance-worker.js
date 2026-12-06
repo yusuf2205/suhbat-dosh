@@ -7,18 +7,48 @@
 // WebSocket connections and API calls are passed through untouched; an API call that fails gets a short JSON answer, not a page.
 
 const PAGE = `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Suhbat-dosh</title>
-<style>:root{color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.5 system-ui,sans-serif;background:#f5f6f8;color:#1b1f24;padding:24px;box-sizing:border-box}
-@media(prefers-color-scheme:dark){body{background:#14171a;color:#e8eaed}}
-main{max-width:420px;text-align:center}h1{font-size:22px;margin:.4em 0}p{margin:.5em 0;opacity:.85}.dot{width:14px;height:14px;border-radius:50%;background:#f59e0b;margin:0 auto 12px;animation:p 1.4s infinite}
-@keyframes p{50%{opacity:.3}}small{opacity:.6}</style></head><body><main>
-<div class="dot"></div>
-<h1>Мы скоро вернёмся</h1>
-<p>Сервер временно недоступен. Мы уже знаем об этом и работаем над восстановлением. Ваши сообщения и файлы в безопасности.</p>
-<h1>Tez orada qaytamiz</h1>
-<p>Server vaqtincha mavjud emas. Biz bu haqda bilamiz va tiklash ustida ishlayapmiz. Xabarlaringiz va fayllaringiz xavfsiz.</p>
-<small>Страница обновится сама · Sahifa o'zi yangilanadi</small>
-</main><script>setTimeout(function r(){fetch('/healthz',{cache:'no-store'}).then(function(x){if(x.ok&&!x.headers.get('x-maintenance'))location.reload();else setTimeout(r,20000)}).catch(function(){setTimeout(r,20000)})},20000)</script></body></html>`;
+<title>Suhbat-dosh</title><meta name="theme-color" content="#2f6bff">
+<style>
+:root{color-scheme:light dark;--bg1:#eef3ff;--bg2:#f8f9fc;--card:#fff;--ink:#16202f;--mute:#5d6b82;--line:#e3e8f2;--brand:#2f6bff;--soft:#e4edff;--ok:#1f9d55}
+@media(prefers-color-scheme:dark){:root{--bg1:#0f1830;--bg2:#0b0f17;--card:#141b29;--ink:#e8edf6;--mute:#93a1ba;--line:#243049;--brand:#5b8cff;--soft:#1b2a52}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px 16px;font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:radial-gradient(900px 500px at 50% -10%,var(--bg1),transparent 70%),var(--bg2)}
+main{width:100%;max-width:560px;text-align:center}
+.logo{width:84px;height:84px;margin:0 auto 18px;border-radius:26px;background:linear-gradient(135deg,#5b8cff,#2f6bff);display:grid;place-items:center;box-shadow:0 14px 34px -10px rgba(47,107,255,.6);animation:fl 3.2s ease-in-out infinite}
+.logo svg{width:44px;height:44px}
+@keyframes fl{50%{transform:translateY(-6px)}}
+.brand{font-weight:700;letter-spacing:.2px;color:var(--mute);font-size:14px;margin-bottom:18px}
+.cards{display:grid;gap:14px;text-align:left}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px 22px;box-shadow:0 8px 28px -18px rgba(20,40,90,.35)}
+.card .tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.8px;color:var(--brand);background:var(--soft);border-radius:999px;padding:2px 10px;margin-bottom:8px}
+h1{font-size:23px;line-height:1.25;margin:0 0 6px}
+p{margin:0;color:var(--mute)}
+.safe{display:flex;gap:8px;align-items:center;justify-content:center;margin:20px 0 6px;font-size:14px;color:var(--ok);font-weight:600}
+.safe svg{width:18px;height:18px;flex:none}
+.bar{height:5px;border-radius:99px;background:var(--line);overflow:hidden;margin:18px auto 12px;max-width:260px}
+.bar i{display:block;height:100%;width:40%;border-radius:99px;background:var(--brand);animation:sl 1.6s ease-in-out infinite}
+@keyframes sl{0%{margin-left:-40%}100%{margin-left:100%}}
+.foot{font-size:13px;color:var(--mute)}
+button{margin-top:14px;font:inherit;font-weight:600;font-size:15px;color:#fff;background:var(--brand);border:0;border-radius:12px;padding:11px 22px;cursor:pointer;box-shadow:0 8px 18px -8px var(--brand)}
+button:active{transform:scale(.97)}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+</style></head><body><main>
+<div class="logo"><svg viewBox="0 0 24 24" fill="#fff"><path d="M4 4h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9.5L5 21v-4H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/></svg></div>
+<div class="brand">Suhbat-dosh</div>
+<div class="cards">
+<section class="card"><span class="tag">RU</span><h1>Мы скоро вернёмся</h1><p>Сервер временно недоступен. Мы уже знаем об этом и работаем над восстановлением.</p></section>
+<section class="card"><span class="tag">UZ</span><h1>Tez orada qaytamiz</h1><p>Server vaqtincha mavjud emas. Biz bu haqda bilamiz va tiklash ustida ishlayapmiz.</p></section>
+</div>
+<div class="safe"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6l8-3z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg><span>Сообщения и файлы в безопасности · Xabarlar va fayllar xavfsiz</span></div>
+<div class="bar"><i></i></div>
+<div class="foot" id="f">Страница обновится сама · Sahifa o'zi yangilanadi</div>
+<button id="b" type="button">Проверить сейчас · Tekshirish</button>
+</main><script>
+var t=20,f=document.getElementById('f');
+function chk(){f.textContent='Проверяем… · Tekshirilmoqda…';fetch('/healthz',{cache:'no-store'}).then(function(x){if(x.ok&&!x.headers.get('x-maintenance'))location.reload();else t=20}).catch(function(){t=20})}
+document.getElementById('b').onclick=chk;
+setInterval(function(){if(--t<=0){t=20;chk()}else f.textContent='Следующая проверка через '+t+' с · Keyingi tekshiruv '+t+' s'},1000);
+</script></body></html>`;
 
 const DOWN = new Set([502, 503, 504, 520, 521, 522, 523, 524, 525, 526, 530]);
 
