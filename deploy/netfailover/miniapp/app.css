@@ -36,3 +36,6 @@ input[type=checkbox] { width:22px; height:22px; }
 .health .item b { display:block; margin-bottom:2px; } .bar { height:8px; background:#8883; border-radius:6px; overflow:hidden; margin:6px 0 2px; } .bar i { display:block; height:100%; background:var(--ok); }
 .bar.warn i { background:#f59e0b; } .bar.bad i { background:var(--bad); } .bad-t { color:var(--bad); } .ok-t { color:var(--ok); }
 #testMin { width:100%; margin-top:8px; }
+#test { background:transparent; padding:0; gap:10px; }
+#test button { padding:13px 0; border-radius:12px; background:var(--accent); color:#fff; box-shadow:0 1px 3px rgba(0,0,0,.2); }
+#test button:active { opacity:.8; transform:scale(.98); }
