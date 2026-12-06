@@ -104,11 +104,15 @@ export async function uploadFile(cfg, file, key, { partSize = 32 * 1024 * 1024 }
   if (!uploadId) throw new Error('the storage did not give an upload id');
   const etags = []; let sent = 0; let part = 1; let pending = [];
   let pendingLen = 0;
-  const flushPart = async () => {
-    if (!pendingLen) return;
-    const body = Buffer.concat(pending); pending = []; pendingLen = 0;
+  const sendPart = async (body) => {
     const r = await call(cfg, 'PUT', key, { partNumber: String(part), uploadId }, body);
     etags.push({ n: part, tag: r.headers.get('etag') }); part += 1; sent += body.length;
+  };
+  // storages such as R2 want every part but the last one to be exactly the same size
+  const flushParts = async (last) => {
+    let buf = Buffer.concat(pending); pending = []; pendingLen = 0;
+    while (buf.length >= partSize) { await sendPart(buf.subarray(0, partSize)); buf = buf.subarray(partSize); }
+    if (last) { if (buf.length) await sendPart(buf); } else if (buf.length) { pending = [buf]; pendingLen = buf.length; }
   };
   try {
     const src = fs.createReadStream(file);
@@ -117,9 +121,9 @@ export async function uploadFile(cfg, file, key, { partSize = 32 * 1024 * 1024 }
     src.on('error', (e) => enc.destroy(e));
     for await (const chunk of stream) {
       pending.push(chunk); pendingLen += chunk.length;
-      if (pendingLen >= partSize) await flushPart();
+      if (pendingLen >= partSize) await flushParts(false);
     }
-    await flushPart();
+    await flushParts(true);
     const xml = `<CompleteMultipartUpload>${etags.map((e) => `<Part><PartNumber>${e.n}</PartNumber><ETag>${e.tag}</ETag></Part>`).join('')}</CompleteMultipartUpload>`;
     await call(cfg, 'POST', key, { uploadId }, Buffer.from(xml));
   } catch (e) {
@@ -129,3 +133,12 @@ export async function uploadFile(cfg, file, key, { partSize = 32 * 1024 * 1024 }
   return { bytes: fs.statSync(file).size, sent };
 }
 export const deleteObject = (cfg, key) => call(cfg, 'DELETE', key);
+
+/** The stored object as a stream of bytes (for checking a copy, or restoring it). */
+export async function getStream(cfg, key) {
+  const s = signed(cfg, 'GET', key, {}, '');
+  const r = await fetch(s.url, { headers: s.headers });
+  if (!r.ok) throw new Error(`storage answered ${r.status}`);
+  const { Readable } = await import('node:stream');
+  return Readable.fromWeb(r.body);
+}

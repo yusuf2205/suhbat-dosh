@@ -32,6 +32,9 @@ test('upload in parts, then decrypt', async () => {
   assert.ok(store.get('done'));
   const parts = [...store.keys()].filter((k) => typeof k === 'number').sort((a, b) => a - b);
   assert.ok(parts.length >= 2, 'several parts');
+  const sizes = parts.map((k) => store.get(k).length);
+  assert.ok(sizes.slice(0, -1).every((n) => n === sizes[0]), 'every part but the last has the same size');
+  assert.ok(sizes.at(-1) <= sizes[0]);
   assert.ok(r.sent < r.bytes, 'it is compressed');
   const enc = path.join(dir, 'x.enc'); fs.writeFileSync(enc, Buffer.concat(parts.map((k) => store.get(k))));
   const out = path.join(dir, 'out.db');
