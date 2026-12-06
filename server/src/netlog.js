@@ -1,17 +1,18 @@
-// The switches of the NAS network (LAN1 <-> LAN2), written by the network watchman into a folder, appear in the administrators' journal.
+// What the network watchman and the bot of the NAS write into a folder appears in the administrators' journal:
+// the switches of the network (LAN1 <-> LAN2) and what the administrators did with the bot or the panel (restart, port test, settings).
 import fs from 'node:fs';
 import path from 'node:path';
 import { q } from './db.js';
 import { log } from './util.js';
 
 const DIR = process.env.NETCTL_DIR || '/netctl';
+const lastOf = (action) => Number(q.get("SELECT MAX(CAST(json_extract(details, '$.at') AS INTEGER)) AS t FROM audit_log WHERE action = ?", action)?.t) || 0;
+const lines = (file, keep) => { try { return fs.readFileSync(path.join(DIR, file), 'utf8').trim().split('\n').slice(-keep); } catch { return []; } };   // no folder: nothing to import
 
-function importOnce() {
-  let text;
-  try { text = fs.readFileSync(path.join(DIR, 'events.log'), 'utf8'); } catch { return; }   // no folder: nothing to import
-  const last = Number(q.get("SELECT MAX(CAST(json_extract(details, '$.at') AS INTEGER)) AS t FROM audit_log WHERE action = 'net.switch'")?.t) || 0;
+function importSwitches() {
+  const last = lastOf('net.switch');
   let n = 0;
-  for (const line of text.trim().split('\n')) {
+  for (const line of lines('events.log', 100)) {
     const [at, from, to, why] = line.split('|');
     const t = Number(at);
     if (!Number.isInteger(t) || t <= last || !from || !to) continue;
@@ -22,8 +23,20 @@ function importOnce() {
   if (n) log('info', 'network switches added to the journal', { count: n });
 }
 
+// "time in ms|who|action|detail"
+function importActions() {
+  const last = lastOf('net.action');
+  for (const line of lines('actions.log', 200)) {
+    const [at, who, action, detail] = line.split('|');
+    const t = Number(at);
+    if (!Number.isInteger(t) || t <= last || !action) continue;
+    q.run('INSERT INTO audit_log (ts, actor_id, action, details) VALUES (?,?,?,?)', t, null, 'net.action',
+      JSON.stringify({ at: t, who: String(who || '').slice(0, 80), action: String(action).slice(0, 30), detail: String(detail || '').slice(0, 120) }));
+  }
+}
+
 export function startNetLog() {
-  const run = () => { try { importOnce(); } catch (e) { log('warn', 'network journal', { err: e.message }); } };
+  const run = () => { try { importSwitches(); importActions(); } catch (e) { log('warn', 'network journal', { err: e.message }); } };
   setTimeout(run, 5000).unref();
-  setInterval(run, 60_000).unref();
+  setInterval(run, Number(process.env.NETCTL_EVERY_MS) || 60_000).unref();
 }

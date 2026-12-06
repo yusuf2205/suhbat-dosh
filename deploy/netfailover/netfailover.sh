@@ -31,6 +31,7 @@ SITE_EVERY=${SITE_EVERY:-6}
 SITE_FAILS=${SITE_FAILS:-3}
 TUNNELS=${TUNNELS:-suhbat-cloudflared-1}         # restarted (once in 10 minutes) when the site is unreachable but the internet works
 DIS_DEV=""; DIS_UNTIL=0; DIS_SEEN=""
+LAN_EVERY=${LAN_EVERY:-120}        # steps between looks at the home network (10 minutes); "" or 0 = never
 umask 000
 mkdir -p "$STATE" "$CTL"
 
@@ -232,6 +233,42 @@ site_check() {
   fi
 }
 
+# who is in the home network: every device that answers is learned the first time (silently), a device never seen before is reported
+lan_scan() {
+  base=$(ip -4 -o addr show dev "$PRIMARY" 2>/dev/null | awk '{print $4}' | head -1 | cut -d. -f1-3)
+  [ -n "$base" ] || return 0
+  pids=""; i=1
+  while [ $i -le 254 ]; do ping -c 1 -W 1 "$base.$i" >/dev/null 2>&1 & pids="$pids $!"; i=$((i + 1)); done
+  wait $pids 2>/dev/null
+  own=$(cat /sys/class/net/"$PRIMARY"/address /sys/class/net/"$BACKUP"/address 2>/dev/null | tr 'A-Z' 'a-z')
+  now_s=$(date +%s)
+  first=0; [ -f "$CTL/lan.known" ] || { first=1; : > "$CTL/lan.known"; }
+  ip neigh show 2>/dev/null | awk -v b="$base." 'index($1, b) == 1 && /lladdr/ {print tolower($5), $1}' | sort -u -k1,1 > "$STATE/lan.now"
+  newcount=0
+  while read -r mac addr; do
+    echo "$own" | grep -q "$mac" && continue
+    if ! grep -q "^$mac|" "$CTL/lan.known"; then
+      echo "$mac|$addr|$([ $first = 1 ] && echo 0 || echo $now_s)" >> "$CTL/lan.known"
+      newcount=$((newcount + 1))
+      [ $first = 0 ] && notify "📡 NAS: новое устройство в домашней сети: $addr, MAC $mac. Если это не ваше — смените пароль Wi-Fi"
+    fi
+  done < "$STATE/lan.now"
+  [ $first = 1 ] && notify "📡 NAS: запомнил устройства домашней сети ($newcount). О новых буду сообщать"
+  {
+    printf '{"ts":%s,"known":%s,"devices":[' "$now_s" "$(wc -l < "$CTL/lan.known")"
+    f=1
+    while read -r mac addr; do
+      echo "$own" | grep -q "$mac" && continue
+      seen=$(grep "^$mac|" "$CTL/lan.known" | head -1 | cut -d'|' -f3)
+      isnew=false; [ "${seen:-0}" -gt 0 ] && [ $((now_s - seen)) -lt 86400 ] && isnew=true
+      [ $f = 1 ] || printf ','
+      f=0; printf '{"ip":"%s","mac":"%s","new":%s}' "$addr" "$mac" "$isnew"
+    done < "$STATE/lan.now"
+    printf ']}
+'
+  } > "$CTL/lan.tmp" && cat "$CTL/lan.tmp" > "$CTL/lan.json"; rm -f "$CTL/lan.tmp"
+}
+
 better=0; nextm=0; alldown=0
 for d in $PORTS; do v=$(vn "$d"); eval "ok_$v=$OKS; fail_$v=0; down_$v=0"; done
 
@@ -351,6 +388,7 @@ step() {
   step_inner
   tick=$((tick + 1))
   if [ $anyup = 1 ] && [ $((tick % SITE_EVERY)) -eq 0 ]; then site_check; fi
+  if [ -n "$LAN_EVERY" ] && [ "$LAN_EVERY" -gt 0 ] && [ $((tick % LAN_EVERY)) -eq 3 ]; then lan_scan; fi
   write_status
 }
 

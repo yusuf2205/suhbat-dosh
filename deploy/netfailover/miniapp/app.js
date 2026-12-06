@@ -122,6 +122,14 @@ async function loadHealth() {
     const s = h.sys;
     items.push(`<div class="item"><b>🧠 Память и нагрузка</b>доступно ${s.mem_avail_pct}% · подкачка занята ${s.swap_used_pct}% · нагрузка ${s.load1} (ядер: ${s.cores})</div>`);
     items.push(`<div class="item"><b>💬 Мессенджер</b>${h.messenger.ok ? `<span class="ok-t">отвечает</span> за ${h.messenger.ms} мс` : '<span class="bad-t">не отвечает</span>'}</div>`);
+    if (h.backups) items.push(`<div class="item"><b>💾 Копии мессенджера</b>${h.backups.ok ? `<span class="${h.backups.age_h > 6 ? 'bad-t' : 'ok-t'}">последняя ${Math.round(h.backups.age_h)} ч назад</span> · ${(h.backups.newest.size / 1e9).toFixed(1)} ГБ · всего ${h.backups.count} (${fmtGb(h.backups.total)})` : `<span class="bad-t">${h.backups.error}</span>`}</div>`);
+    const fc = h.disks.filter((d) => d.days_left != null && d.days_left < 365 && !d.silent);
+    if (fc.length) items.push(`<div class="item"><b>📈 Прогноз заполнения</b>${fc.map((d) => `${d.label}: ~${d.days_left} дн.`).join('<br>')}</div>`);
+    if (h.containers_bad?.length) items.push(`<div class="item"><b class="bad-t">🧩 Проблемы с контейнерами</b>${h.containers_bad.map((c) => `${c.name}: ${c.why}`).join('<br>')}</div>`);
+    if (h.bridge) items.push(`<div class="item"><b>🌉 Мост Telegram</b>${h.bridge.ok === null ? 'проверяется' : h.bridge.ok ? `<span class="ok-t">работает</span> · аккаунтов ${h.bridge.linked}${h.bridge.accounts?.some((x) => !x.connected) ? ' · <span class="bad-t">есть неподключённый</span>' : ''}` : '<span class="bad-t">не отвечает</span>'}</div>`);
+    if (h.tailscale) items.push(`<div class="item"><b>🛰 Tailscale</b>${h.tailscale.ok === null ? 'проверяется' : h.tailscale.ok ? '<span class="ok-t">в сети</span>' : '<span class="bad-t">не в сети</span>'}</div>`);
+    for (const d of h.domains || []) items.push(`<div class="item"><b>🌐 ${d.domain}</b>${d.days != null ? `регистрация: ещё ${d.days} дн.` : 'срок регистрации не определён'}${d.cert_days != null ? `<br>сертификат: ещё ${d.cert_days} дн.` : ''}</div>`);
+    if (h.lan) items.push(`<div class="item"><b>📡 Домашняя сеть</b>устройств: ${h.lan.devices.length}${h.lan.devices.some((x) => x.new) ? `<br><span class="bad-t">новые: ${h.lan.devices.filter((x) => x.new).map((x) => x.ip).join(', ')}</span>` : ''}</div>`);
     $('health').innerHTML = items.join('');
   } catch { $('health').innerHTML = '<div class="item muted">Данные о NAS недоступны</div>'; }
 }
