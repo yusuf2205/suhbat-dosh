@@ -34,6 +34,13 @@ function render({ status: s, events, now }) {
   const set = (id, v) => { if (document.activeElement !== $(id)) $(id).value = String(v); };
   set('s_every', c.SPEED_EVERY); set('s_gain', c.GAIN); set('s_bonus', c.PRIMARY_BONUS);
   $('s_notify').checked = c.NOTIFY !== 'off';
+  $('s_quiet').checked = c.QUIET === 'on';
+  set('s_qfrom', c.QUIET_FROM ?? 23); set('s_qto', c.QUIET_TO ?? 7);
+  $('quietHours').hidden = c.QUIET !== 'on';
+  // test of a port
+  const dis = s.disabled && s.disabled.dev;
+  $('testNow').hidden = !dis; $('testOff').hidden = !dis;
+  if (dis) $('testNow').textContent = `🧪 ${label(s.disabled.dev, s.ports)} отключён до ${new Date(s.disabled.until * 1000).toLocaleTimeString('ru-RU', { timeZone: 'Asia/Tashkent', hour: '2-digit', minute: '2-digit' })}`;
   $('events').innerHTML = events.length ? events.map((e) => `<li>${e.from} → ${e.to}: ${e.why}<span class="t">${when(e.ts)}</span></li>`).join('') : '<li class="muted">Переключений не было</li>';
 }
 
@@ -59,8 +66,9 @@ $('measure').addEventListener('click', async () => {
   }
   btn.disabled = false; btn.textContent = '⚡ Измерить скорость сейчас';
 });
-const save = () => act(() => send('settings', { values: { SPEED_EVERY: $('s_every').value, GAIN: $('s_gain').value, PRIMARY_BONUS: $('s_bonus').value, NOTIFY: $('s_notify').checked ? 'on' : 'off' } }));
-['s_every', 's_gain', 's_bonus', 's_notify'].forEach((id) => $(id).addEventListener('change', save));
+const save = () => act(() => send('settings', { values: { SPEED_EVERY: $('s_every').value, GAIN: $('s_gain').value, PRIMARY_BONUS: $('s_bonus').value, NOTIFY: $('s_notify').checked ? 'on' : 'off', QUIET: $('s_quiet').checked ? 'on' : 'off', QUIET_FROM: $('s_qfrom').value, QUIET_TO: $('s_qto').value } }));
+for (const id of ['s_qfrom', 's_qto']) $(id).innerHTML = Array.from({ length: 24 }, (_, i) => `<option value="${i}">${String(i).padStart(2, '0')}:00</option>`).join('');
+['s_every', 's_gain', 's_bonus', 's_notify', 's_quiet', 's_qfrom', 's_qto'].forEach((id) => $(id).addEventListener('change', save));
 
 // ---- chart of the speed of both ports
 function chart(points) {
@@ -90,7 +98,50 @@ async function loadContainers() {
   } catch { $('containers').innerHTML = '<li class="muted">Список проектов недоступен</li>'; }
 }
 
-refresh(); loadChart(); loadContainers();
+// ---- test of a port
+document.querySelectorAll('#test button').forEach((b) => b.addEventListener('click', () => {
+  const go = () => act(() => send('disable', { value: b.dataset.test, minutes: Number($('testMin').value) }));
+  const q = `Отключить ${b.dataset.test.toUpperCase()} на ${$('testMin').value} мин? Сеть уйдёт на второй порт, на пару секунд связь может пропасть.`;
+  if (tg?.showConfirm) tg.showConfirm(q, (ok) => ok && go()); else if (confirm(q)) go();
+}));
+$('testOff').addEventListener('click', () => act(() => send('enable')));
+
+// ---- health of the NAS
+const fmtGb = (n) => (n >= 1e12 ? (n / 1e12).toFixed(1) + ' ТБ' : Math.round(n / 1e9) + ' ГБ');
+async function loadHealth() {
+  try {
+    const h = await call('api/health');
+    const items = [];
+    for (const d of h.disks) {
+      const cls = d.error ? 'bad' : d.pct_free < 8 ? 'bad' : d.pct_free < 15 ? 'warn' : '';
+      items.push(`<div class="item"><b>💽 ${d.label}</b>${d.error ? 'недоступен' : `свободно ${d.pct_free}% (${fmtGb(d.free)} из ${fmtGb(d.total)})${d.silent ? ' · без предупреждений' : ''}`}<div class="bar ${cls}"><i style="width:${Math.min(100, 100 - d.pct_free)}%"></i></div></div>`);
+    }
+    items.push(`<div class="item"><b>🩺 Диски (SMART)</b>${h.smart.devices.length ? h.smart.devices.map((d) => `<div>${d.problems.length ? '<span class="bad-t">⚠️</span>' : '<span class="ok-t">✓</span>'} ${d.name.replace('/dev/', '')} · ${d.model}${d.temp != null ? ` · ${d.temp}°C` : ''}${d.problems.length ? `<br><span class="bad-t">${d.problems.join(', ')}</span>` : ''}</div>`).join('') : 'данных пока нет'}</div>`);
+    const u = h.ups;
+    items.push(`<div class="item"><b>🔌 ИБП</b>${u.ok ? `${/\bOB\b/.test(u.status) ? '<span class="bad-t">⚡ работает от батареи</span>' : '<span class="ok-t">питание от сети есть</span>'} · нагрузка ${u.load}%${u.runtime_min ? ` · запас ${u.runtime_min} мин` : ''}${u.input ? ` · ${u.input} В` : ''}` : 'нет данных'}</div>`);
+    const s = h.sys;
+    items.push(`<div class="item"><b>🧠 Память и нагрузка</b>доступно ${s.mem_avail_pct}% · подкачка занята ${s.swap_used_pct}% · нагрузка ${s.load1} (ядер: ${s.cores})</div>`);
+    items.push(`<div class="item"><b>💬 Мессенджер</b>${h.messenger.ok ? `<span class="ok-t">отвечает</span> за ${h.messenger.ms} мс` : '<span class="bad-t">не отвечает</span>'}</div>`);
+    $('health').innerHTML = items.join('');
+  } catch { $('health').innerHTML = '<div class="item muted">Данные о NAS недоступны</div>'; }
+}
+async function loadSysChart() {
+  try {
+    const { points } = await call('api/syshistory?days=2');
+    const el = $('syschart');
+    if (points.length < 2) { el.innerHTML = '<p class="muted" style="padding:12px">Данные накапливаются</p>'; return; }
+    const W = 480, H = 130, L = 30, B = 14, T = 6;
+    const t0 = points[0].ts, t1 = Math.max(Date.now() / 1000, t0 + 1);
+    const maxLoad = Math.max(2, ...points.map((p) => p.load)) * 1.1;
+    const x = (t) => L + ((t - t0) / (t1 - t0)) * (W - L - 6);
+    const line = (get, max, col) => `<polyline fill="none" stroke="${col}" stroke-width="2" points="${points.map((p) => `${x(p.ts).toFixed(1)},${(T + (1 - get(p) / max) * (H - T - B)).toFixed(1)}`).join(' ')}"/>`;
+    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><line class="grid" x1="${L}" x2="${W}" y1="${T}" y2="${T}"/><line class="grid" x1="${L}" x2="${W}" y1="${H - B}" y2="${H - B}"/><text x="2" y="${T + 8}">100% / ${maxLoad.toFixed(0)}</text>${line((p) => p.mem, 100, 'var(--c1)')}${line((p) => p.load, maxLoad, 'var(--c2)')}</svg>`;
+  } catch { /* shown by refresh */ }
+}
+
+refresh(); loadChart(); loadContainers(); loadHealth(); loadSysChart();
 setInterval(refresh, 5000);
 setInterval(loadChart, 300000);
 setInterval(loadContainers, 30000);
+setInterval(loadHealth, 30000);
+setInterval(loadSysChart, 300000);

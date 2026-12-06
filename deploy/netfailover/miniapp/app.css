@@ -30,3 +30,9 @@ input[type=checkbox] { width:22px; height:22px; }
 .ct { display:flex; justify-content:space-between; align-items:center; gap:8px; }
 .ct small { color:var(--muted); display:block; font-size:12px; }
 .ct button { border:0; border-radius:8px; padding:6px 10px; background:var(--accent); color:#fff; font:inherit; font-size:13px; }
+
+.two { display:grid; grid-template-columns:1fr 1fr; gap:10px; } .seg.two { grid-template-columns:1fr 1fr; }
+.health .item { background:var(--card); border-radius:12px; padding:10px 12px; margin-bottom:8px; font-size:14px; }
+.health .item b { display:block; margin-bottom:2px; } .bar { height:8px; background:#8883; border-radius:6px; overflow:hidden; margin:6px 0 2px; } .bar i { display:block; height:100%; background:var(--ok); }
+.bar.warn i { background:#f59e0b; } .bar.bad i { background:var(--bad); } .bad-t { color:var(--bad); } .ok-t { color:var(--ok); }
+#testMin { width:100%; margin-top:8px; }

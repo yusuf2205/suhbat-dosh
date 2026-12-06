@@ -40,11 +40,26 @@ services:
     environment:
       PRIMARY: eth0
       BACKUP: eth1
+      NETBOT_DISKS: "/host/volume1=Основной том,/host/volume3=Том 3,/host/usb/sdd1=USB-зеркало"
+      NETBOT_DISKS_SILENT: /host/usb/sdd1   # full on purpose: shown, never reported
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3900/healthz').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     volumes:
       - ./netbot.mjs:/netbot.mjs:ro
+      - ./health.mjs:/health.mjs:ro
+      - /volume1:/host/volume1:ro
+      - /volume3:/host/volume3:ro
+      - type: bind
+        source: /mnt/@usb
+        target: /host/usb
+        read_only: true
+        bind: { propagation: rslave }
       - ./miniapp:/miniapp:ro
       - ./ctl:/ctl
       - /var/run/docker.sock:/var/run/docker.sock   # the list of projects and the restart of a few of them (NETBOT_RESTART)
@@ -55,6 +70,26 @@ services:
     logging:
       driver: json-file
       options: { max-size: "1m", max-file: "3" }
+
+  # SMART of all the disks every 3 hours, for the bot (health of the disks, temperatures, worn-out SSDs)
+  smartwatch:
+    build: ./smart
+    image: netfailover-smart
+    container_name: smartwatch
+    profiles: ["bot"]
+    restart: always
+    cap_drop: [ALL]
+    cap_add: [SYS_RAWIO, SYS_ADMIN]
+    devices: ["/dev/sda:/dev/sda", "/dev/sdb:/dev/sdb", "/dev/sdc:/dev/sdc", "/dev/nvme0:/dev/nvme0", "/dev/nvme0n1:/dev/nvme0n1", "/dev/nvme1:/dev/nvme1", "/dev/nvme1n1:/dev/nvme1n1"]
+    volumes:
+      - ./smart/smartwatch.sh:/smartwatch.sh:ro
+      - ./ctl:/ctl
+    command: ["sh", "/smartwatch.sh"]
+    networks: []
+    network_mode: none
+    logging:
+      driver: json-file
+      options: { max-size: "1m", max-file: "2" }
 
 networks:
   default:

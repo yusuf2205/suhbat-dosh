@@ -25,6 +25,7 @@ import { handleWatchmanMessage } from './watchman.js';
 import { pushNewMessage, pushRouter } from './push.js';
 import { consumeInvite, gateRegistration, registrationMode, getSetting } from './access.js';
 import { serviceMessage, wireNotify } from './notify.js';
+import { loginFailed, adminNewDevice } from './netalert.js';
 import { features, wireFeatures } from './features.js';
 import { searchMessages } from './search.js';
 import { drive, wireDrive } from './drive.js';
@@ -132,6 +133,7 @@ function startSession(req, res, user, via) {
   );
   setCookie(res, token, req);
   if (any && !known) {
+    if (user.is_admin) adminNewDevice(user, device, ip(req));
     try {
       serviceMessage(user.id, `🔐 Новый вход в аккаунт
 Устройство: ${device.slice(0, 90) || '—'}
@@ -239,6 +241,7 @@ api.post('/auth/login', (req, res) => {
   if (!ok) {
     if (!user?.pw_hash) verifyPassword(password, null); // same work for unknown logins
     aud(req, 'auth.login_failed', { actor: null, details: { login } });
+    loginFailed(ip(req), login, !!(user?.is_admin || q.get('SELECT 1 AS x FROM users WHERE admin_login = ?', login)));
     throw new HttpError(401, 'invalid_credentials');
   }
   startSession(req, res, user, via);
@@ -296,6 +299,7 @@ api.post('/auth/admin-login', (req, res) => {
   const ok = verifyPassword(password, user?.admin_pass);
   if (!user || !ok) {
     aud(req, 'auth.admin_login_failed', { actor: null, details: { login } });
+    loginFailed(ip(req), login, true);
     throw new HttpError(401, 'invalid_credentials');
   }
   startSession(req, res, user, 'admin_password');

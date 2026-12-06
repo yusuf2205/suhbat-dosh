@@ -7,6 +7,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { createHealth } from './health.mjs';
 
 const TOKEN = process.env.NETBOT_TOKEN || '';
 const OWNERS = String(process.env.NETBOT_ALLOWED || '').split(',').map((s) => s.trim()).filter(Boolean);   // the first one may add and remove others
@@ -42,7 +43,7 @@ function readEvents(n = 8) {
 }
 const put = (name, text) => { const f = path.join(CTL, name); fs.writeFileSync(f, text, { mode: 0o666 }); try { fs.chmodSync(f, 0o666); } catch { /* ignore */ } };
 
-const LIMITS = { SPEED_EVERY: [300, 86400], GAIN: [110, 400], PRIMARY_BONUS: [100, 200] };
+const LIMITS = { SPEED_EVERY: [300, 86400], GAIN: [110, 400], PRIMARY_BONUS: [100, 200], QUIET_FROM: [0, 23], QUIET_TO: [0, 23] };
 function setMode(m) {
   const dev = devOf(m) || (m === PRIMARY || m === BACKUP ? m : null);
   if (!dev) throw new Error('bad_mode');
@@ -53,6 +54,7 @@ function setSettings(v) {
   let cur = {};
   try { for (const l of fs.readFileSync(path.join(CTL, 'settings.env'), 'utf8').split('\n')) { const m = /^([A-Z_]+)=([0-9a-z]+)$/.exec(l); if (m) cur[m[1]] = m[2]; } } catch { /* none yet */ }
   for (const [k, val] of Object.entries(v || {})) {
+    if (k === 'QUIET') { if (!['on', 'off'].includes(val)) throw new Error('bad_value'); cur.QUIET = val; continue; }
     if (k === 'NOTIFY') { if (!['on', 'off'].includes(val)) throw new Error('bad_value'); cur.NOTIFY = val; continue; }
     const lim = LIMITS[k];
     const n = Number(val);
@@ -62,6 +64,13 @@ function setSettings(v) {
   put('settings.env', Object.entries(cur).map(([k, x]) => `${k}=${x}`).join('\n') + '\n');
 }
 const askMeasure = () => put('measure_now', String(Date.now()));
+function disablePort(name, minutes) {
+  const dev = devOf(name);
+  const m = Number(minutes);
+  if (!dev || dev === 'auto' || !Number.isInteger(m) || m < 1 || m > 30) throw new Error('bad_value');
+  put('disable', `${dev} ${Math.floor(Date.now() / 1000) + m * 60}\n`);
+}
+const enablePorts = () => { try { fs.unlinkSync(path.join(CTL, 'disable')); } catch { /* none */ } };
 
 async function waitMeasured(since, ms = 60000) {
   const end = Date.now() + ms;
@@ -74,14 +83,16 @@ async function waitMeasured(since, ms = 60000) {
 }
 
 // ---- containers (Docker Engine API over its socket; only the listed ones can be restarted)
-function docker(method, p) {
+function docker(method, p, binary = false) {
   return new Promise((resolve, reject) => {
     const r = http.request({ socketPath: DOCKER_SOCK, path: p, method, timeout: 30000 }, (res) => {
-      let b = ''; res.on('data', (c) => (b += c)); res.on('end', () => resolve({ status: res.statusCode, body: b }));
+      const parts = []; res.on('data', (c) => parts.push(c));
+      res.on('end', () => resolve({ status: res.statusCode, body: Buffer.concat(parts).toString(binary ? 'latin1' : 'utf8') }));
     });
     r.on('error', reject); r.on('timeout', () => r.destroy(new Error('docker timeout'))); r.end();
   });
 }
+const dockerGet = (p, binary) => docker('GET', p, binary);
 async function listContainers() {
   const r = await docker('GET', '/containers/json?all=1');
   if (r.status !== 200) throw new Error('docker_unavailable');
@@ -127,6 +138,7 @@ function statusText(s) {
   for (const p of s.ports) {
     lines.push(p.up ? `• ${p.label}: ${p.mbps ? `${p.mbps} Мбит/с` : '? Мбит/с'}, ${p.rtt || '?'} мс (линк ${p.link} Мбит)` : `• ${p.label}: нет интернета`);
   }
+  if (s.disabled?.dev) lines.push(`🧪 Тест: ${label(s.disabled.dev)} отключён до ${new Date(s.disabled.until * 1000).toLocaleTimeString('ru-RU', { timeZone: 'Asia/Tashkent', hour: '2-digit', minute: '2-digit' })}`);
   if (s.site) lines.push(`Сайт снаружи: ${s.site === 'ok' ? '✅ доступен' : '🚨 недоступен'}`);
   if (s.measured_at) lines.push(`Последний замер: ${when(s.measured_at)}`);
   const ev = readEvents(3);
@@ -142,7 +154,21 @@ function settingsText(s) {
     `Порог переключения: порт должен быть быстрее в ${(c.GAIN || 150) / 100} раза`,
     `Предпочтение LAN1: ×${(c.PRIMARY_BONUS || 120) / 100}`,
     `Уведомления: ${c.NOTIFY === 'off' ? 'выключены' : 'включены'}`,
+    `Тихий режим: ${c.QUIET === 'on' ? `включён, ${c.QUIET_FROM ?? 23}:00–${c.QUIET_TO ?? 7}:00 (Ташкент)` : 'выключен'}`,
   ].join('\n');
+}
+
+function healthText(h) {
+  const L = ['🩺 Состояние NAS'];
+  for (const d of h.disks) L.push(`• ${d.label}: свободно ${d.pct_free}%${d.silent && !d.error ? ' (без предупреждений)' : ''}${d.error ? ' (недоступен)' : ''}`);
+  const bad = h.smart.devices.filter((d) => d.problems.length);
+  L.push(h.smart.devices.length ? `Диски (SMART): ${bad.length ? bad.map((d) => `${d.name}: ${d.problems.join(', ')}`).join('; ') : 'все в порядке'}` : 'Диски (SMART): данных пока нет');
+  const temps = h.smart.devices.filter((d) => d.temp != null).map((d) => `${d.name} ${d.temp}°`).join(', ');
+  if (temps) L.push(`Температура: ${temps}`);
+  L.push(h.ups.ok ? `ИБП: ${/\bOB\b/.test(h.ups.status) ? '⚡ от батареи' : 'питание есть'}, нагрузка ${h.ups.load}%${h.ups.runtime_min ? `, запас ${h.ups.runtime_min} мин` : ''}` : 'ИБП: нет данных');
+  L.push(`Память: доступно ${h.sys.mem_avail_pct}%, подкачка занята ${h.sys.swap_used_pct}%, нагрузка ${h.sys.load1} (ядер ${h.sys.cores})`);
+  L.push(`Мессенджер: ${h.messenger.ok ? `отвечает за ${h.messenger.ms} мс` : '🚨 не отвечает'}`);
+  return L.join('\n');
 }
 
 // ---- Telegram
@@ -154,7 +180,8 @@ const mainKeyboard = () => {
   const rows = [
     [{ text: '🔄 Статус', callback_data: 'status' }, { text: '⚡ Замер', callback_data: 'speed' }],
     [{ text: 'LAN1', callback_data: 'mode:lan1' }, { text: 'LAN2', callback_data: 'mode:lan2' }, { text: '🤖 Авто', callback_data: 'mode:auto' }],
-    [{ text: '⚙️ Настройки', callback_data: 'settings' }, { text: '📊 Отчёт', callback_data: 'report' }, { text: '🧩 Проекты', callback_data: 'projects' }],
+    [{ text: '⚙️ Настройки', callback_data: 'settings' }, { text: '📊 Отчёт', callback_data: 'report' }],
+    [{ text: '🩺 Здоровье NAS', callback_data: 'health' }, { text: '🧩 Проекты', callback_data: 'projects' }],
   ];
   if (APP_URL) rows.push([{ text: '📱 Открыть панель', web_app: { url: APP_URL } }]);
   return { inline_keyboard: rows };
@@ -164,6 +191,7 @@ const settingsKeyboard = () => ({
     [{ text: 'Замер: 5 мин', callback_data: 'set:SPEED_EVERY:300' }, { text: '15 мин', callback_data: 'set:SPEED_EVERY:900' }, { text: '1 час', callback_data: 'set:SPEED_EVERY:3600' }],
     [{ text: 'Порог ×1.3', callback_data: 'set:GAIN:130' }, { text: '×1.5', callback_data: 'set:GAIN:150' }, { text: '×2', callback_data: 'set:GAIN:200' }],
     [{ text: '🔔 Уведомления вкл', callback_data: 'set:NOTIFY:on' }, { text: '🔕 выкл', callback_data: 'set:NOTIFY:off' }],
+    [{ text: '🌙 Тихий режим вкл (23–7)', callback_data: 'set:QUIET:on' }, { text: 'выкл', callback_data: 'set:QUIET:off' }],
     [{ text: '← Назад', callback_data: 'status' }],
   ],
 });
@@ -178,6 +206,7 @@ async function reply(chat, text, kb, edit) {
 
 async function doAction(action, chat, edit) {
   if (action === 'status' || action === 'start') return reply(chat, statusText(readStatus()), mainKeyboard(), edit);
+  if (action === 'health') return reply(chat, healthText(await health.snapshot()), mainKeyboard(), edit);
   if (action === 'report') return reply(chat, reportText(7), mainKeyboard(), edit);
   if (action === 'projects') {
     const list = await listContainers();
@@ -221,7 +250,7 @@ async function doAction(action, chat, edit) {
   }
 }
 
-const COMMANDS = { report: 'report', projects: 'projects', containers: 'projects', start: 'start', status: 'status', speed: 'speed', settings: 'settings', auto: 'mode:auto', lan1: 'mode:lan1', lan2: 'mode:lan2' };
+const COMMANDS = { health: 'health', disks: 'health', report: 'report', projects: 'projects', containers: 'projects', start: 'start', status: 'status', speed: 'speed', settings: 'settings', auto: 'mode:auto', lan1: 'mode:lan1', lan2: 'mode:lan2' };
 
 async function userCommand(cmd, arg, from, chat) {
   if (from !== OWNER) return api('sendMessage', { chat_id: chat, text: 'Это может только главный администратор.' });
@@ -245,7 +274,11 @@ async function handle(u) {
     } else if (m?.text?.startsWith('/')) {
       const cmd = m.text.slice(1).split(/[@\s]/)[0].toLowerCase();
       if (COMMANDS[cmd]) await doAction(COMMANDS[cmd], m.chat.id);
-      else if (['adduser', 'removeuser', 'users'].includes(cmd)) await userCommand(cmd, m.text.split(/\s+/)[1], from, m.chat.id);
+      else if (cmd === 'test') {
+        const [, who, mins] = m.text.split(/\s+/);
+        if (who === 'off') { enablePorts(); await api('sendMessage', { chat_id: m.chat.id, text: 'Тест отменён, порт возвращается.' }); }
+        else { try { disablePort(who || '', mins || 5); await api('sendMessage', { chat_id: m.chat.id, text: `🧪 Отключаю ${who} на ${mins || 5} мин: сеть должна уйти на второй порт. Остановить: /test off` }); } catch { await api('sendMessage', { chat_id: m.chat.id, text: 'Формат: /test lan1 5 (порт и минуты, до 30), /test off — отменить.' }); } }
+      } else if (['adduser', 'removeuser', 'users'].includes(cmd)) await userCommand(cmd, m.text.split(/\s+/)[1], from, m.chat.id);
     }
   } catch (e) { log('handler error', e.message); }
 }
@@ -261,6 +294,8 @@ async function poll() {
     { command: 'report', description: 'Отчёт за неделю' },
     { command: 'projects', description: 'Проекты и перезапуск' },
     { command: 'users', description: 'Кто имеет доступ' },
+    { command: 'health', description: 'Диски, ИБП, память, мессенджер' },
+    { command: 'test', description: 'Проверка: отключить порт на время' },
   ] }).catch(() => {});
   if (APP_URL) await api('setChatMenuButton', { menu_button: { type: 'web_app', text: 'Панель', web_app: { url: APP_URL } } }).catch(() => {});
   let offset = 0;
@@ -299,10 +334,20 @@ const json = (res, code, obj) => { res.writeHead(code, { 'content-type': 'applic
 http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   try {
+    if (req.method === 'POST' && url.pathname === '/internal/alert') {
+      // from the messenger server (suspicious sign-ins): a shared secret, not Telegram's signature
+      const given = Buffer.from(String(req.headers['x-secret'] || '')); const want = Buffer.from(process.env.NETBOT_SECRET || '');
+      if (!want.length || given.length !== want.length || !crypto.timingSafeEqual(given, want)) return json(res, 401, { error: 'unauthorized' });
+      const c = JSON.parse((await body(req)) || '{}');
+      await alert(c.level === 'crit' ? 'crit' : 'warn', String(c.text || '').slice(0, 900));
+      return json(res, 200, { ok: true });
+    }
     if (url.pathname.startsWith('/api/')) {
       if (!checkInitData(req.headers['x-init-data'])) return json(res, 401, { error: 'unauthorized' });
       if (req.method === 'GET' && url.pathname === '/api/status') return json(res, 200, { status: readStatus(), events: readEvents(10), now: Math.floor(Date.now() / 1000) });
       if (req.method === 'GET' && url.pathname === '/api/history') return json(res, 200, { points: readHistory(Math.min(30, Number(url.searchParams.get('days')) || 7)) });
+      if (req.method === 'GET' && url.pathname === '/api/health') return json(res, 200, await health.snapshot());
+      if (req.method === 'GET' && url.pathname === '/api/syshistory') return json(res, 200, { points: health.sysHistory(Math.min(14, Number(url.searchParams.get('days')) || 2)) });
       if (req.method === 'GET' && url.pathname === '/api/containers') return json(res, 200, { containers: await listContainers() });
       if (req.method === 'POST' && url.pathname === '/api/restart') {
         const c = JSON.parse((await body(req)) || '{}');
@@ -314,6 +359,8 @@ http.createServer(async (req, res) => {
         if (c.cmd === 'mode') setMode(String(c.value));
         else if (c.cmd === 'measure') askMeasure();
         else if (c.cmd === 'settings') setSettings(c.values);
+        else if (c.cmd === 'disable') disablePort(String(c.value), c.minutes);
+        else if (c.cmd === 'enable') enablePorts();
         else return json(res, 400, { error: 'bad_cmd' });
         return json(res, 200, { ok: true });
       }
@@ -329,6 +376,37 @@ http.createServer(async (req, res) => {
     json(res, ['bad_mode', 'bad_value'].includes(e.message) ? 400 : 500, { error: e.message });
   }
 }).listen(PORT, '0.0.0.0', () => log(`mini app on :${PORT}`));
+
+// every message of the bot to the administrators goes through here: in quiet hours only the important ones come at once
+function settingsEnv() {
+  const o = {};
+  try { for (const l of fs.readFileSync(path.join(CTL, 'settings.env'), 'utf8').split('\n')) { const m = /^([A-Z_]+)=([0-9a-z]+)$/.exec(l); if (m) o[m[1]] = m[2]; } } catch { /* defaults */ }
+  return o;
+}
+function quietNow() {
+  const c = settingsEnv();
+  if (c.QUIET !== 'on') return false;
+  const from = Number(c.QUIET_FROM ?? 23); const to = Number(c.QUIET_TO ?? 7);
+  const h = (new Date().getUTCHours() + 5) % 24;
+  return from > to ? h >= from || h < to : h >= from && h < to;
+}
+async function alert(level, text, kb) {
+  if (level !== 'crit' && quietNow()) {
+    const hh = String((new Date().getUTCHours() + 5) % 24).padStart(2, '0');
+    fs.appendFileSync(path.join(CTL, 'quiet.bot'), `${hh}:${String(new Date().getUTCMinutes()).padStart(2, '0')} ${text.split('\n')[0]}\n`, { mode: 0o666 });
+    return;
+  }
+  for (const id of allAllowed()) await api('sendMessage', { chat_id: id, text, ...(kb ? { reply_markup: kb } : {}) }).catch(() => {});
+}
+setInterval(async () => {
+  const f = path.join(CTL, 'quiet.bot');
+  if (quietNow() || !fs.existsSync(f)) return;
+  const text = fs.readFileSync(f, 'utf8').trim();
+  fs.unlinkSync(f);
+  if (text) await tellAll(`🌙 Пока был тихий режим:\n${text}`);
+}, 60000).unref();
+const health = createHealth({ CTL, alert, dockerGet, log });
+health.start();
 
 // the watchman must keep writing its state; if it goes quiet everybody with access is told (and told again when it is back)
 let silent = false;

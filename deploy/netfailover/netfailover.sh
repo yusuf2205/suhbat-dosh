@@ -23,10 +23,14 @@ PORTS="$PRIMARY $BACKUP"
 STATE=${STATE:-/tmp/nf}
 CTL=${CTL:-/ctl}          # shared with the bot (netbot): it writes mode, settings.env and measure_now here; this script writes status.json and events.log
 NOTIFY=${NOTIFY:-on}
+QUIET=${QUIET:-off}            # quiet hours: only the important notices (the site or all the internet is down) come at once, the rest comes as one message in the morning
+QUIET_FROM=${QUIET_FROM:-23}
+QUIET_TO=${QUIET_TO:-7}   # Tashkent time (UTC+5)
 SITE_HOST=${SITE_HOST:-suhbat-dosh.uz}          # the site is looked at from outside every SITE_EVERY steps ("" = do not)
 SITE_EVERY=${SITE_EVERY:-6}
 SITE_FAILS=${SITE_FAILS:-3}
 TUNNELS=${TUNNELS:-suhbat-cloudflared-1}         # restarted (once in 10 minutes) when the site is unreachable but the internet works
+DIS_DEV=""; DIS_UNTIL=0; DIS_SEEN=""
 umask 000
 mkdir -p "$STATE" "$CTL"
 
@@ -36,17 +40,29 @@ vn() { echo "$1" | tr -c 'A-Za-z0-9\n' _; }
 get() { eval "echo \${$1:-0}"; }
 lbl() { if [ "$1" = "$PRIMARY" ]; then echo LAN1; else echo LAN2; fi; }
 
+quiet_now() {
+  [ "$QUIET" = on ] || return 1
+  h=$(date -u +%H | awk '{print ($1 + 5) % 24}')
+  if [ "$QUIET_FROM" -gt "$QUIET_TO" ]; then [ "$h" -ge "$QUIET_FROM" ] || [ "$h" -lt "$QUIET_TO" ]
+  else [ "$h" -ge "$QUIET_FROM" ] && [ "$h" -lt "$QUIET_TO" ]; fi
+}
+
 # a message to the Telegram bot; sent in the background and retried, because right after a switch the new route needs a few seconds
-notify() {
+notify() {   # <text> [crit]: in quiet hours only "crit" is sent at once, the rest waits in a file and goes out in the morning
   [ "$NOTIFY" = off ] && return 0
   [ -n "${TG_TOKEN:-}" ] || return 0
+  if [ "${2:-}" != crit ] && quiet_now; then
+    echo "$(date -u +%H:%M | awk -F: '{printf "%02d:%s", ($1 + 5) % 24, $2}') $1" >> "$CTL/quiet.watchman"
+    return 0
+  fi
   # TG_CHAT may list several ids (comma separated); the bot adds more of them to $CTL/chats
-  chats="$(echo "${TG_CHAT:-}" | tr ',' ' ') $(tr -cd '0-9\n-' < "$CTL/chats" 2>/dev/null | tr '\n' ' ')"
+  text="$1"
+  chats="$(echo "${TG_CHAT:-}" | tr ',' ' ') $(cat "$CTL/chats" 2>/dev/null | tr -cd '0-9\n-' | tr '\n' ' ')"
   for c in $chats; do
     (
       n=0
       while [ $n -lt 12 ]; do
-        wget -q -O /dev/null -T 10 --header 'Content-Type: application/json'           --post-data "{\"chat_id\":\"$c\",\"text\":\"$1\"}" "https://api.telegram.org/bot$TG_TOKEN/sendMessage" 2>/dev/null && exit 0
+        wget -q -O /dev/null -T 10 --header 'Content-Type: application/json'           --post-data "{\"chat_id\":\"$c\",\"text\":\"$text\"}" "https://api.telegram.org/bot$TG_TOKEN/sendMessage" 2>/dev/null && exit 0
         n=$((n + 1)); sleep 10
       done
     ) &
@@ -76,6 +92,7 @@ ensure_table() {
 
 # does the port reach the internet: a TCP connection to port 443 from this port's own address (a router may drop pings, not real traffic)
 alive() {
+  [ "$1" = "$DIS_DEV" ] && return 1   # switched off for the test
   ensure_table "$1" || return 1
   for t in $TARGETS; do nc -w 3 -s "$ADDR" "$t" 443 </dev/null >/dev/null 2>&1 && return 0; done
   return 1
@@ -160,7 +177,14 @@ switch_to() {   # <port> <reason in English> <reason in Russian>
 # settings and commands from the bot; only known names with plain values are accepted
 load_settings() {
   if [ -f "$CTL/settings.env" ]; then
-    eval "$(grep -E '^(SPEED_EVERY|GAIN|PRIMARY_BONUS|NOTIFY|FAILS|OKS)=[0-9a-z]+$' "$CTL/settings.env")"
+    eval "$(grep -E '^(SPEED_EVERY|GAIN|PRIMARY_BONUS|NOTIFY|FAILS|OKS|QUIET|QUIET_FROM|QUIET_TO)=[0-9a-z]+$' "$CTL/settings.env")"
+  fi
+  # a test: one port is treated as having no internet for a few minutes ("<dev> <until, epoch seconds>")
+  DIS_DEV=""; DIS_UNTIL=0
+  if [ -f "$CTL/disable" ]; then
+    set -- $(head -c 60 "$CTL/disable" | tr -cd 'a-z0-9 
+')
+    if [ "${2:-0}" -gt "$(date +%s)" ] 2>/dev/null && { [ "$1" = "$PRIMARY" ] || [ "$1" = "$BACKUP" ]; }; then DIS_DEV=$1; DIS_UNTIL=$2; else rm -f "$CTL/disable"; fi
   fi
   MODE=auto
   if [ -f "$CTL/mode" ]; then m=$(head -c 10 "$CTL/mode" | tr -cd 'a-z0-9'); case "$m" in auto|"$PRIMARY"|"$BACKUP") MODE=$m;; esac; fi
@@ -169,7 +193,7 @@ load_settings() {
 measured_at=0
 write_status() {
   {
-    printf '{"ts":%s,"current":"%s","mode":"%s","measured_at":%s,"site":"%s","tunnel_at":%s,"ports":[' "$(date +%s)" "$(current)" "$MODE" "$measured_at" "$site_state" "$tunnel_at"
+    printf '{"ts":%s,"current":"%s","mode":"%s","measured_at":%s,"site":"%s","tunnel_at":%s,"disabled":{"dev":"%s","until":%s},"ports":[' "$(date +%s)" "$(current)" "$MODE" "$measured_at" "$site_state" "$tunnel_at" "$DIS_DEV" "${DIS_UNTIL:-0}"
     first=1
     for d in $PORTS; do
       v=$(vn "$d")
@@ -178,8 +202,8 @@ write_status() {
       up=true; [ "$(get down_$v)" = 1 ] && up=false
       printf '{"dev":"%s","label":"%s","up":%s,"mbps":%s,"rtt":%s,"link":%s}' "$d" "$(lbl "$d")" "$up" "$(get mbps_$v)" "$(get rtt_$v)" "$(cat /sys/class/net/$d/speed 2>/dev/null || echo 0)"
     done
-    printf '],"settings":{"SPEED_EVERY":%s,"GAIN":%s,"PRIMARY_BONUS":%s,"NOTIFY":"%s"}}
-' "$SPEED_EVERY" "$GAIN" "$PRIMARY_BONUS" "$NOTIFY"
+    printf '],"settings":{"SPEED_EVERY":%s,"GAIN":%s,"PRIMARY_BONUS":%s,"NOTIFY":"%s","QUIET":"%s","QUIET_FROM":%s,"QUIET_TO":%s}}
+' "$SPEED_EVERY" "$GAIN" "$PRIMARY_BONUS" "$NOTIFY" "$QUIET" "$QUIET_FROM" "$QUIET_TO"
   } > "$CTL/status.tmp" && cat "$CTL/status.tmp" > "$CTL/status.json"; rm -f "$CTL/status.tmp"
 }
 
@@ -190,7 +214,7 @@ site_check() {
   if [ "$dns" = ок ] && wget -q -O /dev/null -T 8 "https://$SITE_HOST/healthz" 2>/dev/null; then
     site_fails=0
     if [ "$site_state" = down ]; then
-      site_state=ok; notify "✅ Сайт $SITE_HOST снова доступен снаружи (не работал $((($(date +%s) - site_since) / 60 + 1)) мин)"
+      site_state=ok; notify "✅ Сайт $SITE_HOST снова доступен снаружи (не работал $((($(date +%s) - site_since) / 60 + 1)) мин)" crit
     fi
     return 0
   fi
@@ -198,7 +222,7 @@ site_check() {
   [ "$site_fails" -ge "$SITE_FAILS" ] || return 0
   if [ "$site_state" = ok ]; then
     site_state=down; site_since=$(date +%s)
-    notify "🚨 Сайт $SITE_HOST недоступен снаружи (DNS: $dns). Интернет на NAS есть, порт: $(lbl "$(current)")"
+    notify "🚨 Сайт $SITE_HOST недоступен снаружи (DNS: $dns). Интернет на NAS есть, порт: $(lbl "$(current)")" crit
   fi
   # the tunnel often needs a restart after the route has changed
   t=$(date +%s)
@@ -213,6 +237,22 @@ for d in $PORTS; do v=$(vn "$d"); eval "ok_$v=$OKS; fail_$v=0; down_$v=0"; done
 
 step_inner() {
   load_settings
+  # the test of a port: told when it starts and ends; refused when the other port has no internet either
+  if [ -n "$DIS_DEV" ]; then
+    if [ "$DIS_SEEN" != "$DIS_DEV" ]; then
+      other=$([ "$DIS_DEV" = "$PRIMARY" ] && echo "$BACKUP" || echo "$PRIMARY")
+      if alive "$other"; then DIS_SEEN=$DIS_DEV; notify "🧪 NAS: тест. Порт $(lbl "$DIS_DEV") отключён от сети до $(date -u -d @$DIS_UNTIL +%H:%M 2>/dev/null | awk -F: '{printf "%02d:%s", ($1 + 5) % 24, $2}') (ташкентское время). Сеть должна уйти на $(lbl "$other")"
+      else rm -f "$CTL/disable"; DIS_DEV=""; notify "🧪 NAS: тест отменён: на порту $(lbl "$other") тоже нет интернета, отключать нечего" crit; fi
+    fi
+  elif [ -n "$DIS_SEEN" ]; then
+    notify "🧪 NAS: тест закончен, порт $(lbl "$DIS_SEEN") снова в работе"; DIS_SEEN=""
+  fi
+  # what waited for the end of the quiet hours
+  if ! quiet_now && [ -s "$CTL/quiet.watchman" ]; then
+    notify "🌙 Пока был тихий режим:
+$(awk '{printf "%s%s", (NR>1?"\n":""), $0}' "$CTL/quiet.watchman")" crit
+    : > "$CTL/quiet.watchman"
+  fi
   cur=$(current)
   need=0; anyup=0
   if [ -f "$CTL/measure_now" ]; then rm -f "$CTL/measure_now"; nextm=0; need=1; fi
@@ -237,7 +277,7 @@ step_inner() {
   done
   if [ $anyup = 0 ]; then
     alld=1; for d in $PORTS; do [ "$(get down_$(vn "$d"))" = 1 ] || alld=0; done
-    if [ $alld = 1 ] && [ $alldown = 0 ]; then alldown=1; notify "🚨 NAS: интернета нет ни на LAN1, ни на LAN2"; fi
+    if [ $alld = 1 ] && [ $alldown = 0 ]; then alldown=1; notify "🚨 NAS: интернета нет ни на LAN1, ни на LAN2" crit; fi
     return 0
   fi
   alldown=0

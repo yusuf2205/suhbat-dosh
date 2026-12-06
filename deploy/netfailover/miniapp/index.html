@@ -41,6 +41,26 @@
   </section>
 
   <section>
+    <h2>Проверка порта</h2>
+    <p class="muted">Отключает порт от сети на несколько минут, чтобы убедиться, что запасной работает. Сеть уходит на второй порт сама.</p>
+    <div class="seg two" id="test">
+      <button data-test="lan1">Отключить LAN1</button>
+      <button data-test="lan2">Отключить LAN2</button>
+    </div>
+    <select id="testMin"><option value="3">на 3 минуты</option><option value="5" selected>на 5 минут</option><option value="10">на 10 минут</option></select>
+    <p id="testNow" class="muted" hidden></p>
+    <button id="testOff" class="primary" hidden>Вернуть порт сейчас</button>
+  </section>
+
+  <section>
+    <h2>Здоровье NAS</h2>
+    <div id="health" class="health"></div>
+    <h2>Нагрузка и память, 2 суток</h2>
+    <div id="syschart" class="chart"></div>
+    <div class="legend"><span><i style="background:var(--c1)"></i>свободно памяти, %</span><span><i style="background:var(--c2)"></i>нагрузка</span></div>
+  </section>
+
+  <section>
     <h2>Настройки</h2>
     <label>Замер скорости
       <select id="s_every"><option value="300">каждые 5 минут</option><option value="900">каждые 15 минут</option><option value="1800">каждые 30 минут</option><option value="3600">каждый час</option></select>
@@ -54,6 +74,14 @@
     <label class="row">Уведомления в Telegram
       <input type="checkbox" id="s_notify">
     </label>
+    <label class="row">Тихий режим ночью
+      <input type="checkbox" id="s_quiet">
+    </label>
+    <div class="two" id="quietHours">
+      <label>С <select id="s_qfrom"></select></label>
+      <label>До <select id="s_qto"></select></label>
+    </div>
+    <p class="muted">Ташкентское время. Ночью сразу приходят только важные сообщения (сайт или весь интернет не работает, пропало питание, диск выходит из строя), остальное одним сообщением утром.</p>
   </section>
 
   <section>
