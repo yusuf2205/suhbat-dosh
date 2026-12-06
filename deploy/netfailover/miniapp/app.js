@@ -15,17 +15,21 @@ async function call(path, opts = {}) {
 }
 const send = (cmd, extra) => call('api/cmd', { method: 'POST', body: JSON.stringify({ cmd, ...extra }) });
 
-function render({ status: s, events, now }) {
+let snoozeUntil = 0;
+function render({ status: s, events, now, snooze_until: sn }) {
+  snoozeUntil = sn || 0;
   $('error').hidden = true;
   if (!s) { $('current').textContent = 'нет данных'; return; }
+  { const sn = $('qSnooze'); const on = !!snoozeUntil && snoozeUntil > now; sn.classList.toggle('on', on); sn.querySelector('span').textContent = on ? `до ${new Date(snoozeUntil * 1000).toLocaleTimeString('ru-RU', { timeZone: 'Asia/Tashkent', hour: '2-digit', minute: '2-digit' })}` : 'Тишина 1 ч'; }
   $('age').textContent = now - s.ts > 60 ? `⚠️ сторож молчит ${now - s.ts} с` : 'обновляется';
   $('current').textContent = label(s.current, s.ports);
   $('site').textContent = (s.site ? (s.site === 'ok' ? '✅ Сайт suhbat-dosh.uz доступен снаружи' : '🚨 Сайт suhbat-dosh.uz недоступен снаружи') : '') + (s.router === 'down' ? ' · 🚨 роутер не отвечает' : '');
   $('ports').innerHTML = s.ports.map((p) => `
-    <div class="port ${p.dev === s.current ? 'cur' : ''}">
+    <div class="port ${p.dev === s.current ? 'cur' : p.up ? 'click' : ''}" data-dev="${p.dev}" data-label="${p.label}">
       <b><span class="dot ${p.up ? '' : 'off'}"></span>${p.label}</b>
       <div class="v">${p.up ? (p.mbps ? p.mbps + ' Мбит/с' : '—') : 'нет сети'}</div>
       <div class="s">${p.up ? `задержка ${p.rtt || '?'} мс · линк ${p.link}` : 'нет интернета'}</div>
+      ${p.dev !== s.current && p.up ? '<div class="hint">нажмите, чтобы переключить сюда</div>' : ''}
     </div>`).join('');
   const m = s.mode === 'auto' ? 'auto' : (s.ports[0].dev === s.mode ? 'lan1' : 'lan2');
   document.querySelectorAll('#mode button').forEach((b) => b.classList.toggle('on', b.dataset.mode === m));
@@ -70,6 +74,25 @@ $('measure').addEventListener('click', async () => {
 const save = () => act(() => send('settings', { values: { SPEED_EVERY: $('s_every').value, GAIN: $('s_gain').value, PRIMARY_BONUS: $('s_bonus').value, NOTIFY: $('s_notify').checked ? 'on' : 'off', QUIET: $('s_quiet').checked ? 'on' : 'off', VACATION: $('s_vacation').checked ? 'on' : 'off', QUIET_FROM: $('s_qfrom').value, QUIET_TO: $('s_qto').value } }));
 for (const id of ['s_qfrom', 's_qto']) $(id).innerHTML = Array.from({ length: 24 }, (_, i) => `<option value="${i}">${String(i).padStart(2, '0')}:00</option>`).join('');
 ['s_every', 's_gain', 's_bonus', 's_notify', 's_quiet', 's_vacation', 's_qfrom', 's_qto'].forEach((id) => $(id).addEventListener('change', save));
+
+// ---- quick actions and tappable cards
+const say = (t) => (tg?.showAlert ? tg.showAlert(t) : window.alert(t));
+const ask = (t, yes) => (tg?.showConfirm ? tg.showConfirm(t, (ok) => ok && yes()) : window.confirm(t) && yes());
+$('ports').addEventListener('click', (e) => {
+  const c = e.target.closest('.port.click'); if (!c) return;
+  ask(`Переключить интернет на ${c.dataset.label}? Связь может пропасть на пару секунд. Порт будет закреплён, вернуть автоматический выбор можно кнопкой «Авто».`, () => act(() => send('mode', { value: c.dataset.dev })));
+});
+$('qMeasure').addEventListener('click', () => $('measure').click());
+$('qRefresh').addEventListener('click', () => { refresh(); loadChart(); loadContainers(); loadHealth(); loadSysChart(); loadOutages(); loadUps(); loadExtras(); });
+$('qSite').addEventListener('click', async () => {
+  const b = $('qSite'); b.disabled = true;
+  try { const { results } = await call('api/check', { method: 'POST', body: '{}' }); say(results.map((x) => `${x.ok ? '✅' : '🚨'} ${x.name}: ${x.ok ? `${x.ms} мс` : x.error || `ответ ${x.status}`}`).join('\n')); } catch (e) { say(e.message); }
+  b.disabled = false;
+});
+$('qSnooze').addEventListener('click', async () => {
+  const on = $('qSnooze').classList.contains('on');
+  try { await send('snooze', { minutes: on ? 0 : 60 }); refresh(); } catch (e) { say(e.message); }
+});
 
 // ---- chart of the speed of both ports
 function chart(points) {

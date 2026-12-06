@@ -42,6 +42,7 @@ get() { eval "echo \${$1:-0}"; }
 lbl() { if [ "$1" = "$PRIMARY" ]; then echo LAN1; else echo LAN2; fi; }
 
 quiet_now() {
+  [ -f "$CTL/snooze" ] && [ "$(cat "$CTL/snooze" 2>/dev/null | tr -cd '0-9')" -gt "$(date +%s)" ] 2>/dev/null && return 0
   [ "${VACATION:-off}" = on ] && return 0
   [ "$QUIET" = on ] || return 1
   h=$(date -u +%H | awk '{print ($1 + 5) % 24}')

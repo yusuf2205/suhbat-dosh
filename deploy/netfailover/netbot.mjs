@@ -213,6 +213,7 @@ const mainKeyboard = () => {
     [{ text: '⚙️ Настройки', callback_data: 'settings' }, { text: '📊 Отчёт', callback_data: 'report' }],
     [{ text: '🩺 Здоровье NAS', callback_data: 'health' }, { text: '🧩 Проекты', callback_data: 'projects' }],
     [{ text: '🌐 Проверить сайт', callback_data: 'check' }, { text: '📈 Цифры', callback_data: 'stats' }],
+    [{ text: '🔕 Тишина 1 ч', callback_data: 'snooze:60' }, { text: '🔔 Вернуть звук', callback_data: 'snooze:0' }],
     [{ text: '☁️ Копия вне NAS', callback_data: 'offsite' }, { text: '🧹 Docker', callback_data: 'cleanup' }],
   ];
   if (APP_URL) rows.push([{ text: '📱 Открыть панель', web_app: { url: APP_URL } }]);
@@ -242,6 +243,7 @@ async function doAction(action, chat, edit) {
   if (action === 'month') return reply(chat, health.monthText(), mainKeyboard(), edit);
   if (action === 'lan') { const l = health.lan(); return reply(chat, l.devices.length ? `📡 Устройства в сети (${l.devices.length}):\n${l.devices.map((d) => `${d.name ? `${d.name} · ` : ''}${d.ip}  ${d.mac}${d.new ? '  🆕' : ''}`).join('\n')}\n\nИмя устройству: /name <ip или mac> <имя>` : 'Список устройств пока пуст: сторож ещё не просканировал сеть.', mainKeyboard(), edit); }
   if (action === 'mailtest') return reply(chat, (await sendMail('NAS: проверка почты', 'Это пробное письмо от бота NAS. Если вы его читаете, почта работает.')) ? `✉️ Пробное письмо отправлено на ${MAIL_TO.replace(/^(.).*(@.*)$/, '$1***$2')}` : '🚨 Письмо не отправилось: проверьте RESEND_API_KEY, EMAIL_FROM и NETBOT_MAIL_TO в netbot.env.', mainKeyboard(), edit);
+  if (action.startsWith('snooze:')) { const m = Number(action.slice(7)); const u = setSnooze(m); return reply(chat, m ? `🔕 Тишина до ${new Date(u * 1000).toLocaleTimeString('ru-RU', { timeZone: 'Asia/Tashkent', hour: '2-digit', minute: '2-digit' })}: приходит только срочное.` : '🔔 Звук возвращён, уведомления приходят как обычно.', mainKeyboard(), edit); }
   if (action === 'stats') return reply(chat, extras.statsText(), mainKeyboard(), edit);
   if (action === 'updates') return reply(chat, extras.updatesText(extras.updates()), mainKeyboard(), edit);
   if (action === 'cleanup') {
@@ -347,6 +349,10 @@ async function handle(u) {
         const [, who, mins] = m.text.split(/\s+/);
         if (who === 'off') { enablePorts(); await api('sendMessage', { chat_id: m.chat.id, text: 'Тест отменён, порт возвращается.' }); }
         else { try { disablePort(who || '', mins || 5); await api('sendMessage', { chat_id: m.chat.id, text: `🧪 Отключаю ${who} на ${mins || 5} мин: сеть должна уйти на второй порт. Остановить: /test off` }); } catch { await api('sendMessage', { chat_id: m.chat.id, text: 'Формат: /test lan1 5 (порт и минуты, до 30), /test off — отменить.' }); } }
+      } else if (cmd === 'snooze') {
+        const mins = Number(m.text.split(/\s+/)[1]) || 60; await doAction(`snooze:${Math.min(1440, Math.max(1, mins))}`, m.chat.id);
+      } else if (cmd === 'unsnooze') {
+        await doAction('snooze:0', m.chat.id);
       } else if (cmd === 'unblock') {
         const ip = m.text.split(/\s+/)[1] || ''; await doAction(`unb:${ip}`, m.chat.id);
       } else if (cmd === 'name') {
@@ -375,6 +381,8 @@ async function poll() {
     { command: 'lan', description: 'Устройства в домашней сети' },
     { command: 'name', description: 'Назвать устройство: /name <ip или mac> <имя>' },
     { command: 'check', description: 'Проверить сайт снаружи' },
+    { command: 'snooze', description: 'Тишина на N минут: /snooze 120' },
+    { command: 'unsnooze', description: 'Вернуть уведомления' },
     { command: 'stats', description: 'Цифры мессенджера: люди, сообщения, рост' },
     { command: 'updates', description: 'Обновления и уязвимости' },
     { command: 'cleanup', description: 'Очистить старые образы Docker' },
@@ -435,7 +443,7 @@ http.createServer(async (req, res) => {
       const au = checkInitData(req.headers['x-init-data']);
       if (!au) return json(res, 401, { error: 'unauthorized' });
       who.enterWith({ who: `${personName(au)} (${au.id}), панель` });
-      if (req.method === 'GET' && url.pathname === '/api/status') return json(res, 200, { status: readStatus(), events: readEvents(10), now: Math.floor(Date.now() / 1000) });
+      if (req.method === 'GET' && url.pathname === '/api/status') return json(res, 200, { status: readStatus(), events: readEvents(10), now: Math.floor(Date.now() / 1000), snooze_until: snoozeUntil() });
       if (req.method === 'GET' && url.pathname === '/api/history') return json(res, 200, { points: readHistory(Math.min(30, Number(url.searchParams.get('days')) || 7)) });
       if (req.method === 'GET' && url.pathname === '/api/health') return json(res, 200, await health.snapshot());
       if (req.method === 'GET' && url.pathname === '/api/syshistory') return json(res, 200, { points: health.sysHistory(Math.min(14, Number(url.searchParams.get('days')) || 2)) });
@@ -461,6 +469,7 @@ http.createServer(async (req, res) => {
         else if (c.cmd === 'settings') setSettings(c.values);
         else if (c.cmd === 'disable') disablePort(String(c.value), c.minutes);
         else if (c.cmd === 'enable') enablePorts();
+        else if (c.cmd === 'snooze') setSnooze(c.minutes);
         else if (c.cmd === 'lanname') { const set = health.setLanName(String(c.mac), String(c.name ?? '')); logAction('lanname', `${c.mac} ${set}`); }
         else return json(res, 400, { error: 'bad_cmd' });
         return json(res, 200, { ok: true });
@@ -484,7 +493,17 @@ function settingsEnv() {
   try { for (const l of fs.readFileSync(path.join(CTL, 'settings.env'), 'utf8').split('\n')) { const m = /^([A-Z_]+)=([0-9a-z]+)$/.exec(l); if (m) o[m[1]] = m[2]; } } catch { /* defaults */ }
   return o;
 }
+const snoozeUntil = () => { try { return Number(fs.readFileSync(path.join(CTL, 'snooze'), 'utf8')) || 0; } catch { return 0; } };
+function setSnooze(minutes) {
+  const m = Number(minutes);
+  if (!Number.isInteger(m) || m < 0 || m > 1440) throw new Error('bad_value');
+  if (m === 0) { try { fs.unlinkSync(path.join(CTL, 'snooze')); } catch { /* not set */ } logAction('snooze', 'off'); return 0; }
+  const until = Math.floor(Date.now() / 1000) + m * 60;
+  put('snooze', String(until)); logAction('snooze', `${m} min`);
+  return until;
+}
 function quietNow() {
+  if (snoozeUntil() > Date.now() / 1000) return true;   // a pause for an hour or so: only the important ones
   const c = settingsEnv();
   if (c.VACATION === 'on') return true;   // on holiday: only the important ones, the whole day
   if (c.QUIET !== 'on') return false;
