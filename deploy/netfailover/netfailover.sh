@@ -78,7 +78,10 @@ measure() {
   [ $best -lt 9999 ] && eval "rtt_$v=$best"
   ips=$(nslookup "$SPEED_HOST" 2>/dev/null | awk '/^Address/ && $2 ~ /^[0-9.]+$/ {print $2}')
   [ -n "$ips" ] && echo "$ips" > "$STATE/speed.ips" || ips=$(cat "$STATE/speed.ips" 2>/dev/null)
-  nets=$(for ip in $ips; do echo "$ip" | cut -d. -f1-3; done | sort -u)
+  # the test goes over IPv4 only (wget would try IPv6 first, which the router may not carry): one address, written to /etc/hosts of this container
+  ip4=$(echo "$ips" | head -1)
+  [ -n "$ip4" ] && { grep -v " $SPEED_HOST\$" /etc/hosts > "$STATE/hosts" 2>/dev/null; echo "$ip4 $SPEED_HOST" >> "$STATE/hosts"; cat "$STATE/hosts" > /etc/hosts 2>/dev/null; }
+  nets=$(echo "$ip4" | cut -d. -f1-3)
   for n in $nets; do ip route replace "$n.0/24" via "$GW" dev "$d" 2>/dev/null; done   # for the test only: this server through this port
   s=$(now)
   bytes=$(timeout "$SPEED_SECS" wget -q -O - -T 6 "https://$SPEED_HOST/__down?bytes=$SPEED_BYTES" 2>/dev/null | wc -c)
@@ -220,13 +223,18 @@ step_inner() {
   if [ $need = 1 ] || [ "$t" -ge "$nextm" ]; then
     for d in $PORTS; do v=$(vn "$d"); [ "$(get fail_$v)" = 0 ] && measure "$d"; done
     nextm=$((t + SPEED_EVERY))
+    for d in $PORTS; do v=$(vn "$d"); [ "$(get fail_$v)" = 0 ] && [ "$(get mbps_$v)" -le 0 ] && nextm=$((t + 120)); done
     best=""; bs=-1
     for d in $PORTS; do
       v=$(vn "$d")
       [ "$(get down_$v)" = 0 ] && [ "$(get ok_$v)" -ge "$OKS" ] || continue
+      [ "$(get mbps_$v)" -gt 0 ] || continue   # a port that has not been measured is never chosen as "faster"
       s=$(score "$d"); if [ "$s" -gt "$bs" ]; then bs=$s; best=$d; fi
     done
     cs=$(score "$cur")
+    if [ "$(get mbps_$curv)" -le 0 ]; then
+      best=""; nextm=$((t + 120)); log "no measurement of $cur yet, nothing is changed; measuring again soon"   # nothing to compare with
+    fi
     if [ -n "$best" ] && [ "$best" != "$cur" ] && [ $((bs * 100)) -ge $((cs * GAIN)) ]; then
       better=$((better + 1))
       if [ $better -ge 2 ]; then

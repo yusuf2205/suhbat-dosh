@@ -34,6 +34,7 @@ services:
     profiles: ["bot"]
     restart: always
     entrypoint: ["node", "/netbot.mjs"]
+    user: "${NETBOT_UID:-1000}:${NETBOT_GID:-10}"   # the owner of these files (the image's own user cannot read a home folder)
     env_file: ./netbot.env
     environment:
       PRIMARY: eth0

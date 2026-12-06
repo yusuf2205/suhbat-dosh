@@ -11,7 +11,7 @@ import crypto from 'node:crypto';
 const TOKEN = process.env.NETBOT_TOKEN || '';
 const ALLOWED = new Set(String(process.env.NETBOT_ALLOWED || '').split(',').map((s) => s.trim()).filter(Boolean));
 const CTL = process.env.CTL || '/ctl';
-const PORT = Number(process.env.PORT || 3900);
+const PORT = Number(process.env.NETBOT_PORT || 3900);
 const APP_URL = process.env.MINIAPP_URL || '';
 const PUBLIC_DIR = process.env.PUBLIC_DIR || '/miniapp';
 const PRIMARY = process.env.PRIMARY || 'eth0';
