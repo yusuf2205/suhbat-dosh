@@ -239,6 +239,7 @@ async function doAction(action, chat, edit) {
   if (action === 'status' || action === 'start') return reply(chat, statusText(readStatus()), mainKeyboard(), edit);
   if (action === 'month') return reply(chat, health.monthText(), mainKeyboard(), edit);
   if (action === 'lan') { const l = health.lan(); return reply(chat, l.devices.length ? `📡 Устройства в сети (${l.devices.length}):\n${l.devices.map((d) => `${d.name ? `${d.name} · ` : ''}${d.ip}  ${d.mac}${d.new ? '  🆕' : ''}`).join('\n')}\n\nИмя устройству: /name <ip или mac> <имя>` : 'Список устройств пока пуст: сторож ещё не просканировал сеть.', mainKeyboard(), edit); }
+  if (action === 'mailtest') return reply(chat, (await sendMail('NAS: проверка почты', 'Это пробное письмо от бота NAS. Если вы его читаете, почта работает.')) ? `✉️ Пробное письмо отправлено на ${MAIL_TO.replace(/^(.).*(@.*)$/, '$1***$2')}` : '🚨 Письмо не отправилось: проверьте RESEND_API_KEY, EMAIL_FROM и NETBOT_MAIL_TO в netbot.env.', mainKeyboard(), edit);
   if (action === 'outages') return reply(chat, health.outagesText(), mainKeyboard(), edit);
   if (action === 'restorecheck') {
     await reply(chat, '🧪 Проверяю последнюю копию мессенджера, это займёт несколько минут. Результат пришлю сообщением.', mainKeyboard(), edit);
@@ -294,7 +295,7 @@ async function doAction(action, chat, edit) {
   }
 }
 
-const COMMANDS = { outages: 'outages', restorecheck: 'restorecheck', check: 'check', health: 'health', disks: 'health', month: 'month', lan: 'lan', report: 'report', projects: 'projects', containers: 'projects', start: 'start', status: 'status', speed: 'speed', settings: 'settings', auto: 'mode:auto', lan1: 'mode:lan1', lan2: 'mode:lan2' };
+const COMMANDS = { mailtest: 'mailtest', outages: 'outages', restorecheck: 'restorecheck', check: 'check', health: 'health', disks: 'health', month: 'month', lan: 'lan', report: 'report', projects: 'projects', containers: 'projects', start: 'start', status: 'status', speed: 'speed', settings: 'settings', auto: 'mode:auto', lan1: 'mode:lan1', lan2: 'mode:lan2' };
 
 async function userCommand(cmd, arg, from, chat) {
   if (from !== OWNER) return api('sendMessage', { chat_id: chat, text: 'Это может только главный администратор.' });
@@ -350,6 +351,7 @@ async function poll() {
     { command: 'lan', description: 'Устройства в домашней сети' },
     { command: 'name', description: 'Назвать устройство: /name <ip или mac> <имя>' },
     { command: 'check', description: 'Проверить сайт снаружи' },
+    { command: 'mailtest', description: 'Пробное письмо на почту' },
     { command: 'outages', description: 'Журнал сбоев интернета за год' },
     { command: 'restorecheck', description: 'Проверить, что копия открывается' },
     { command: 'test', description: 'Проверка: отключить порт на время' },
@@ -469,6 +471,19 @@ async function deliver(id, text, kb) {
     return !!r.ok || [400, 403].includes(r.error_code);   // blocked by the person or a bad request: no use to repeat
   } catch { return false; }
 }
+// when Telegram has not taken a message for five minutes it goes by e-mail too (the same Resend service the messenger uses), one letter for all of them
+const MAIL_TO = process.env.NETBOT_MAIL_TO || '';
+async function sendMail(subject, text) {
+  if (!MAIL_TO || !process.env.RESEND_API_KEY || !process.env.EMAIL_FROM) return false;
+  try {
+    const r = await fetch(`${process.env.RESEND_API_BASE || 'https://api.resend.com'}/emails`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${process.env.RESEND_API_KEY}` }, body: JSON.stringify({ from: process.env.EMAIL_FROM, to: [MAIL_TO], subject, text }), signal: AbortSignal.timeout(15000) });
+    return r.ok;
+  } catch { return false; }
+}
+setInterval(async () => {
+  const late = outbox.filter((m) => !m.mailed && Date.now() - m.at > 300_000);
+  if (late.length && await sendMail('NAS: сообщения не дошли в Telegram', ['Telegram не принимает сообщения больше 5 минут. Вот что не дошло:', ...new Set(late.map((m) => m.text.split(String.fromCharCode(10)).slice(1).join(String.fromCharCode(10))))].join(String.fromCharCode(10, 10)))) for (const m of late) m.mailed = true;
+}, 60_000).unref();
 setInterval(async () => {
   for (let i = 0; i < outbox.length;) {
     const m = outbox[i];
