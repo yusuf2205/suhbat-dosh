@@ -224,6 +224,7 @@ const goodPassword = (v) => {
 };
 
 // the one sign-in form: login (username) + password; administrators may use their admin login here as well
+const NET_PROBE = process.env.NETBOT_SECRET || '';
 api.post('/auth/login', (req, res) => {
   const login = str(String(req.body?.login ?? ''), 'login', { min: 1, max: 64 }).replace(/^@/, '').toLowerCase();
   const password = str(String(req.body?.password ?? ''), 'password', { min: 1, max: 200 });
@@ -240,6 +241,7 @@ api.post('/auth/login', (req, res) => {
   }
   if (!ok) {
     if (!user?.pw_hash) verifyPassword(password, null); // same work for unknown logins
+    if (NET_PROBE && req.headers['x-probe'] === NET_PROBE) throw new HttpError(401, 'invalid_credentials');   // the check of the NAS bot: the sign-in works, and it is not a failed attempt
     aud(req, 'auth.login_failed', { actor: null, details: { login } });
     loginFailed(ip(req), login, !!(user?.is_admin || q.get('SELECT 1 AS x FROM users WHERE admin_login = ?', login)));
     throw new HttpError(401, 'invalid_credentials');

@@ -56,3 +56,19 @@ test('actions of the bot and the panel are in the journal too', async () => {
   assert.equal(ev[0].details.action, 'restart');
   assert.match(ev[0].details.who, /Юсуф/);
 });
+
+test('messages of the bot are in the journal, once each', async () => {
+  const t = Date.now();
+  fs.writeFileSync(path.join(dir, 'notices.log'), `${t - 1000}|info|первая строка / вторая\n${t}|crit|🚨 интернета нет | с чертой\n`);
+  const ask = await fetch(`${BASE}/api/auth/request`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ phone: OWNER }) }).then((r) => r.json());
+  const ver = await fetch(`${BASE}/api/auth/verify`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ phone: OWNER, code: ask.dev_code }) });
+  const cookie = (ver.headers.get('set-cookie') || '').split(';')[0];
+  let ev = [];
+  for (let i = 0; i < 100 && ev.length < 2; i++) {
+    await new Promise((r) => setTimeout(r, 300));
+    const j = await fetch(`${BASE}/api/admin/audit?action=net.notice`, { headers: { cookie } }).then((r) => r.json());
+    ev = (j.events || j.items || j.rows || []).filter((e) => e.action === 'net.notice');
+  }
+  assert.equal(ev.length, 2);
+  assert.ok(ev.some((e) => e.details.level === 'crit' && e.details.text.includes('с чертой')));
+});

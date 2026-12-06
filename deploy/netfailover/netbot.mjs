@@ -64,6 +64,7 @@ function setSettings(v) {
   try { for (const l of fs.readFileSync(path.join(CTL, 'settings.env'), 'utf8').split('\n')) { const m = /^([A-Z_]+)=([0-9a-z]+)$/.exec(l); if (m) cur[m[1]] = m[2]; } } catch { /* none yet */ }
   for (const [k, val] of Object.entries(v || {})) {
     if (k === 'QUIET') { if (!['on', 'off'].includes(val)) throw new Error('bad_value'); cur.QUIET = val; continue; }
+    if (k === 'VACATION') { if (!['on', 'off'].includes(val)) throw new Error('bad_value'); cur.VACATION = val; continue; }
     if (k === 'NOTIFY') { if (!['on', 'off'].includes(val)) throw new Error('bad_value'); cur.NOTIFY = val; continue; }
     const lim = LIMITS[k];
     const n = Number(val);
@@ -167,6 +168,7 @@ function settingsText(s) {
     `Порог переключения: порт должен быть быстрее в ${(c.GAIN || 150) / 100} раза`,
     `Предпочтение LAN1: ×${(c.PRIMARY_BONUS || 120) / 100}`,
     `Уведомления: ${c.NOTIFY === 'off' ? 'выключены' : 'включены'}`,
+    `Отпуск: ${c.VACATION === 'on' ? 'включён (приходит только важное)' : 'выключен'}`,
     `Тихий режим: ${c.QUIET === 'on' ? `включён, ${c.QUIET_FROM ?? 23}:00–${c.QUIET_TO ?? 7}:00 (Ташкент)` : 'выключен'}`,
   ].join('\n');
 }
@@ -182,6 +184,10 @@ function healthText(h) {
   L.push(`Память: доступно ${h.sys.mem_avail_pct}%, подкачка занята ${h.sys.swap_used_pct}%, нагрузка ${h.sys.load1} (ядер ${h.sys.cores})`);
   if (h.sys.cpu_temp != null) L.push(`Процессор: ${h.sys.cpu_temp}°C`);
   if (h.outside?.ms != null) L.push(`Сайт снаружи: ${h.outside.ok ? `отвечает за ${h.outside.ms} мс` : '🚨 не отвечает'}`);
+  if (h.router) L.push(`Роутер: ${h.router === 'ok' ? 'отвечает' : '🚨 не отвечает'}`);
+  if (h.login?.ok != null) L.push(`Вход в мессенджер: ${h.login.ok ? `работает (${h.login.ms} мс)` : '🚨 не работает'}`);
+  if (h.restore) L.push(`Проверка копии: ${h.restore.ok ? `✅ ${new Date(h.restore.ts * 1000).toLocaleDateString('ru-RU')}, сообщений ${h.restore.messages}` : '🚨 последняя проверка не прошла'}`);
+  if (h.usage?.top?.length) L.push(`Больше всего места: ${h.usage.top.slice(0, 3).map((x) => `${x.name} ${(x.size / 1e9).toFixed(1)} ГБ`).join('; ')}`);
   L.push(`Мессенджер: ${h.messenger.ok ? `отвечает за ${h.messenger.ms} мс` : '🚨 не отвечает'}`);
   if (h.backups.ok) L.push(`Копии: последняя ${Math.round(h.backups.age_h)} ч назад, ${(h.backups.newest.size / 1e9).toFixed(1)} ГБ, всего ${h.backups.count}`); else L.push(`Копии: ${h.backups.error}`);
   const fc = h.disks.filter((d) => d.days_left != null && d.days_left < 365 && !d.silent).map((d) => `${d.label} ~${d.days_left} дн.`);
@@ -216,6 +222,7 @@ const settingsKeyboard = () => ({
     [{ text: 'Порог ×1.3', callback_data: 'set:GAIN:130' }, { text: '×1.5', callback_data: 'set:GAIN:150' }, { text: '×2', callback_data: 'set:GAIN:200' }],
     [{ text: '🔔 Уведомления вкл', callback_data: 'set:NOTIFY:on' }, { text: '🔕 выкл', callback_data: 'set:NOTIFY:off' }],
     [{ text: '🌙 Тихий режим вкл (23–7)', callback_data: 'set:QUIET:on' }, { text: 'выкл', callback_data: 'set:QUIET:off' }],
+    [{ text: '🏖 Я в отпуске', callback_data: 'set:VACATION:on' }, { text: 'Я вернулся', callback_data: 'set:VACATION:off' }],
     [{ text: '← Назад', callback_data: 'status' }],
   ],
 });
@@ -232,6 +239,13 @@ async function doAction(action, chat, edit) {
   if (action === 'status' || action === 'start') return reply(chat, statusText(readStatus()), mainKeyboard(), edit);
   if (action === 'month') return reply(chat, health.monthText(), mainKeyboard(), edit);
   if (action === 'lan') { const l = health.lan(); return reply(chat, l.devices.length ? `📡 Устройства в сети (${l.devices.length}):\n${l.devices.map((d) => `${d.name ? `${d.name} · ` : ''}${d.ip}  ${d.mac}${d.new ? '  🆕' : ''}`).join('\n')}\n\nИмя устройству: /name <ip или mac> <имя>` : 'Список устройств пока пуст: сторож ещё не просканировал сеть.', mainKeyboard(), edit); }
+  if (action === 'outages') return reply(chat, health.outagesText(), mainKeyboard(), edit);
+  if (action === 'restorecheck') {
+    await reply(chat, '🧪 Проверяю последнюю копию мессенджера, это займёт несколько минут. Результат пришлю сообщением.', mainKeyboard(), edit);
+    logAction('restorecheck');
+    health.restoreCheck(true).then((r) => { if (!r) return api('sendMessage', { chat_id: chat, text: 'Проверка уже идёт или копий нет.' }); }).catch(() => {});
+    return;
+  }
   if (action === 'check') {
     const r = await health.checkSite();
     return reply(chat, `🌐 Проверка сайта\n${r.map((x) => `${x.ok ? '✅' : '🚨'} ${x.name}: ${x.ok ? `${x.ms} мс` : x.error || `ответ ${x.status}`}`).join('\n')}\n(Запрос идёт из NAS наружу и обратно через туннель Cloudflare.)`, mainKeyboard(), edit);
@@ -280,7 +294,7 @@ async function doAction(action, chat, edit) {
   }
 }
 
-const COMMANDS = { check: 'check', health: 'health', disks: 'health', month: 'month', lan: 'lan', report: 'report', projects: 'projects', containers: 'projects', start: 'start', status: 'status', speed: 'speed', settings: 'settings', auto: 'mode:auto', lan1: 'mode:lan1', lan2: 'mode:lan2' };
+const COMMANDS = { outages: 'outages', restorecheck: 'restorecheck', check: 'check', health: 'health', disks: 'health', month: 'month', lan: 'lan', report: 'report', projects: 'projects', containers: 'projects', start: 'start', status: 'status', speed: 'speed', settings: 'settings', auto: 'mode:auto', lan1: 'mode:lan1', lan2: 'mode:lan2' };
 
 async function userCommand(cmd, arg, from, chat) {
   if (from !== OWNER) return api('sendMessage', { chat_id: chat, text: 'Это может только главный администратор.' });
@@ -336,6 +350,8 @@ async function poll() {
     { command: 'lan', description: 'Устройства в домашней сети' },
     { command: 'name', description: 'Назвать устройство: /name <ip или mac> <имя>' },
     { command: 'check', description: 'Проверить сайт снаружи' },
+    { command: 'outages', description: 'Журнал сбоев интернета за год' },
+    { command: 'restorecheck', description: 'Проверить, что копия открывается' },
     { command: 'test', description: 'Проверка: отключить порт на время' },
   ] }).catch(() => {});
   if (APP_URL) await api('setChatMenuButton', { menu_button: { type: 'web_app', text: 'Панель', web_app: { url: APP_URL } } }).catch(() => {});
@@ -391,6 +407,9 @@ http.createServer(async (req, res) => {
       if (req.method === 'GET' && url.pathname === '/api/history') return json(res, 200, { points: readHistory(Math.min(30, Number(url.searchParams.get('days')) || 7)) });
       if (req.method === 'GET' && url.pathname === '/api/health') return json(res, 200, await health.snapshot());
       if (req.method === 'GET' && url.pathname === '/api/syshistory') return json(res, 200, { points: health.sysHistory(Math.min(14, Number(url.searchParams.get('days')) || 2)) });
+      if (req.method === 'GET' && url.pathname === '/api/outages') return json(res, 200, health.outages(365));
+      if (req.method === 'GET' && url.pathname === '/api/upshistory') return json(res, 200, { points: health.upsHistory(Math.min(14, Number(url.searchParams.get('days')) || 7)) });
+      if (req.method === 'POST' && url.pathname === '/api/restorecheck') { logAction('restorecheck'); health.restoreCheck(true).catch(() => {}); return json(res, 200, { ok: true }); }
       if (req.method === 'POST' && url.pathname === '/api/check') return json(res, 200, { results: await health.checkSite() });
       if (req.method === 'GET' && url.pathname === '/api/containers') return json(res, 200, { containers: await listContainers() });
       if (req.method === 'POST' && url.pathname === '/api/restart') {
@@ -430,32 +449,55 @@ function settingsEnv() {
 }
 function quietNow() {
   const c = settingsEnv();
+  if (c.VACATION === 'on') return true;   // on holiday: only the important ones, the whole day
   if (c.QUIET !== 'on') return false;
   const from = Number(c.QUIET_FROM ?? 23); const to = Number(c.QUIET_TO ?? 7);
   const h = (new Date().getUTCHours() + 5) % 24;
   return from > to ? h >= from || h < to : h >= from && h < to;
 }
+// everything the bot says is also written to a file the messenger reads into the journal of the administrators: when Telegram is not reachable the messages are still there
+const noticesFile = path.join(CTL, 'notices.log');
+function notice(level, text) {
+  try { fs.appendFileSync(noticesFile, `${Date.now()}|${level}|${String(text).replace(/[\r\n]+/g, ' / ').replace(/\|/g, '¦').slice(0, 400)}\n`, { mode: 0o666 }); } catch { /* never stops a message */ }
+}
+setInterval(() => { try { const l = fs.readFileSync(noticesFile, 'utf8').trim().split('\n'); if (l.length > 600) fs.writeFileSync(noticesFile, l.slice(-400).join('\n') + '\n'); } catch { /* none */ } }, 3_600_000).unref();
+// a message that Telegram did not take is kept and tried again every minute for a day
+const outbox = [];
+async function deliver(id, text, kb) {
+  try {
+    const r = await api('sendMessage', { chat_id: id, text, ...(kb ? { reply_markup: kb } : {}) });
+    return !!r.ok || [400, 403].includes(r.error_code);   // blocked by the person or a bad request: no use to repeat
+  } catch { return false; }
+}
+setInterval(async () => {
+  for (let i = 0; i < outbox.length;) {
+    const m = outbox[i];
+    if (Date.now() - m.at > 86_400_000 || await deliver(m.id, m.text, m.kb)) outbox.splice(i, 1); else i += 1;
+  }
+}, 60_000).unref();
 async function alert(level, text, kb) {
+  notice(level, text);
   if (level !== 'crit' && quietNow()) {
     const hh = String((new Date().getUTCHours() + 5) % 24).padStart(2, '0');
     fs.appendFileSync(path.join(CTL, 'quiet.bot'), `${hh}:${String(new Date().getUTCMinutes()).padStart(2, '0')} ${text.split('\n')[0]}\n`, { mode: 0o666 });
     return;
   }
-  for (const id of allAllowed()) await api('sendMessage', { chat_id: id, text, ...(kb ? { reply_markup: kb } : {}) }).catch(() => {});
+  for (const id of allAllowed()) if (!(await deliver(id, text, kb)) && outbox.length < 200) outbox.push({ id, text: `⏳ (доставлено с опозданием)\n${text}`, kb, at: Date.now() });
 }
 setInterval(async () => {
   const f = path.join(CTL, 'quiet.bot');
   if (quietNow() || !fs.existsSync(f)) return;
   const text = fs.readFileSync(f, 'utf8').trim();
   fs.unlinkSync(f);
-  if (text) await tellAll(`🌙 Пока был тихий режим:\n${text}`);
+  if (text) await tellAll(`🌙 Пока был тихий режим:\n${text.split('\n').slice(-30).join('\n')}`);
 }, 60000).unref();
 const health = createHealth({ CTL, alert, docker, readStatus, log, logAction: (a, d) => who.run({ who: 'бот (сам)' }, () => logAction(a, d)) });
 health.start();
 
 // the watchman must keep writing its state; if it goes quiet everybody with access is told (and told again when it is back)
 let silent = false;
-async function tellAll(text) { for (const id of allAllowed()) await api('sendMessage', { chat_id: id, text }).catch(() => {}); }
+async function tellAll(text) { notice('crit', text); for (const id of allAllowed()) if (!(await deliver(id, text)) && outbox.length < 200) outbox.push({ id, text: `⏳ (доставлено с опозданием)
+${text}`, at: Date.now() }); }
 setInterval(async () => {
   const st = readStatus();
   const age = st ? Math.round(Date.now() / 1000 - st.ts) : 9999;

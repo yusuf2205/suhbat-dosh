@@ -35,8 +35,20 @@ function importActions() {
   }
 }
 
+// "time in ms|level|text": every message the bot and the watchman send to Telegram, so that they are readable here when Telegram is not
+function importNotices() {
+  const last = lastOf('net.notice');
+  for (const line of lines('notices.log', 200)) {
+    const i = line.indexOf('|'); const j = line.indexOf('|', i + 1);
+    const t = Number(line.slice(0, i));
+    if (i < 0 || j < 0 || !Number.isInteger(t) || t <= last) continue;
+    q.run('INSERT INTO audit_log (ts, actor_id, action, details) VALUES (?,?,?,?)', t, null, 'net.notice',
+      JSON.stringify({ at: t, level: line.slice(i + 1, j).slice(0, 8), text: line.slice(j + 1).slice(0, 400) }));
+  }
+}
+
 export function startNetLog() {
-  const run = () => { try { importSwitches(); importActions(); } catch (e) { log('warn', 'network journal', { err: e.message }); } };
+  const run = () => { try { importSwitches(); importActions(); importNotices(); } catch (e) { log('warn', 'network journal', { err: e.message }); } };
   setTimeout(run, 5000).unref();
   setInterval(run, Number(process.env.NETCTL_EVERY_MS) || 60_000).unref();
 }

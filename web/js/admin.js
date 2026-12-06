@@ -121,12 +121,12 @@ const LABELS = {
   'admin.backup_create': 'создал резервную копию', 'admin.backup_restore': 'восстановил из резервной копии', 'admin.backup_delete': 'удалил резервную копию',
   'admin.backup_download': 'скачал резервную копию', 'admin.backup_verify': 'проверил резервную копию',
   'bridge.chat': 'изменил чат моста (админ)', 'bridge.delete_chat': 'удалил чат и в Телеграме', 'bridge.restore': 'вернул исключённые чаты в мост (админ)',
-  'net.switch': 'сеть NAS переключена между LAN1 и LAN2', 'net.action': 'действие в боте сети NAS',
+  'net.switch': 'сеть NAS переключена между LAN1 и LAN2', 'net.action': 'действие в боте сети NAS', 'net.notice': 'сообщение сети NAS',
   'admin.view_file': 'открыл файл (админ)', 'admin.grant': 'выдано право администратора', 'admin.revoke': 'отозвано право администратора',
 };
 const FIELD = { name: 'имя', bio: 'о себе', status: 'статус', username: 'username', privacy_photo: 'приватность фото', privacy_status: 'приватность статуса', privacy_last_seen: 'приватность «был(а)»' };
 
-const NETACT = { restart: 'перезапустил сервис', mode: 'выбрал режим порта', disable_port: 'отключил порт для проверки', enable_port: 'вернул порт после проверки', settings: 'изменил настройки сети', measure: 'запустил замер скорости', adduser: 'добавил доступ к боту', removeuser: 'убрал доступ к боту' };
+const NETACT = { restart: 'перезапустил сервис', mode: 'выбрал режим порта', disable_port: 'отключил порт для проверки', enable_port: 'вернул порт после проверки', settings: 'изменил настройки сети', measure: 'запустил замер скорости', autorestart: 'перезапустил зависший контейнер', lanname: 'назвал устройство', adduser: 'добавил доступ к боту', removeuser: 'убрал доступ к боту' };
 
 function diff(a, b) {
   return h('span', { class: 'diff' }, h('del', null, a === null || a === '' ? '∅' : String(a)), ' → ', h('ins', null, b === null || b === '' ? '∅' : String(b)));
@@ -136,6 +136,9 @@ function describe(ev) {
   const d = ev.details || {};
   const out = [];
   switch (ev.action) {
+    case 'net.notice':
+      out.push(h('div', null, `${d.level === 'crit' ? '🚨 ' : ''}${d.text}`));
+      break;
     case 'net.action':
       out.push(h('div', null, `${d.who}: ${NETACT[d.action] || d.action}${d.detail ? ` — ${d.detail}` : ''}`));
       break;

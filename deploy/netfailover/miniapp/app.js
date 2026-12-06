@@ -20,7 +20,7 @@ function render({ status: s, events, now }) {
   if (!s) { $('current').textContent = 'нет данных'; return; }
   $('age').textContent = now - s.ts > 60 ? `⚠️ сторож молчит ${now - s.ts} с` : 'обновляется';
   $('current').textContent = label(s.current, s.ports);
-  $('site').textContent = s.site ? (s.site === 'ok' ? '✅ Сайт suhbat-dosh.uz доступен снаружи' : '🚨 Сайт suhbat-dosh.uz недоступен снаружи') : '';
+  $('site').textContent = (s.site ? (s.site === 'ok' ? '✅ Сайт suhbat-dosh.uz доступен снаружи' : '🚨 Сайт suhbat-dosh.uz недоступен снаружи') : '') + (s.router === 'down' ? ' · 🚨 роутер не отвечает' : '');
   $('ports').innerHTML = s.ports.map((p) => `
     <div class="port ${p.dev === s.current ? 'cur' : ''}">
       <b><span class="dot ${p.up ? '' : 'off'}"></span>${p.label}</b>
@@ -35,6 +35,7 @@ function render({ status: s, events, now }) {
   set('s_every', c.SPEED_EVERY); set('s_gain', c.GAIN); set('s_bonus', c.PRIMARY_BONUS);
   $('s_notify').checked = c.NOTIFY !== 'off';
   $('s_quiet').checked = c.QUIET === 'on';
+  $('s_vacation').checked = c.VACATION === 'on';
   set('s_qfrom', c.QUIET_FROM ?? 23); set('s_qto', c.QUIET_TO ?? 7);
   $('quietHours').hidden = c.QUIET !== 'on';
   // test of a port
@@ -66,9 +67,9 @@ $('measure').addEventListener('click', async () => {
   }
   btn.disabled = false; btn.textContent = '⚡ Измерить скорость сейчас';
 });
-const save = () => act(() => send('settings', { values: { SPEED_EVERY: $('s_every').value, GAIN: $('s_gain').value, PRIMARY_BONUS: $('s_bonus').value, NOTIFY: $('s_notify').checked ? 'on' : 'off', QUIET: $('s_quiet').checked ? 'on' : 'off', QUIET_FROM: $('s_qfrom').value, QUIET_TO: $('s_qto').value } }));
+const save = () => act(() => send('settings', { values: { SPEED_EVERY: $('s_every').value, GAIN: $('s_gain').value, PRIMARY_BONUS: $('s_bonus').value, NOTIFY: $('s_notify').checked ? 'on' : 'off', QUIET: $('s_quiet').checked ? 'on' : 'off', VACATION: $('s_vacation').checked ? 'on' : 'off', QUIET_FROM: $('s_qfrom').value, QUIET_TO: $('s_qto').value } }));
 for (const id of ['s_qfrom', 's_qto']) $(id).innerHTML = Array.from({ length: 24 }, (_, i) => `<option value="${i}">${String(i).padStart(2, '0')}:00</option>`).join('');
-['s_every', 's_gain', 's_bonus', 's_notify', 's_quiet', 's_qfrom', 's_qto'].forEach((id) => $(id).addEventListener('change', save));
+['s_every', 's_gain', 's_bonus', 's_notify', 's_quiet', 's_vacation', 's_qfrom', 's_qto'].forEach((id) => $(id).addEventListener('change', save));
 
 // ---- chart of the speed of both ports
 function chart(points) {
@@ -122,6 +123,34 @@ document.addEventListener('click', async (e) => {
   if (name == null) return;
   try { await send('lanname', { mac: b.dataset.mac, name }); loadHealth(); } catch (err) { $('error').textContent = err.message; $('error').hidden = false; }
 });
+// ---- journal of the breaks of the internet and the UPS over time
+async function loadOutages() {
+  try {
+    const o = await call('api/outages');
+    const mt = Object.entries(o.months).map(([m, x]) => `<tr><td>${m}</td><td>${x.n}</td><td>${x.minutes} мин</td></tr>`).join('');
+    const t = (ms) => new Date(ms).toLocaleString('ru-RU', { timeZone: 'Asia/Tashkent', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    $('outages').innerHTML = o.total ? `<p class="muted">За год: ${o.total} сбоев, ${o.minutes} мин.</p><table class="tbl"><tr><th>Месяц</th><th>Сбоев</th><th>Всего</th></tr>${mt}</table><ul class="events">${o.items.slice(0, 12).map((r) => `<li>${t(r.from)} · ${Math.max(1, Math.round((r.to - r.from) / 60000))} мин${r.site ? ' · сайт недоступен' : ''}</li>`).join('')}</ul>` : '<p class="muted">Сбоев интернета пока не записано.</p>';
+  } catch { /* shown by refresh */ }
+}
+async function loadUps() {
+  try {
+    const { points } = await call('api/upshistory?days=7');
+    const el = $('upschart');
+    if (points.length < 2) { el.innerHTML = '<p class="muted" style="padding:12px">Данные накапливаются</p>'; return; }
+    const W = 480, H = 130, L = 30, B = 14, T = 6;
+    const t0 = points[0].ts, t1 = Math.max(Date.now() / 1000, t0 + 1);
+    const x = (t) => L + ((t - t0) / (t1 - t0)) * (W - L - 6);
+    const line = (get, max, col) => { const pts = points.filter((p) => get(p) != null); return pts.length ? `<polyline fill="none" stroke="${col}" stroke-width="2" points="${pts.map((p) => `${x(p.ts).toFixed(1)},${(T + (1 - Math.min(1, get(p) / max)) * (H - T - B)).toFixed(1)}`).join(' ')}"/>` : ''; };
+    const maxRun = Math.max(60, ...points.map((p) => p.runtime || 0)) * 1.1;
+    const ob = points.filter((p) => p.ob).map((p) => `<line x1="${x(p.ts).toFixed(1)}" x2="${x(p.ts).toFixed(1)}" y1="${T}" y2="${H - B}" stroke="var(--bad,#dc2626)" stroke-width="2" opacity=".35"/>`).join('');
+    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><line class="grid" x1="${L}" x2="${W}" y1="${T}" y2="${T}"/><line class="grid" x1="${L}" x2="${W}" y1="${H - B}" y2="${H - B}"/><text x="2" y="${T + 8}">100% / ${Math.round(maxRun)} мин</text>${ob}${line((p) => p.load, 100, 'var(--c2)')}${line((p) => p.runtime, maxRun, 'var(--c1)')}</svg>`;
+  } catch { /* shown by refresh */ }
+}
+document.addEventListener('click', async (e) => {
+  if (e.target.id !== 'restoreBtn') return;
+  e.target.disabled = true; e.target.textContent = 'идёт проверка…';
+  try { await call('api/restorecheck', { method: 'POST', body: '{}' }); } catch (err) { $('error').textContent = err.message; $('error').hidden = false; }
+});
 // ---- health of the NAS
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtGb = (n) => (n >= 1e12 ? (n / 1e12).toFixed(1) + ' ТБ' : Math.round(n / 1e9) + ' ГБ');
@@ -139,6 +168,10 @@ async function loadHealth() {
     const s = h.sys;
     items.push(`<div class="item"><b>🧠 Память и нагрузка</b>доступно ${s.mem_avail_pct}% · подкачка занята ${s.swap_used_pct}% · нагрузка ${s.load1} (ядер: ${s.cores})${s.cpu_temp != null ? ` · процессор ${s.cpu_temp}°C` : ''}</div>`);
     if (h.outside?.ms != null) items.push(`<div class="item"><b>🌐 Сайт снаружи</b>${h.outside.ok ? `<span class="${h.outside.ms > 2500 ? 'bad-t' : 'ok-t'}">отвечает за ${h.outside.ms} мс</span>` : '<span class="bad-t">не отвечает</span>'}</div>`);
+    if (h.login?.ok != null) items.push(`<div class="item"><b>🔑 Вход в мессенджер</b>${h.login.ok ? `<span class="ok-t">работает</span> (${h.login.ms} мс)` : '<span class="bad-t">не работает</span>'}</div>`);
+    if (h.router) items.push(`<div class="item"><b>📡 Роутер</b>${h.router === 'ok' ? '<span class="ok-t">отвечает</span>' : '<span class="bad-t">не отвечает</span>'}</div>`);
+    items.push(`<div class="item"><b>🧪 Проверка копии</b>${h.restore ? `<span class="${h.restore.ok ? 'ok-t' : 'bad-t'}">${h.restore.ok ? 'копия открывается и цела' : 'не прошла проверку'}</span> · ${when(h.restore.ts)} · сообщений ${h.restore.messages ?? '—'}${h.restore.error ? `<br><span class="bad-t">${esc(h.restore.error)}</span>` : ''}` : 'ещё не проводилась (раз в неделю по воскресеньям)'}<br><button class="mini" id="restoreBtn" ${h.restore_running ? 'disabled' : ''}>${h.restore_running ? 'идёт проверка…' : 'Проверить сейчас'}</button></div>`);
+    if (h.usage?.top?.length) items.push(`<div class="item"><b>🗄 Что занимает место (Docker)</b>${h.usage.top.map((x) => `<div class="dev"><span>${esc(x.name)}</span><small>${x.grew != null ? `${x.grew >= 0 ? '+' : '−'}${fmtGb(Math.abs(x.grew))} за ${x.per} дн.` : ''}</small><b>${fmtGb(x.size)}</b></div>`).join('')}</div>`);
     if (h.cfg_backup?.ok != null) items.push(`<div class="item"><b>🗂 Копия настроек бота</b>${h.cfg_backup.ok ? `<span class="ok-t">есть</span> (раз в сутки)` : '<span class="bad-t">не сохраняется</span>'}</div>`);
     items.push(`<div class="item"><b>💬 Мессенджер</b>${h.messenger.ok ? `<span class="ok-t">отвечает</span> за ${h.messenger.ms} мс` : '<span class="bad-t">не отвечает</span>'}</div>`);
     if (h.backups) items.push(`<div class="item"><b>💾 Копии мессенджера</b>${h.backups.ok ? `<span class="${h.backups.age_h > 6 ? 'bad-t' : 'ok-t'}">последняя ${Math.round(h.backups.age_h)} ч назад</span> · ${(h.backups.newest.size / 1e9).toFixed(1)} ГБ · всего ${h.backups.count} (${fmtGb(h.backups.total)})` : `<span class="bad-t">${h.backups.error}</span>`}</div>`);
@@ -166,9 +199,11 @@ async function loadSysChart() {
   } catch { /* shown by refresh */ }
 }
 
-refresh(); loadChart(); loadContainers(); loadHealth(); loadSysChart();
+refresh(); loadChart(); loadContainers(); loadHealth(); loadSysChart(); loadOutages(); loadUps();
 setInterval(refresh, 5000);
 setInterval(loadChart, 300000);
 setInterval(loadContainers, 30000);
 setInterval(loadHealth, 30000);
 setInterval(loadSysChart, 300000);
+setInterval(loadOutages, 300000);
+setInterval(loadUps, 300000);

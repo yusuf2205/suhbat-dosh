@@ -1,5 +1,6 @@
 // What the bot knows about the NAS itself: disks, the health of the disks (SMART), the UPS, memory and load, and whether the messenger answers.
 // Everything is read-only; the only action (restart of the messenger) is offered as a button in a message and needs a confirmation.
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -410,6 +411,7 @@ export function createHealth({ CTL, alert, docker, readStatus, log, logAction = 
       const lbl = (d) => (d ? (readStatus()?.ports || []).find((p) => p.dev === d)?.label || d : '—');
       const ports = [...outage.ports].map(lbl);
       alert('info', `📋 Сбой интернета закончился. С ${t(outage.from)} до ${t(Date.now())} (около ${mins} мин). ${ports.length > 1 ? `Порты по ходу: ${ports.join(' → ')}.` : `Порт: ${ports[0]}.`}${outage.sites ? ' Сайт снаружи был недоступен.' : ''}`);
+      writeOutage(outage, Date.now());
       outage = null;
     }
   }
@@ -519,6 +521,122 @@ export function createHealth({ CTL, alert, docker, readStatus, log, logAction = 
     return `☀️ Доброе утро. Есть замечания (${problems.length}):\n${problems.map((x) => `• ${x}`).join('\n')}\nИнтернет на ${lbl(s?.current)}.`;
   }
 
+  // ---- the sign-in of the messenger: a wrong password must be answered with 401 (the server and its database work), not with an error or silence
+  const MESSENGER_BASE = MESSENGER_URL.replace(/\/healthz.*$/, '');
+  const PROBE_KEY = process.env.NETBOT_SECRET || '';
+  let loginState = { ok: null, ms: null, at: 0, fails: 0 };
+  async function checkLogin() {
+    if (!PROBE_KEY) return;
+    const t0 = Date.now(); let ok = false; let why = '';
+    try {
+      const r = await fetch(`${MESSENGER_BASE}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-probe': PROBE_KEY }, body: JSON.stringify({ login: 'netbot-probe', password: 'x' }), signal: AbortSignal.timeout(8000) });
+      ok = r.status === 401; why = `ответ ${r.status}`;
+    } catch (e) { why = e.name === 'TimeoutError' ? 'нет ответа за 8 с' : 'нет соединения'; }
+    loginState = { ok, ms: Date.now() - t0, at: Math.floor(Date.now() / 1000), fails: ok ? 0 : loginState.fails + 1 };
+    if (ok) { if (told['login:down']) clear('login:down', '✅ Вход в мессенджер снова работает', 'crit'); return; }
+    if (loginState.fails >= 2) raise('login:down', 'crit', `🚨 Вход в мессенджер не работает (${why}), хотя сайт может открываться. Люди не смогут войти.`, 3600, { inline_keyboard: [[{ text: '🔁 Перезапустить мессенджер', callback_data: `rs:${MESSENGER}` }]] });
+  }
+
+  // ---- a copy that cannot be opened is no copy: once a week the newest one is opened and checked in another process, with the lowest priority
+  const restoreFile = path.join(CTL, 'restore.json');
+  let restore = null; try { restore = JSON.parse(fs.readFileSync(restoreFile, 'utf8')); } catch { /* never checked */ }
+  let restoreRunning = false;
+  async function restoreCheck(manual = false) {
+    if (restoreRunning) return null;
+    const files = (() => { try { return fs.readdirSync(BACKUP_DIR).filter((n) => /^db-.*\.db$/.test(n)).map((n) => ({ n, m: fs.statSync(path.join(BACKUP_DIR, n)).mtimeMs })).filter((f) => Date.now() - f.m > 600_000).sort((a, b) => b.m - a.m); } catch { return []; } })();
+    if (!files.length) return null;
+    restoreRunning = true;
+    const file = path.join(BACKUP_DIR, files[0].n); const t0 = Date.now();
+    const code = "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync(process.argv[1],{readOnly:true});const c=db.prepare('PRAGMA quick_check').all().map((r)=>Object.values(r)[0]);const n=(t)=>{try{return db.prepare('SELECT COUNT(*) AS c FROM '+t).get().c}catch{return null}};console.log(JSON.stringify({check:c.slice(0,3),users:n('users'),messages:n('messages'),chats:n('chats')}))";
+    const result = await new Promise((resolve) => {
+      let out = ''; let err = '';
+      const p = spawn(process.execPath, ['-e', code, file], { stdio: ['ignore', 'pipe', 'pipe'] });
+      try { os.setPriority(p.pid, 19); } catch { /* not allowed */ }
+      const kill = setTimeout(() => p.kill('SIGKILL'), 45 * 60_000);
+      p.stdout.on('data', (d) => (out += d)); p.stderr.on('data', (d) => (err += d));
+      p.on('close', () => { clearTimeout(kill); try { resolve(JSON.parse(out.trim().split('\n').pop())); } catch { resolve({ error: (err || 'проверка не завершилась').trim().slice(0, 200) }); } });
+    });
+    restoreRunning = false;
+    const good = !result.error && result.check?.length === 1 && result.check[0] === 'ok' && result.messages > 0;
+    restore = { ts: Math.floor(Date.now() / 1000), file: files[0].n, ok: good, seconds: Math.round((Date.now() - t0) / 1000), users: result.users, messages: result.messages, chats: result.chats, error: result.error || (good ? null : `проверка целостности: ${(result.check || []).join('; ') || 'нет данных'}`) };
+    try { fs.writeFileSync(restoreFile, JSON.stringify(restore), { mode: 0o666 }); } catch { /* ignore */ }
+    if (good) alert('info', `🧪 Проверка копии: ${files[0].n} открывается и цела (пользователей ${result.users}, сообщений ${result.messages}; заняла ${restore.seconds} с)`);
+    else raise('restore:bad', 'crit', `🧪 Копия ${files[0].n} НЕ прошла проверку: ${restore.error}. Восстановиться из неё может не получиться`, 86400);
+    if (good) clear('restore:bad');
+    return restore;
+  }
+
+  // ---- what takes the place: the volumes and the containers of Docker, and how they grew
+  const usageFile = path.join(CTL, 'usage.json');
+  let usage = { days: {}, top: [] }; try { usage = JSON.parse(fs.readFileSync(usageFile, 'utf8')); } catch { /* none yet */ }
+  async function checkUsage() {
+    const r = await docker('GET', '/system/df');
+    if (r.status !== 200) return;
+    const j = JSON.parse(r.body);
+    const now = {};
+    for (const v of j.Volumes || []) if (v.UsageData?.Size >= 0) now[`том ${v.Name.length > 28 ? `${v.Name.slice(0, 12)}…${v.Name.slice(-8)}` : v.Name}`] = v.UsageData.Size;
+    for (const c of j.Containers || []) if (c.SizeRw > 1e6) now[`контейнер ${(c.Names?.[0] || c.Id).replace(/^\//, '')}`] = c.SizeRw;
+    now['образы Docker'] = (j.Images || []).reduce((a, i) => a + (i.Size || 0), 0);
+    usage.days[tashDay()] = now;
+    const keys = Object.keys(usage.days).sort(); for (const k of keys.slice(0, Math.max(0, keys.length - 40))) delete usage.days[k];
+    const old = usage.days[keys.find((k) => k <= tashDay(Date.now() - 6 * 86400000)) || keys[0]] || {};
+    const spanDays = Math.max(1, Math.round((Date.parse(tashDay()) - Date.parse(keys.find((k) => k <= tashDay(Date.now() - 6 * 86400000)) || keys[0])) / 86400000));
+    usage.top = Object.entries(now).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([name, size]) => ({ name, size, grew: old[name] != null && spanDays >= 2 ? size - old[name] : null, per: spanDays }));
+    usage.at = Math.floor(Date.now() / 1000);
+    try { fs.writeFileSync(usageFile, JSON.stringify(usage), { mode: 0o666 }); } catch { /* ignore */ }
+  }
+
+  // ---- the journal of the breaks of the internet (the line is written when a break ends): "from ms|to ms|ports|site was down"
+  const outagesFile = path.join(CTL, 'outages.log');
+  function writeOutage(o, end) {
+    try {
+      fs.appendFileSync(outagesFile, `${o.from}|${end}|${[...o.ports].join(',')}|${o.sites ? 1 : 0}\n`, { mode: 0o666 });
+      const all = fs.readFileSync(outagesFile, 'utf8').trim().split('\n'); if (all.length > 3000) fs.writeFileSync(outagesFile, all.slice(-2000).join('\n') + '\n');
+    } catch { /* ignore */ }
+  }
+  function outages(days = 365) {
+    const from = Date.now() - days * 86400000;
+    let rows = [];
+    try { rows = fs.readFileSync(outagesFile, 'utf8').trim().split('\n').filter(Boolean).map((l) => { const [a, b, p, s] = l.split('|'); return { from: Number(a), to: Number(b), ports: p, site: s === '1' }; }).filter((r) => r.to >= from); } catch { /* none */ }
+    const months = {};
+    for (const r of rows) { const m = new Date(r.from + 5 * 3600000).toISOString().slice(0, 7); const x = (months[m] ||= { n: 0, minutes: 0 }); x.n += 1; x.minutes += Math.max(1, Math.round((r.to - r.from) / 60000)); }
+    return { items: rows.slice(-60).reverse(), months, total: rows.length, minutes: rows.reduce((a, r) => a + Math.max(1, Math.round((r.to - r.from) / 60000)), 0) };
+  }
+  function outagesText() {
+    const o = outages();
+    if (!o.total) return '📋 Сбоев интернета за год не записано.';
+    const t = (ms) => new Date(ms + 5 * 3600000).toISOString().slice(0, 16).replace('T', ' ');
+    return [`📋 Сбои интернета за год: ${o.total}, всего ${o.minutes >= 120 ? `${Math.round(o.minutes / 6) / 10} ч` : `${o.minutes} мин`}`, ...Object.entries(o.months).map(([m, x]) => `${m}: ${x.n} шт., ${x.minutes} мин`), '', 'Последние:', ...o.items.slice(0, 8).map((r) => `${t(r.from)} — ${Math.max(1, Math.round((r.to - r.from) / 60000))} мин${r.site ? ', сайт был недоступен' : ''}`)].join('\n');
+  }
+
+  // ---- the UPS over time: a line every five minutes
+  const upsLog = path.join(CTL, 'ups.log');
+  async function logUps() {
+    const u = await ups(); if (!u.ok) return;
+    fs.appendFileSync(upsLog, `${Math.floor(Date.now() / 1000)}|${u.load}|${u.charge ?? ''}|${u.runtime_min ?? ''}|${u.input ?? ''}|${/\bOB\b/.test(u.status) ? 1 : 0}\n`, { mode: 0o666 });
+    try { const all = fs.readFileSync(upsLog, 'utf8').trim().split('\n'); if (all.length > 3500) fs.writeFileSync(upsLog, all.slice(-3000).join('\n') + '\n'); } catch { /* ignore */ }
+  }
+  function upsHistory(days) {
+    const from = Date.now() / 1000 - days * 86400;
+    try { return fs.readFileSync(upsLog, 'utf8').trim().split('\n').map((l) => l.split('|').map((x) => (x === '' ? null : Number(x)))).filter((a) => a[0] >= from).map(([ts, load, charge, runtime, input, ob]) => ({ ts, load, charge, runtime, input, ob })); } catch { return []; }
+  }
+
+  // ---- a restart of the NAS itself: the boot time changed since the last look
+  const bootFile = path.join(CTL, 'boot.json');
+  let bootSaved = null; try { bootSaved = JSON.parse(fs.readFileSync(bootFile, 'utf8')); } catch { /* first start */ }
+  const bootTime = () => { try { return Math.round(Date.now() / 1000 - Number(fs.readFileSync('/proc/uptime', 'utf8').split(' ')[0])); } catch { return null; } };
+  function checkBoot() {
+    const b = bootTime(); if (b == null) return;
+    const nowS = Math.floor(Date.now() / 1000);
+    if (bootSaved && Math.abs(b - bootSaved.boot) > 180) {
+      const t = new Date(b * 1000 + 5 * 3600000).toISOString().slice(11, 16);
+      const away = bootSaved.seen ? Math.max(1, Math.round((nowS - bootSaved.seen) / 60)) : null;
+      alert('warn', `🔄 NAS перезагружался: включился в ${t}${away ? `, не работал около ${away} мин` : ''}. Если вы его не перезагружали, проверьте питание и ИБП`);
+    }
+    bootSaved = { boot: b, seen: nowS };
+    try { fs.writeFileSync(bootFile, JSON.stringify(bootSaved), { mode: 0o666 }); } catch { /* ignore */ }
+  }
+
   // ---- does the messenger answer
   async function messengerDetails() {
     const lines = [];
@@ -577,13 +695,18 @@ export function createHealth({ CTL, alert, docker, readStatus, log, logAction = 
     setInterval(safe(checkTailscale), 60_000).unref(); setTimeout(safe(checkTailscale), 12_000).unref();
     setInterval(safe(async () => sample()), 30_000).unref(); setInterval(safe(async () => saveDaily()), 300_000).unref();
     setInterval(safe(periodic), 600_000).unref();
+    setInterval(safe(checkLogin), 300_000).unref(); setTimeout(safe(checkLogin), 30_000).unref();
+    setInterval(safe(checkUsage), 6 * 3_600_000).unref(); setTimeout(safe(checkUsage), 90_000).unref();
+    setInterval(safe(logUps), 300_000).unref(); setTimeout(safe(logUps), 20_000).unref();
+    setTimeout(safe(async () => checkBoot()), 20_000).unref(); setInterval(safe(async () => checkBoot()), 60_000).unref();
+    setInterval(safe(async () => { const t = new Date(Date.now() + 5 * 3600000); const day = t.toISOString().slice(0, 10); if (t.getUTCDay() === 0 && t.getUTCHours() === 4 && told['restore:last'] !== day) { told['restore:last'] = day; save(); await restoreCheck(); } }), 600_000).unref();
     setInterval(safe(checkOutside), 60_000).unref(); setTimeout(safe(checkOutside), 20_000).unref();
     setInterval(safe(async () => checkTemp()), 60_000).unref();
     setInterval(safe(async () => backupSettings()), 3_600_000).unref(); setTimeout(safe(async () => backupSettings()), 45_000).unref();
   }
 
   async function snapshot() {
-    return { disks: disks(), smart: smart(), ups: await ups().catch(() => ({ ok: false })), sys: { ...sys(), cpu_temp: cpuTemp() }, outside: { ok: outside.ok, ms: outside.ms, at: outside.at }, cfg_backup: cfgState, messenger: { ok: msgr.ok, ms: msgr.ms, at: msgr.at }, backups: backups(), containers_bad: badNow, bridge: br, tailscale: ts, domains: domainInfo, lan: lan() };
+    return { disks: disks(), smart: smart(), ups: await ups().catch(() => ({ ok: false })), sys: { ...sys(), cpu_temp: cpuTemp() }, login: loginState, restore, restore_running: restoreRunning, usage: { top: usage.top, at: usage.at }, router: readStatus()?.router ?? null, outside: { ok: outside.ok, ms: outside.ms, at: outside.at }, cfg_backup: cfgState, messenger: { ok: msgr.ok, ms: msgr.ms, at: msgr.at }, backups: backups(), containers_bad: badNow, bridge: br, tailscale: ts, domains: domainInfo, lan: lan() };
   }
-  return { start, snapshot, sysHistory, monthText, backupLine, lan, checkSite, setLanName, morningText };
+  return { start, snapshot, restoreCheck, outages, outagesText, upsHistory, sysHistory, monthText, backupLine, lan, checkSite, setLanName, morningText };
 }

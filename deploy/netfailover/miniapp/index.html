@@ -58,6 +58,11 @@
     <ul id="checkRes" class="events"></ul>
     <h2>Здоровье NAS</h2>
     <div id="health" class="health"></div>
+    <h2>Сбои интернета за год</h2>
+    <div id="outages"></div>
+    <h2>ИБП, 7 суток</h2>
+    <div id="upschart" class="chart"></div>
+    <div class="legend"><span><i style="background:var(--c2)"></i>нагрузка, %</span><span><i style="background:var(--c1)"></i>запас хода, мин</span></div>
     <h2>Нагрузка и память, 2 суток</h2>
     <div id="syschart" class="chart"></div>
     <div class="legend"><span><i style="background:var(--c1)"></i>свободно памяти, %</span><span><i style="background:var(--c2)"></i>нагрузка</span></div>
@@ -76,6 +81,9 @@
     </label>
     <label class="row">Уведомления в Telegram
       <input type="checkbox" id="s_notify">
+    </label>
+    <label class="row">Я в отпуске (только важное)
+      <input type="checkbox" id="s_vacation">
     </label>
     <label class="row">Тихий режим ночью
       <input type="checkbox" id="s_quiet">

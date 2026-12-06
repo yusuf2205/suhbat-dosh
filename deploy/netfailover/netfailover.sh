@@ -42,6 +42,7 @@ get() { eval "echo \${$1:-0}"; }
 lbl() { if [ "$1" = "$PRIMARY" ]; then echo LAN1; else echo LAN2; fi; }
 
 quiet_now() {
+  [ "${VACATION:-off}" = on ] && return 0
   [ "$QUIET" = on ] || return 1
   h=$(date -u +%H | awk '{print ($1 + 5) % 24}')
   if [ "$QUIET_FROM" -gt "$QUIET_TO" ]; then [ "$h" -ge "$QUIET_FROM" ] || [ "$h" -lt "$QUIET_TO" ]
@@ -51,6 +52,9 @@ quiet_now() {
 # a message to the Telegram bot; sent in the background and retried, because right after a switch the new route needs a few seconds
 notify() {   # <text> [crit]: in quiet hours only "crit" is sent at once, the rest waits in a file and goes out in the morning
   [ "$NOTIFY" = off ] && return 0
+  # the site journal of the administrators reads this file too (it is there even when Telegram is not reachable)
+  echo "$(date +%s)000|$([ "${2:-}" = crit ] && echo crit || echo info)|$(printf '%s' "$1" | tr '
+|' '/!' | cut -c1-400)" >> "$CTL/notices.log"
   [ -n "${TG_TOKEN:-}" ] || return 0
   if [ "${2:-}" != crit ] && quiet_now; then
     echo "$(date -u +%H:%M | awk -F: '{printf "%02d:%s", ($1 + 5) % 24, $2}') $1" >> "$CTL/quiet.watchman"
@@ -89,6 +93,18 @@ ensure_table() {
   if [ -z "$tbl" ]; then tbl=$([ "$dev" = "$PRIMARY" ] && echo 201 || echo 202); ip rule add from "$addr" lookup "$tbl" priority 5209 2>/dev/null; fi
   ip route replace default via "$GW" dev "$dev" table "$tbl" 2>/dev/null
   return 0
+}
+
+# does the router answer (it drops pings but answers TCP on its own address): tells "the router is gone" from "the provider is gone"
+router_state=ok; router_fails=0
+router_check() {
+  if nc -w 2 "$GW" 80 </dev/null >/dev/null 2>&1 || nc -w 2 "$GW" 53 </dev/null >/dev/null 2>&1; then
+    router_fails=0
+    if [ "$router_state" = down ]; then router_state=ok; notify "✅ NAS: роутер снова отвечает"; fi
+  else
+    router_fails=$((router_fails + 1))
+    if [ $router_fails -ge 3 ] && [ "$router_state" = ok ]; then router_state=down; notify "📡 NAS: роутер ($GW) не отвечает. Проверьте его питание и кабель до NAS" crit; fi
+  fi
 }
 
 # does the port reach the internet: a TCP connection to port 443 from this port's own address (a router may drop pings, not real traffic)
@@ -178,7 +194,7 @@ switch_to() {   # <port> <reason in English> <reason in Russian>
 # settings and commands from the bot; only known names with plain values are accepted
 load_settings() {
   if [ -f "$CTL/settings.env" ]; then
-    eval "$(grep -E '^(SPEED_EVERY|GAIN|PRIMARY_BONUS|NOTIFY|FAILS|OKS|QUIET|QUIET_FROM|QUIET_TO)=[0-9a-z]+$' "$CTL/settings.env")"
+    eval "$(grep -E '^(SPEED_EVERY|GAIN|PRIMARY_BONUS|NOTIFY|FAILS|OKS|QUIET|QUIET_FROM|QUIET_TO|VACATION)=[0-9a-z]+$' "$CTL/settings.env")"
   fi
   # a test: one port is treated as having no internet for a few minutes ("<dev> <until, epoch seconds>")
   DIS_DEV=""; DIS_UNTIL=0
@@ -194,7 +210,7 @@ load_settings() {
 measured_at=0
 write_status() {
   {
-    printf '{"ts":%s,"current":"%s","mode":"%s","measured_at":%s,"site":"%s","tunnel_at":%s,"disabled":{"dev":"%s","until":%s},"ports":[' "$(date +%s)" "$(current)" "$MODE" "$measured_at" "$site_state" "$tunnel_at" "$DIS_DEV" "${DIS_UNTIL:-0}"
+    printf '{"ts":%s,"current":"%s","mode":"%s","measured_at":%s,"site":"%s","tunnel_at":%s,"disabled":{"dev":"%s","until":%s},"router":"%s","ports":[' "$(date +%s)" "$(current)" "$MODE" "$measured_at" "$site_state" "$tunnel_at" "$DIS_DEV" "${DIS_UNTIL:-0}" "$router_state"
     first=1
     for d in $PORTS; do
       v=$(vn "$d")
@@ -314,7 +330,11 @@ $(awk '{printf "%s%s", (NR>1?"\n":""), $0}' "$CTL/quiet.watchman")" crit
   done
   if [ $anyup = 0 ]; then
     alld=1; for d in $PORTS; do [ "$(get down_$(vn "$d"))" = 1 ] || alld=0; done
-    if [ $alld = 1 ] && [ $alldown = 0 ]; then alldown=1; notify "🚨 NAS: интернета нет ни на LAN1, ни на LAN2" crit; fi
+    if [ $alld = 1 ] && [ $alldown = 0 ]; then
+      alldown=1; router_check
+      if nc -w 2 "$GW" 80 </dev/null >/dev/null 2>&1 || nc -w 2 "$GW" 53 </dev/null >/dev/null 2>&1; then rt="Роутер отвечает, значит нет связи у провайдера (или кабель от роутера)."; else rt="Роутер тоже не отвечает: проверьте его питание и кабели до NAS."; fi
+      notify "🚨 NAS: интернета нет ни на LAN1, ни на LAN2. $rt" crit
+    fi
     return 0
   fi
   alldown=0
@@ -397,6 +417,7 @@ step() {
   step_inner
   tick=$((tick + 1))
   if [ $anyup = 1 ] && [ $((tick % SITE_EVERY)) -eq 0 ]; then site_check; fi
+  if [ $((tick % 6)) -eq 1 ]; then router_check; fi
   if [ -n "$LAN_EVERY" ] && [ "$LAN_EVERY" -gt 0 ] && [ $((tick % LAN_EVERY)) -eq 3 ]; then lan_scan; fi
   write_status
 }
