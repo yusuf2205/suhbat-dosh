@@ -37,7 +37,10 @@ export function createExtras({ CTL, alert, docker, log, logAction = () => {} }) 
     const j = JSON.parse(r.body); const old = Date.now() / 1000 - 30 * 86400;
     const imgs = (j.Images || []).filter((i) => i.Containers === 0 && i.Created < old);
     const cache = (j.BuildCache || []).filter((c) => !c.InUse);
-    return { images: { n: imgs.length, bytes: imgs.reduce((a, i) => a + (i.Size || 0), 0), names: imgs.slice(0, 6).map((i) => (i.RepoTags?.[0] || i.Id.slice(7, 19))) }, cache: { n: cache.length, bytes: cache.reduce((a, c) => a + (c.Size || 0), 0) }, layers: j.LayersSize || 0 };
+    const nameOf = (i) => (i.RepoTags?.find((t) => t !== '<none>:<none>') || (i.RepoDigests?.[0] || '').split('@')[0] || `без имени (${i.Id.replace('sha256:', '').slice(0, 12)})`);
+    const list = imgs.map((i) => ({ name: nameOf(i), size: i.Size || 0, days: Math.round((Date.now() / 1000 - i.Created) / 86400), tagged: !!i.RepoTags?.some((t) => t !== '<none>:<none>') })).sort((a, b) => b.size - a.size);
+    const kinds = {}; for (const c of cache) { const k = ({ regular: 'слои сборки', 'source.local': 'исходные файлы сборки', 'exec.cachemount': 'кэш пакетов (npm, apk)', frontend: 'шаблоны сборки', internal: 'служебное' })[c.Type] || c.Type || 'прочее'; const x = (kinds[k] ||= { n: 0, bytes: 0 }); x.n += 1; x.bytes += c.Size || 0; }
+    return { images: { n: imgs.length, bytes: imgs.reduce((a, i) => a + (i.Size || 0), 0), names: list.slice(0, 6).map((x) => x.name), list: list.slice(0, 40), more: Math.max(0, list.length - 40) }, cache: { n: cache.length, bytes: cache.reduce((a, c) => a + (c.Size || 0), 0), kinds: Object.entries(kinds).map(([name, v]) => ({ name, ...v })).sort((a, b) => b.bytes - a.bytes) }, layers: j.LayersSize || 0 };
   }
   async function cleanupRun() {
     const f = encodeURIComponent(JSON.stringify({ dangling: ['false'], until: ['720h'] }));

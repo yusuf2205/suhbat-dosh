@@ -189,12 +189,14 @@ async function loadExtras() {
     items.push(`<div class="item"><b>☁️ Копия вне NAS</b>${!o.configured ? 'не настроена (нужны ключи облачного хранилища)' : `${o.last_ok ? `<span class="${Date.now() / 1000 - o.last_ok > 36 * 3600 ? 'bad-t' : 'ok-t'}">${when(o.last_ok)}</span> · ${o.last_name} · хранится ${o.count}` : 'ещё не выгружалась'}${o.error ? `<br><span class="bad-t">${esc(o.error)}</span>` : ''}<br><button class="mini" id="offsiteBtn" ${o.running ? 'disabled' : ''}>${o.running ? 'идёт выгрузка…' : 'Выгрузить сейчас'}</button>`}</div>`);
     const u = x.updates;
     items.push(`<div class="item"><b>🔄 Обновления</b>${u ? `${u.node ? (u.node.outdated ? `<span class="bad-t">Node ${u.node.current} → ${u.node.latest}</span>` : `Node ${u.node.current}: свежая`) : ''}${u.vulns ? `<br>${u.vulns.total ? `<span class="bad-t">уязвимостей в библиотеках: ${u.vulns.total}</span>` : '<span class="ok-t">уязвимостей нет</span>'}` : ''}<br><small class="muted">проверено ${when(u.at)}</small>` : 'ещё не проверялось (по понедельникам)'}</div>`);
-    items.push(`<div class="item"><b>🧹 Docker</b><span id="cleanInfo" class="muted">считаю…</span><br><button class="mini" id="cleanBtn" hidden>Очистить старое</button></div>`);
+    items.push(`<div class="item"><b>🧹 Docker</b><span id="cleanInfo" class="muted">считаю…</span><details id="cleanDet" class="more" hidden><summary>Показать, что именно удалится</summary><div id="cleanList"></div></details><button class="mini" id="cleanBtn" hidden>Очистить старое</button></div>`);
     if (x.blocks.configured) items.push(`<div class="item"><b>⛔ Заблокированные адреса</b>${x.blocks.items.length ? x.blocks.items.map((b) => `<div class="dev"><span>${esc(b.ip)}</span><small>до ${when(b.until / 1000)}</small><button class="mini" data-unb="${esc(b.ip)}">снять</button></div>`).join('') : 'никого'}</div>`);
     $('extras').innerHTML = items.join('');
     call('api/cleanup').then((r) => {
       const tot = r.images.bytes + r.cache.bytes;
       $('cleanInfo').textContent = `можно освободить до ${fmtGb(tot)} (${r.images.n} старых образов, кэш ${fmtGb(r.cache.bytes)})`;
+      $('cleanList').innerHTML = `<div class="muted">Образы без контейнеров, старше 30 дней:</div>${r.images.list.map((x) => `<div class="dev"><span>${esc(x.name)}</span><small>${x.days} дн.</small><b>${fmtGb(x.size)}</b></div>`).join('')}${r.images.more ? `<div class="muted">… и ещё ${r.images.more}</div>` : ''}<div class="muted" style="margin-top:8px">Кэш сборки (${fmtGb(r.cache.bytes)}):</div>${r.cache.kinds.map((k) => `<div class="dev"><span>${esc(k.name)}</span><small>${k.n} шт.</small><b>${fmtGb(k.bytes)}</b></div>`).join('')}<div class="muted" style="margin-top:6px">Образы работающих и остановленных контейнеров не трогаются.</div>`;
+      $('cleanDet').hidden = false;
       if (tot > 1e8) $('cleanBtn').hidden = false;
     }).catch(() => { $('cleanInfo').textContent = 'нет данных'; });
   } catch { /* shown by refresh */ }

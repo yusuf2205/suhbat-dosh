@@ -54,3 +54,4 @@ button.mini:active { opacity:.8; transform:scale(.97); } .dev button.mini { marg
 
 .fold { margin-top:22px; } .fold summary { list-style:none; cursor:pointer; display:flex; justify-content:space-between; align-items:center; font-size:15px; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:.04em; padding:12px 14px; background:var(--card); border-radius:12px; }
 .fold summary::-webkit-details-marker { display:none; } .fold summary::after { content:'▾'; transition:transform .2s; } .fold[open] summary::after { transform:rotate(180deg); } .fold[open] summary { margin-bottom:8px; }
+.more { margin-top:8px; } .more summary { cursor:pointer; color:var(--accent); font-weight:600; } .more .dev b { white-space:nowrap; } .more .dev span { word-break:break-all; }

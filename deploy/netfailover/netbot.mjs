@@ -248,7 +248,7 @@ async function doAction(action, chat, edit) {
   if (action === 'updates') return reply(chat, extras.updatesText(extras.updates()), mainKeyboard(), edit);
   if (action === 'cleanup') {
     const r = await extras.cleanupReport(); const tot = r.images.bytes + r.cache.bytes;
-    const text = `🧹 Docker: образов, которые не использует ни один контейнер и которым больше 30 дней: ${r.images.n} (до ${(r.images.bytes / 1e9).toFixed(1)} ГБ, оценка с запасом)${r.images.names.length ? `\n${r.images.names.map((x) => `  – ${x}`).join('\n')}` : ''}\nКэш сборки: ${(r.cache.bytes / 1e9).toFixed(1)} ГБ\nОбразы работающих и остановленных контейнеров не трогаются.`;
+    const text = [`🧹 Docker: можно удалить (всё это не используется ни одним контейнером)`, `Старые образы (больше 30 дней): ${r.images.n}, до ${(r.images.bytes / 1e9).toFixed(1)} ГБ (оценка с запасом, общие слои считаются повторно)`, ...r.images.list.slice(0, 12).map((x) => `  – ${x.name}: ${(x.size / 1e9).toFixed(2)} ГБ, ${x.days} дн.`), r.images.n > 12 ? `  … и ещё ${r.images.n - 12}` : '', `Кэш сборки: ${(r.cache.bytes / 1e9).toFixed(1)} ГБ`, ...r.cache.kinds.map((k) => `  – ${k.name}: ${k.n} шт., ${(k.bytes / 1e9).toFixed(1)} ГБ`), 'Образы работающих и остановленных контейнеров не трогаются.'].filter(Boolean).join(String.fromCharCode(10));
     return reply(chat, text, tot > 1e8 ? { inline_keyboard: [[{ text: '🧹 Очистить', callback_data: 'cl:ask' }]] } : mainKeyboard(), edit);
   }
   if (action === 'cl:ask') return reply(chat, 'Удалить неиспользуемые старые образы и кэш сборки? Вернуть их можно только пересборкой или загрузкой заново.', { inline_keyboard: [[{ text: 'Да, очистить', callback_data: 'cl:yes' }, { text: 'Отмена', callback_data: 'cleanup' }]] }, edit);
