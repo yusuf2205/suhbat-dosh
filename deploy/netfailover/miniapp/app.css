@@ -51,3 +51,6 @@ button.mini:active { opacity:.8; transform:scale(.97); } .dev button.mini { marg
 .quick button span { font-size:12px; font-weight:600; } .quick button:active { background:var(--accent); color:#fff; transform:scale(.97); } .quick button.on { background:var(--accent); color:#fff; }
 .port.click { cursor:pointer; } .port.click:active { transform:scale(.98); } .hint { font-size:12px; color:var(--accent); margin-top:4px; font-weight:600; }
 .health .item.click { cursor:pointer; }
+
+.fold { margin-top:22px; } .fold summary { list-style:none; cursor:pointer; display:flex; justify-content:space-between; align-items:center; font-size:15px; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:.04em; padding:12px 14px; background:var(--card); border-radius:12px; }
+.fold summary::-webkit-details-marker { display:none; } .fold summary::after { content:'▾'; transition:transform .2s; } .fold[open] summary::after { transform:rotate(180deg); } .fold[open] summary { margin-bottom:8px; }
