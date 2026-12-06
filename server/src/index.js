@@ -20,6 +20,7 @@ import { counters, setWsCounter, startMonitors } from './ops.js';
 import { startScheduler } from './features.js';
 import { startSafetyJobs } from './safety.js';
 import { startNetLog } from './netlog.js';
+import { publicStatusCached } from './statuspage.js';
 import { noteRequest, startNetWatch } from './netwatch.js';
 import { handleGroupSignal, leave as leaveGroupCall } from './groupcalls.js';
 import { handleDirect, lanGone } from './nearby.js';
@@ -153,6 +154,7 @@ app.use('/api', (req, res, next) => {
 });
 app.use('/api/import', express.json({ limit: '3mb' })); // batches of imported messages
 app.use('/api', express.json({ limit: '32kb' }));
+app.get('/api/public-status', (_req, res) => { res.setHeader('Cache-Control', 'no-store'); res.json(publicStatusCached()); });
 app.use('/api/s', publicShare); // share links work without an account
 app.use('/api', api);
 app.use('/api', (_req, _res, next) => next(new HttpError(404, 'not_found')));
@@ -210,6 +212,7 @@ const page = (name) => (_req, res) => sendVersioned(res, path.join(webDir, name)
 app.get(['/', '/index.html'], page('index.html'));
 app.get(['/admin', '/admin.html'], page('admin.html'));
 app.get('/download', page('download.html'));
+app.get('/status', page('status.html'));
 app.get('/s/:token', page('share.html'));
 app.use(publicPage); // public channel pages and the sitemap
 app.use(exportsPublic); // links to exports of messages (the administrator hands them out)

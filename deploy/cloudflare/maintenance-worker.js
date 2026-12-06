@@ -6,6 +6,9 @@
 // (every API call and file). People who open the site get the calm page; an app that is already open shows its own "no connection".
 // WebSocket connections and API calls are passed through untouched; an API call that fails gets a short JSON answer, not a page.
 
+// A public way to reach you (a Telegram link such as https://t.me/yourname, or mailto:...). Empty = no button.
+const CONTACT = '';
+
 const PAGE = `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Suhbat-dosh</title><meta name="theme-color" content="#2f6bff">
 <style>
@@ -31,6 +34,7 @@ p{margin:0;color:var(--mute)}
 .foot{font-size:13px;color:var(--mute)}
 button{margin-top:14px;font:inherit;font-weight:600;font-size:15px;color:#fff;background:var(--brand);border:0;border-radius:12px;padding:11px 22px;cursor:pointer;box-shadow:0 8px 18px -8px var(--brand)}
 button:active{transform:scale(.97)}
+a.contact{display:inline-block;margin-top:14px;color:var(--brand);font-weight:600;font-size:15px;text-decoration:none;border:1.5px solid var(--brand);border-radius:12px;padding:9px 20px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important}}
 </style></head><body><main>
 <div class="logo"><svg viewBox="0 0 24 24" fill="#fff"><path d="M4 4h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9.5L5 21v-4H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/></svg></div>
@@ -43,12 +47,15 @@ button:active{transform:scale(.97)}
 <div class="bar"><i></i></div>
 <div class="foot" id="f">Страница обновится сама · Sahifa o'zi yangilanadi</div>
 <button id="b" type="button">Проверить сейчас · Tekshirish</button>
-</main><script>
+__CONTACT__</main><script>
 var t=20,f=document.getElementById('f');
 function chk(){f.textContent='Проверяем… · Tekshirilmoqda…';fetch('/healthz',{cache:'no-store'}).then(function(x){if(x.ok&&!x.headers.get('x-maintenance'))location.reload();else t=20}).catch(function(){t=20})}
 document.getElementById('b').onclick=chk;
 setInterval(function(){if(--t<=0){t=20;chk()}else f.textContent='Следующая проверка через '+t+' с · Keyingi tekshiruv '+t+' s'},1000);
 </script></body></html>`;
+
+const CONTACT_HTML = CONTACT ? `<div><a class="contact" href="${CONTACT}" rel="noopener">Написать нам · Bizga yozing</a></div>` : '';
+const PAGE_HTML = PAGE.replace('__CONTACT__', CONTACT_HTML);
 
 const DOWN = new Set([502, 503, 504, 520, 521, 522, 523, 524, 525, 526, 530]);
 
@@ -63,6 +70,6 @@ export default {
     if (isApi) {
       return new Response(JSON.stringify({ error: 'maintenance' }), { status: 503, headers: { 'content-type': 'application/json', 'retry-after': '30', 'x-maintenance': '1', 'cache-control': 'no-store' } });
     }
-    return new Response(PAGE, { status: 503, headers: { 'content-type': 'text/html; charset=utf-8', 'retry-after': '30', 'x-maintenance': '1', 'cache-control': 'no-store' } });
+    return new Response(PAGE_HTML, { status: 503, headers: { 'content-type': 'text/html; charset=utf-8', 'retry-after': '30', 'x-maintenance': '1', 'cache-control': 'no-store' } });
   },
 };

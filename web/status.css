@@ -1,0 +1,28 @@
+:root{color-scheme:light dark;--bg1:#eef3ff;--bg2:#f8f9fc;--card:#fff;--ink:#16202f;--mute:#5d6b82;--line:#e3e8f2;--brand:#2f6bff;--ok:#1f9d55;--warn:#d98a00;--bad:#d64545}
+@media(prefers-color-scheme:dark){:root{--bg1:#0f1830;--bg2:#0b0f17;--card:#141b29;--ink:#e8edf6;--mute:#93a1ba;--line:#243049;--brand:#5b8cff;--ok:#3fbf7a;--warn:#f0b13b;--bad:#ef6a6a}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;padding:28px 16px 40px;font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:radial-gradient(900px 500px at 50% -10%,var(--bg1),transparent 70%),var(--bg2)}
+main{max-width:620px;margin:0 auto;text-align:center}
+.logo{width:64px;height:64px;margin:0 auto 10px;border-radius:20px;background:linear-gradient(135deg,#5b8cff,#2f6bff);display:grid;place-items:center;box-shadow:0 12px 28px -10px rgba(47,107,255,.6)}
+.logo svg{width:34px;height:34px}
+.brand{font-weight:700;color:var(--mute);font-size:14px;margin-bottom:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px 20px;margin-bottom:14px;text-align:left;box-shadow:0 8px 28px -18px rgba(20,40,90,.35)}
+.hero{text-align:center;padding:24px 20px}
+.pulse{width:14px;height:14px;border-radius:50%;background:var(--mute);margin:0 auto 10px}
+.ok .pulse{background:var(--ok);box-shadow:0 0 0 0 var(--ok);animation:pu 2s infinite}
+.bad .pulse{background:var(--bad)}
+@keyframes pu{70%{box-shadow:0 0 0 12px transparent}100%{box-shadow:0 0 0 0 transparent}}
+h1{font-size:22px;margin:0 0 4px}
+p{margin:0;color:var(--mute)}
+.row{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:12px}
+.pct{font-weight:700;font-size:20px;color:var(--ok)}
+.bars{display:flex;gap:3px;height:42px;align-items:stretch}
+.bars i{flex:1;border-radius:4px;background:var(--ok);opacity:.9;min-width:0}
+.bars i.w{background:var(--warn)}
+.bars i.b{background:var(--bad)}
+.legend{display:flex;justify-content:space-between;margin-top:8px;font-size:12px;color:var(--mute)}
+.inc{list-style:none;margin:10px 0 0;padding:0}
+.inc li{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid var(--line);font-size:14px}
+.inc li:first-child{border-top:0}
+.inc span:last-child{color:var(--mute);white-space:nowrap}
+.foot{margin-top:18px;font-size:14px}.foot a{color:var(--brand);text-decoration:none}
