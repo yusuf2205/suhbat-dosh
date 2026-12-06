@@ -576,7 +576,7 @@ export function createHealth({ CTL, alert, docker, readStatus, log, logAction = 
     const now = {};
     for (const v of j.Volumes || []) if (v.UsageData?.Size >= 0) now[`том ${v.Name.length > 28 ? `${v.Name.slice(0, 12)}…${v.Name.slice(-8)}` : v.Name}`] = v.UsageData.Size;
     for (const c of j.Containers || []) if (c.SizeRw > 1e6) now[`контейнер ${(c.Names?.[0] || c.Id).replace(/^\//, '')}`] = c.SizeRw;
-    now['образы Docker'] = (j.Images || []).reduce((a, i) => a + (i.Size || 0), 0);
+    now['образы Docker'] = j.LayersSize ?? (j.Images || []).reduce((a, i) => a + (i.Size || 0), 0);
     usage.days[tashDay()] = now;
     const keys = Object.keys(usage.days).sort(); for (const k of keys.slice(0, Math.max(0, keys.length - 40))) delete usage.days[k];
     const old = usage.days[keys.find((k) => k <= tashDay(Date.now() - 6 * 86400000)) || keys[0]] || {};
