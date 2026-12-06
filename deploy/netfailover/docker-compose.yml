@@ -1,0 +1,20 @@
+# Separate from the messenger: it keeps the NAS online when the main LAN port loses the internet.
+#   cd deploy/netfailover && docker compose up -d
+services:
+  netfailover:
+    image: docker:cli
+    container_name: netfailover
+    restart: always
+    network_mode: host
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN, NET_RAW]
+    environment:
+      PRIMARY: eth0   # LAN1, 192.168.1.105
+      BACKUP: eth1    # LAN2, 192.168.1.192
+      GW: 192.168.1.1
+    volumes:
+      - ./netfailover.sh:/netfailover.sh:ro
+    command: ["sh", "/netfailover.sh"]
+    logging:
+      driver: json-file
+      options: { max-size: "1m", max-file: "3" }
