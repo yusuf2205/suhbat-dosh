@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import tls from 'node:tls';
 
-export function createHealth({ CTL, alert, docker, readStatus, log }) {
+export function createHealth({ CTL, alert, docker, readStatus, log, logAction = () => {} }) {
   const dockerGet = (p, binary) => docker('GET', p, binary);
   const MESSENGER = process.env.NETBOT_MESSENGER || 'suhbat-suhbat-1';
   const MESSENGER_URL = process.env.NETBOT_MESSENGER_URL || 'http://suhbat:3000/healthz';
@@ -214,6 +214,8 @@ export function createHealth({ CTL, alert, docker, readStatus, log }) {
 
   // ---- every container of the NAS: crashed, restarting in a circle, unhealthy
   const IGNORE = new Set(String(process.env.NETBOT_IGNORE || '').split(',').map((x) => x.trim()).filter(Boolean));
+  const AUTOHEAL = new Set(String(process.env.NETBOT_AUTOHEAL || process.env.NETBOT_RESTART || 'suhbat-suhbat-1,suhbat-tgbridge-1,suhbat-cloudflared-1').split(',').map((x) => x.trim()).filter(Boolean));
+  const AUTOHEAL_AFTER = 20;   // 20 looks, 30 seconds apart: ten minutes
   const badCount = new Map();
   let badNow = [];
   async function checkContainers() {
@@ -238,6 +240,13 @@ export function createHealth({ CTL, alert, docker, readStatus, log }) {
     for (const [name, why] of bad) {
       const n = (badCount.get(name) || 0) + 1; badCount.set(name, n);
       if (n >= 2) raise(`ct:${name}`, 'warn', `🧩 Контейнер ${name} ${why}`, 86400);
+      if (n >= AUTOHEAL_AFTER && /unhealthy/.test(why) && AUTOHEAL.has(name) && Date.now() / 1000 - (told[`heal:${name}`] || 0) > 6 * 3600) {
+        told[`heal:${name}`] = Date.now() / 1000; save();
+        const r2 = await docker('POST', `/containers/${name}/restart?t=20`).catch(() => ({ status: 0 }));
+        logAction('autorestart', `${name} (${r2.status === 204 ? 'ok' : `error ${r2.status}`})`);
+        alert('warn', r2.status === 204 ? `🔁 Контейнер ${name} был unhealthy больше ${Math.round(AUTOHEAL_AFTER / 2)} минут, бот перезапустил его сам` : `🔁 Не удалось перезапустить зависший контейнер ${name} (ответ ${r2.status})`);
+        badCount.set(name, 0);
+      }
     }
     for (const name of [...badCount.keys()]) if (!bad.has(name)) { badCount.delete(name); clear(`ct:${name}`, `✅ Контейнер ${name} снова в порядке`); }
     badNow = [...bad].map(([name, why]) => ({ name, why }));
@@ -346,6 +355,7 @@ export function createHealth({ CTL, alert, docker, readStatus, log }) {
     if (s.site === 'down') d.site_down += 30;
     if (lastCurrent && s.current !== lastCurrent) d.switches += 1;
     lastCurrent = s.current; dirty = true;
+    trackOutage(s);
   }
   function saveDaily() {
     if (!dirty) return;
@@ -375,14 +385,138 @@ export function createHealth({ CTL, alert, docker, readStatus, log }) {
     const day = t.toISOString().slice(0, 10);
     if (told['daily:last'] !== day) {     // every morning: the copies
       told['daily:last'] = day; save();
-      alert('info', backupLine());
+      alert('info', morningText());
       if (t.getUTCDate() === 1) alert('info', periodText(30, 'Сеть NAS за прошлый месяц'));
     }
   }
 
   // ---- devices in the home network (found by the watchman, which has the network of the NAS)
   function lan() {
-    try { const j = JSON.parse(fs.readFileSync(path.join(CTL, 'lan.json'), 'utf8')); return { ts: j.ts, devices: j.devices || [], known: j.known || 0 }; } catch { return { ts: 0, devices: [], known: 0 }; }
+    try { const j = JSON.parse(fs.readFileSync(path.join(CTL, 'lan.json'), 'utf8')); const names = lanNames(); return { ts: j.ts, devices: (j.devices || []).map((d) => ({ ...d, name: names[String(d.mac).toLowerCase()] || '' })), known: j.known || 0 }; } catch { return { ts: 0, devices: [], known: 0 }; }
+  }
+
+  // ---- a report after every break of the internet: when, how long, which port took over
+  let outage = null; let outBad = 0; let outGood = 0;
+  function trackOutage(s) {
+    const cur = s.ports.find((p) => p.dev === s.current);
+    const bad = s.site === 'down' || !cur || !cur.up;
+    if (bad) { outBad += 1; outGood = 0; } else { outGood += 1; outBad = 0; }
+    if (!outage && outBad >= 2) outage = { from: Date.now() - 60000, ports: new Set(), sites: s.site === 'down', start: s.current };
+    if (!outage) return;
+    outage.ports.add(s.current); if (s.site === 'down') outage.sites = true;
+    if (outGood >= 2) {
+      const mins = Math.max(1, Math.round((Date.now() - outage.from - 60000) / 60000));
+      const t = (ms) => new Date(ms + 5 * 3600000).toISOString().slice(11, 16);
+      const lbl = (d) => (d ? (readStatus()?.ports || []).find((p) => p.dev === d)?.label || d : '—');
+      const ports = [...outage.ports].map(lbl);
+      alert('info', `📋 Сбой интернета закончился. С ${t(outage.from)} до ${t(Date.now())} (около ${mins} мин). ${ports.length > 1 ? `Порты по ходу: ${ports.join(' → ')}.` : `Порт: ${ports[0]}.`}${outage.sites ? ' Сайт снаружи был недоступен.' : ''}`);
+      outage = null;
+    }
+  }
+
+  // ---- how fast the site answers from the outside (a trip out and back through the tunnel)
+  const SITE_URL = (process.env.NETBOT_SITE_URL || 'https://suhbat-dosh.uz').replace(/\/+$/, '');
+  const outside = { ok: null, ms: null, at: 0, hist: [] };
+  async function probe(name, url) {
+    const t0 = Date.now();
+    try {
+      const r = await fetch(url, { signal: AbortSignal.timeout(10000), redirect: 'manual' });
+      await r.arrayBuffer();
+      return { name, ok: r.status < 400, status: r.status, ms: Date.now() - t0 };
+    } catch (e) { return { name, ok: false, status: 0, ms: Date.now() - t0, error: e.name === 'TimeoutError' ? 'нет ответа за 10 с' : 'нет соединения' }; }
+  }
+  async function checkOutside() {
+    const r = await probe('site', `${SITE_URL}/healthz`);
+    outside.ok = r.ok; outside.ms = r.ms; outside.at = Math.floor(Date.now() / 1000);
+    if (!r.ok) return;    // the watchman reports a site that does not answer at all
+    outside.hist.push(r.ms); if (outside.hist.length > 5) outside.hist.shift();
+    if (outside.hist.length < 5) return;
+    const med = [...outside.hist].sort((a, b) => a - b)[2];
+    if (med > 2500) raise('site:slow', 'warn', `🐢 Сайт снаружи отвечает медленно: около ${(med / 1000).toFixed(1)} с (обычно меньше секунды). Интернет или туннель перегружены`, 3 * 3600);
+    else if (med < 1500) clear('site:slow', '✅ Сайт снова отвечает быстро');
+  }
+  async function checkSite() {   // the button "check the site"
+    const res = [
+      await probe('Главная страница', `${SITE_URL}/`),
+      await probe('Проверка здоровья', `${SITE_URL}/healthz`),
+      await probe('Мессенджер внутри NAS', MESSENGER_URL),
+      await probe('Мост с Телеграмом', `${BRIDGE_URL}/health`),
+    ];
+    return res;
+  }
+
+  // ---- temperature of the processor
+  function cpuTemp() {
+    try {
+      for (const h of fs.readdirSync('/sys/class/hwmon')) {
+        const base = `/sys/class/hwmon/${h}`;
+        if (fs.readFileSync(`${base}/name`, 'utf8').trim() === 'coretemp') return Math.round(Number(fs.readFileSync(`${base}/temp1_input`, 'utf8')) / 100) / 10;
+      }
+    } catch { /* no sensor */ }
+    return null;
+  }
+  let hot = 0;
+  function checkTemp() {
+    const t = cpuTemp(); if (t == null) return;
+    hot = t >= 85 ? hot + 1 : 0;
+    if (t >= 95) raise('cpu:crit', 'crit', `🌡 Процессор NAS перегрет: ${t}°C. Проверьте вентиляцию`, 3600);
+    else if (hot >= 5) raise('cpu:hot', 'warn', `🌡 Процессор NAS горячий: ${t}°C уже несколько минут`, 6 * 3600);
+    else if (t < 75) { clear('cpu:hot'); clear('cpu:crit'); }
+  }
+
+  // ---- a copy of the settings of the bot and the watchman (small files), a file a day, the last two weeks
+  const CFG_DIR = process.env.NETBOT_CFG_BACKUP_DIR || '/host/netctl-backup';
+  const CFG_FILES = ['settings.env', 'mode', 'allowed.json', 'chats', 'lan.names', 'lan.known', 'daily.json', 'alerts.json'];
+  let cfgState = { ok: null, at: 0 };
+  function backupSettings() {
+    const day = tashDay();
+    const file = path.join(CFG_DIR, `netctl-${day}.json`);
+    try {
+      if (fs.existsSync(file)) { cfgState = { ok: true, at: fs.statSync(file).mtimeMs / 1000 }; return; }
+      const data = {};
+      for (const f of CFG_FILES) { try { data[f] = fs.readFileSync(path.join(CTL, f), 'utf8'); } catch { /* not there */ } }
+      fs.writeFileSync(file, JSON.stringify({ day, files: data }, null, 1));
+      const all = fs.readdirSync(CFG_DIR).filter((n) => /^netctl-\d{4}-\d\d-\d\d\.json$/.test(n)).sort();
+      for (const n of all.slice(0, Math.max(0, all.length - 14))) fs.unlinkSync(path.join(CFG_DIR, n));
+      cfgState = { ok: true, at: Date.now() / 1000 }; clear('cfg:backup');
+    } catch (e) { cfgState = { ok: false, at: 0 }; raise('cfg:backup', 'warn', `💾 Не удаётся сохранить копию настроек бота (${e.code || e.message})`, 86400 * 3); }
+  }
+
+  // ---- names of the devices of the home network (mac=name, a line each)
+  const namesFile = path.join(CTL, 'lan.names');
+  function lanNames() {
+    const m = {};
+    try { for (const l of fs.readFileSync(namesFile, 'utf8').split('\n')) { const i = l.indexOf('='); if (i > 0) m[l.slice(0, i).toLowerCase()] = l.slice(i + 1); } } catch { /* none yet */ }
+    return m;
+  }
+  function setLanName(mac, name) {
+    mac = String(mac || '').toLowerCase();
+    if (!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(mac)) throw new Error('bad_mac');
+    name = String(name || '').replace(/[\r\n=]/g, ' ').trim().slice(0, 30);
+    const m = lanNames(); if (name) m[mac] = name; else delete m[mac];
+    fs.writeFileSync(namesFile, Object.entries(m).map(([k, v]) => `${k}=${v}`).join('\n') + '\n', { mode: 0o666 });
+    try { fs.chmodSync(namesFile, 0o666); } catch { /* ignore */ }
+    return name;
+  }
+
+  // ---- the morning line: everything is fine, or what is not
+  function morningText() {
+    const s = readStatus(); const problems = [];
+    const lbl = (d) => (s?.ports || []).find((p) => p.dev === d)?.label || d;
+    for (const d of disks()) if (!d.silent && d.pct_free < 15) problems.push(`диск «${d.label}»: свободно ${d.pct_free}%`);
+    for (const d of smart().devices) for (const p of d.problems) problems.push(`диск ${d.name}: ${p}`);
+    for (const c of badNow) problems.push(`контейнер ${c.name}: ${c.why}`);
+    const b = backups(); if (!b.ok) problems.push(`копии: ${b.error}`); else if (b.age_h > BACKUP_MAX_H) problems.push(`копия мессенджера старая: ${Math.round(b.age_h)} ч`);
+    if (br.ok === false) problems.push('мост с Телеграмом не отвечает');
+    if (!msgr.ok) problems.push('мессенджер не отвечает');
+    if (ts.ok === false) problems.push('Tailscale не в сети');
+    for (const d of domainInfo) { if (d.days != null && d.days <= 30) problems.push(`домен ${d.domain}: ${d.days} дн.`); if (d.cert_days != null && d.cert_days <= 7) problems.push(`сертификат ${d.domain}: ${d.cert_days} дн.`); }
+    const t = cpuTemp(); if (t != null && t >= 80) problems.push(`процессор ${t}°C`);
+    const head = s ? `интернет на ${lbl(s.current)}${s.site === 'down' ? ', сайт снаружи недоступен' : ''}` : 'сторож сети не отвечает';
+    const disk1 = disks().find((d) => !d.silent && !d.error);
+    const tail = [disk1 ? `диск «${disk1.label}»: свободно ${disk1.pct_free}%` : null, b.ok ? `последняя копия ${Math.round(b.age_h)} ч назад` : null].filter(Boolean).join(', ');
+    if (!problems.length) return `☀️ Доброе утро. Всё работает: ${head}${tail ? `, ${tail}` : ''}.`;
+    return `☀️ Доброе утро. Есть замечания (${problems.length}):\n${problems.map((x) => `• ${x}`).join('\n')}\nИнтернет на ${lbl(s?.current)}.`;
   }
 
   // ---- does the messenger answer
@@ -443,10 +577,13 @@ export function createHealth({ CTL, alert, docker, readStatus, log }) {
     setInterval(safe(checkTailscale), 60_000).unref(); setTimeout(safe(checkTailscale), 12_000).unref();
     setInterval(safe(async () => sample()), 30_000).unref(); setInterval(safe(async () => saveDaily()), 300_000).unref();
     setInterval(safe(periodic), 600_000).unref();
+    setInterval(safe(checkOutside), 60_000).unref(); setTimeout(safe(checkOutside), 20_000).unref();
+    setInterval(safe(async () => checkTemp()), 60_000).unref();
+    setInterval(safe(async () => backupSettings()), 3_600_000).unref(); setTimeout(safe(async () => backupSettings()), 45_000).unref();
   }
 
   async function snapshot() {
-    return { disks: disks(), smart: smart(), ups: await ups().catch(() => ({ ok: false })), sys: sys(), messenger: { ok: msgr.ok, ms: msgr.ms, at: msgr.at }, backups: backups(), containers_bad: badNow, bridge: br, tailscale: ts, domains: domainInfo, lan: lan() };
+    return { disks: disks(), smart: smart(), ups: await ups().catch(() => ({ ok: false })), sys: { ...sys(), cpu_temp: cpuTemp() }, outside: { ok: outside.ok, ms: outside.ms, at: outside.at }, cfg_backup: cfgState, messenger: { ok: msgr.ok, ms: msgr.ms, at: msgr.at }, backups: backups(), containers_bad: badNow, bridge: br, tailscale: ts, domains: domainInfo, lan: lan() };
   }
-  return { start, snapshot, sysHistory, monthText, backupLine, lan };
+  return { start, snapshot, sysHistory, monthText, backupLine, lan, checkSite, setLanName, morningText };
 }

@@ -39,3 +39,6 @@ input[type=checkbox] { width:22px; height:22px; }
 #test { background:transparent; padding:0; gap:10px; }
 #test button { padding:13px 0; border-radius:12px; background:var(--accent); color:#fff; box-shadow:0 1px 3px rgba(0,0,0,.2); }
 #test button:active { opacity:.8; transform:scale(.98); }
+.dev { display:flex; align-items:center; gap:8px; padding:6px 0; border-top:1px solid rgba(128,128,128,.2); }
+.dev span { font-weight:600; } .dev small { color:var(--muted); flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+button.mini { border:0; background:var(--card); border-radius:8px; padding:4px 8px; font:inherit; }

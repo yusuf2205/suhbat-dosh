@@ -180,6 +180,8 @@ function healthText(h) {
   if (temps) L.push(`Температура: ${temps}`);
   L.push(h.ups.ok ? `ИБП: ${/\bOB\b/.test(h.ups.status) ? '⚡ от батареи' : 'питание есть'}, нагрузка ${h.ups.load}%${h.ups.runtime_min ? `, запас ${h.ups.runtime_min} мин` : ''}` : 'ИБП: нет данных');
   L.push(`Память: доступно ${h.sys.mem_avail_pct}%, подкачка занята ${h.sys.swap_used_pct}%, нагрузка ${h.sys.load1} (ядер ${h.sys.cores})`);
+  if (h.sys.cpu_temp != null) L.push(`Процессор: ${h.sys.cpu_temp}°C`);
+  if (h.outside?.ms != null) L.push(`Сайт снаружи: ${h.outside.ok ? `отвечает за ${h.outside.ms} мс` : '🚨 не отвечает'}`);
   L.push(`Мессенджер: ${h.messenger.ok ? `отвечает за ${h.messenger.ms} мс` : '🚨 не отвечает'}`);
   if (h.backups.ok) L.push(`Копии: последняя ${Math.round(h.backups.age_h)} ч назад, ${(h.backups.newest.size / 1e9).toFixed(1)} ГБ, всего ${h.backups.count}`); else L.push(`Копии: ${h.backups.error}`);
   const fc = h.disks.filter((d) => d.days_left != null && d.days_left < 365 && !d.silent).map((d) => `${d.label} ~${d.days_left} дн.`);
@@ -203,6 +205,7 @@ const mainKeyboard = () => {
     [{ text: 'LAN1', callback_data: 'mode:lan1' }, { text: 'LAN2', callback_data: 'mode:lan2' }, { text: '🤖 Авто', callback_data: 'mode:auto' }],
     [{ text: '⚙️ Настройки', callback_data: 'settings' }, { text: '📊 Отчёт', callback_data: 'report' }],
     [{ text: '🩺 Здоровье NAS', callback_data: 'health' }, { text: '🧩 Проекты', callback_data: 'projects' }],
+    [{ text: '🌐 Проверить сайт', callback_data: 'check' }],
   ];
   if (APP_URL) rows.push([{ text: '📱 Открыть панель', web_app: { url: APP_URL } }]);
   return { inline_keyboard: rows };
@@ -228,7 +231,11 @@ async function reply(chat, text, kb, edit) {
 async function doAction(action, chat, edit) {
   if (action === 'status' || action === 'start') return reply(chat, statusText(readStatus()), mainKeyboard(), edit);
   if (action === 'month') return reply(chat, health.monthText(), mainKeyboard(), edit);
-  if (action === 'lan') { const l = health.lan(); return reply(chat, l.devices.length ? `📡 Устройства в сети (${l.devices.length}):\n${l.devices.map((d) => `${d.ip}  ${d.mac}${d.new ? '  🆕' : ''}`).join('\n')}` : 'Список устройств пока пуст: сторож ещё не просканировал сеть.', mainKeyboard(), edit); }
+  if (action === 'lan') { const l = health.lan(); return reply(chat, l.devices.length ? `📡 Устройства в сети (${l.devices.length}):\n${l.devices.map((d) => `${d.name ? `${d.name} · ` : ''}${d.ip}  ${d.mac}${d.new ? '  🆕' : ''}`).join('\n')}\n\nИмя устройству: /name <ip или mac> <имя>` : 'Список устройств пока пуст: сторож ещё не просканировал сеть.', mainKeyboard(), edit); }
+  if (action === 'check') {
+    const r = await health.checkSite();
+    return reply(chat, `🌐 Проверка сайта\n${r.map((x) => `${x.ok ? '✅' : '🚨'} ${x.name}: ${x.ok ? `${x.ms} мс` : x.error || `ответ ${x.status}`}`).join('\n')}\n(Запрос идёт из NAS наружу и обратно через туннель Cloudflare.)`, mainKeyboard(), edit);
+  }
   if (action === 'health') return reply(chat, healthText(await health.snapshot()), mainKeyboard(), edit);
   if (action === 'report') return reply(chat, reportText(7), mainKeyboard(), edit);
   if (action === 'projects') {
@@ -273,7 +280,7 @@ async function doAction(action, chat, edit) {
   }
 }
 
-const COMMANDS = { health: 'health', disks: 'health', month: 'month', lan: 'lan', report: 'report', projects: 'projects', containers: 'projects', start: 'start', status: 'status', speed: 'speed', settings: 'settings', auto: 'mode:auto', lan1: 'mode:lan1', lan2: 'mode:lan2' };
+const COMMANDS = { check: 'check', health: 'health', disks: 'health', month: 'month', lan: 'lan', report: 'report', projects: 'projects', containers: 'projects', start: 'start', status: 'status', speed: 'speed', settings: 'settings', auto: 'mode:auto', lan1: 'mode:lan1', lan2: 'mode:lan2' };
 
 async function userCommand(cmd, arg, from, chat) {
   if (from !== OWNER) return api('sendMessage', { chat_id: chat, text: 'Это может только главный администратор.' });
@@ -303,6 +310,11 @@ async function handle(u) {
         const [, who, mins] = m.text.split(/\s+/);
         if (who === 'off') { enablePorts(); await api('sendMessage', { chat_id: m.chat.id, text: 'Тест отменён, порт возвращается.' }); }
         else { try { disablePort(who || '', mins || 5); await api('sendMessage', { chat_id: m.chat.id, text: `🧪 Отключаю ${who} на ${mins || 5} мин: сеть должна уйти на второй порт. Остановить: /test off` }); } catch { await api('sendMessage', { chat_id: m.chat.id, text: 'Формат: /test lan1 5 (порт и минуты, до 30), /test off — отменить.' }); } }
+      } else if (cmd === 'name') {
+        const [, key, ...rest] = m.text.split(/\s+/); const nm = rest.join(' ');
+        const dev = health.lan().devices.find((d) => d.ip === key || String(d.mac).toLowerCase() === String(key).toLowerCase());
+        if (!dev) await api('sendMessage', { chat_id: m.chat.id, text: 'Формат: /name 192.168.1.50 Телефон Ферузы (ip или mac из списка /lan). Пустое имя — стереть.' });
+        else { const set = health.setLanName(dev.mac, nm); logAction('lanname', `${dev.mac} ${set}`); await api('sendMessage', { chat_id: m.chat.id, text: set ? `Устройство ${dev.ip} теперь называется «${set}».` : `Имя устройства ${dev.ip} стёрто.` }); }
       } else if (['adduser', 'removeuser', 'users'].includes(cmd)) await userCommand(cmd, m.text.split(/\s+/)[1], from, m.chat.id);
     }
   } catch (e) { log('handler error', e.message); }
@@ -322,6 +334,8 @@ async function poll() {
     { command: 'health', description: 'Диски, ИБП, память, мессенджер, копии' },
     { command: 'month', description: 'Отчёт сети за 30 дней' },
     { command: 'lan', description: 'Устройства в домашней сети' },
+    { command: 'name', description: 'Назвать устройство: /name <ip или mac> <имя>' },
+    { command: 'check', description: 'Проверить сайт снаружи' },
     { command: 'test', description: 'Проверка: отключить порт на время' },
   ] }).catch(() => {});
   if (APP_URL) await api('setChatMenuButton', { menu_button: { type: 'web_app', text: 'Панель', web_app: { url: APP_URL } } }).catch(() => {});
@@ -377,6 +391,7 @@ http.createServer(async (req, res) => {
       if (req.method === 'GET' && url.pathname === '/api/history') return json(res, 200, { points: readHistory(Math.min(30, Number(url.searchParams.get('days')) || 7)) });
       if (req.method === 'GET' && url.pathname === '/api/health') return json(res, 200, await health.snapshot());
       if (req.method === 'GET' && url.pathname === '/api/syshistory') return json(res, 200, { points: health.sysHistory(Math.min(14, Number(url.searchParams.get('days')) || 2)) });
+      if (req.method === 'POST' && url.pathname === '/api/check') return json(res, 200, { results: await health.checkSite() });
       if (req.method === 'GET' && url.pathname === '/api/containers') return json(res, 200, { containers: await listContainers() });
       if (req.method === 'POST' && url.pathname === '/api/restart') {
         const c = JSON.parse((await body(req)) || '{}');
@@ -390,6 +405,7 @@ http.createServer(async (req, res) => {
         else if (c.cmd === 'settings') setSettings(c.values);
         else if (c.cmd === 'disable') disablePort(String(c.value), c.minutes);
         else if (c.cmd === 'enable') enablePorts();
+        else if (c.cmd === 'lanname') { const set = health.setLanName(String(c.mac), String(c.name ?? '')); logAction('lanname', `${c.mac} ${set}`); }
         else return json(res, 400, { error: 'bad_cmd' });
         return json(res, 200, { ok: true });
       }
@@ -434,7 +450,7 @@ setInterval(async () => {
   fs.unlinkSync(f);
   if (text) await tellAll(`🌙 Пока был тихий режим:\n${text}`);
 }, 60000).unref();
-const health = createHealth({ CTL, alert, docker, readStatus, log });
+const health = createHealth({ CTL, alert, docker, readStatus, log, logAction: (a, d) => who.run({ who: 'бот (сам)' }, () => logAction(a, d)) });
 health.start();
 
 // the watchman must keep writing its state; if it goes quiet everybody with access is told (and told again when it is back)

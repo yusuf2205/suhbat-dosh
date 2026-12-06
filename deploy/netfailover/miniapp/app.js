@@ -106,7 +106,24 @@ document.querySelectorAll('#test button').forEach((b) => b.addEventListener('cli
 }));
 $('testOff').addEventListener('click', () => act(() => send('enable')));
 
+// ---- check of the site from the outside
+$('checkSite').addEventListener('click', async () => {
+  const b = $('checkSite'); b.disabled = true; b.textContent = 'Проверяю…';
+  try {
+    const { results } = await call('api/check', { method: 'POST', body: '{}' });
+    $('checkRes').innerHTML = results.map((x) => `<li>${x.ok ? '✅' : '🚨'} ${x.name}: ${x.ok ? `${x.ms} мс` : esc(x.error || `ответ ${x.status}`)}</li>`).join('');
+  } catch (e) { $('checkRes').innerHTML = `<li class="bad-t">${esc(e.message)}</li>`; }
+  b.disabled = false; b.textContent = '🌐 Проверить сайт';
+});
+// ---- names of the devices
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('button[data-mac]'); if (!b) return;
+  const name = window.prompt(`Название для устройства ${b.dataset.mac}`, b.dataset.name || '');
+  if (name == null) return;
+  try { await send('lanname', { mac: b.dataset.mac, name }); loadHealth(); } catch (err) { $('error').textContent = err.message; $('error').hidden = false; }
+});
 // ---- health of the NAS
+const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtGb = (n) => (n >= 1e12 ? (n / 1e12).toFixed(1) + ' ТБ' : Math.round(n / 1e9) + ' ГБ');
 async function loadHealth() {
   try {
@@ -120,7 +137,9 @@ async function loadHealth() {
     const u = h.ups;
     items.push(`<div class="item"><b>🔌 ИБП</b>${u.ok ? `${/\bOB\b/.test(u.status) ? '<span class="bad-t">⚡ работает от батареи</span>' : '<span class="ok-t">питание от сети есть</span>'} · нагрузка ${u.load}%${u.runtime_min ? ` · запас ${u.runtime_min} мин` : ''}${u.input ? ` · ${u.input} В` : ''}` : 'нет данных'}</div>`);
     const s = h.sys;
-    items.push(`<div class="item"><b>🧠 Память и нагрузка</b>доступно ${s.mem_avail_pct}% · подкачка занята ${s.swap_used_pct}% · нагрузка ${s.load1} (ядер: ${s.cores})</div>`);
+    items.push(`<div class="item"><b>🧠 Память и нагрузка</b>доступно ${s.mem_avail_pct}% · подкачка занята ${s.swap_used_pct}% · нагрузка ${s.load1} (ядер: ${s.cores})${s.cpu_temp != null ? ` · процессор ${s.cpu_temp}°C` : ''}</div>`);
+    if (h.outside?.ms != null) items.push(`<div class="item"><b>🌐 Сайт снаружи</b>${h.outside.ok ? `<span class="${h.outside.ms > 2500 ? 'bad-t' : 'ok-t'}">отвечает за ${h.outside.ms} мс</span>` : '<span class="bad-t">не отвечает</span>'}</div>`);
+    if (h.cfg_backup?.ok != null) items.push(`<div class="item"><b>🗂 Копия настроек бота</b>${h.cfg_backup.ok ? `<span class="ok-t">есть</span> (раз в сутки)` : '<span class="bad-t">не сохраняется</span>'}</div>`);
     items.push(`<div class="item"><b>💬 Мессенджер</b>${h.messenger.ok ? `<span class="ok-t">отвечает</span> за ${h.messenger.ms} мс` : '<span class="bad-t">не отвечает</span>'}</div>`);
     if (h.backups) items.push(`<div class="item"><b>💾 Копии мессенджера</b>${h.backups.ok ? `<span class="${h.backups.age_h > 6 ? 'bad-t' : 'ok-t'}">последняя ${Math.round(h.backups.age_h)} ч назад</span> · ${(h.backups.newest.size / 1e9).toFixed(1)} ГБ · всего ${h.backups.count} (${fmtGb(h.backups.total)})` : `<span class="bad-t">${h.backups.error}</span>`}</div>`);
     const fc = h.disks.filter((d) => d.days_left != null && d.days_left < 365 && !d.silent);
@@ -129,7 +148,7 @@ async function loadHealth() {
     if (h.bridge) items.push(`<div class="item"><b>🌉 Мост Telegram</b>${h.bridge.ok === null ? 'проверяется' : h.bridge.ok ? `<span class="ok-t">работает</span> · аккаунтов ${h.bridge.linked}${h.bridge.accounts?.some((x) => !x.connected) ? ' · <span class="bad-t">есть неподключённый</span>' : ''}` : '<span class="bad-t">не отвечает</span>'}</div>`);
     if (h.tailscale) items.push(`<div class="item"><b>🛰 Tailscale</b>${h.tailscale.ok === null ? 'проверяется' : h.tailscale.ok ? '<span class="ok-t">в сети</span>' : '<span class="bad-t">не в сети</span>'}</div>`);
     for (const d of h.domains || []) items.push(`<div class="item"><b>🌐 ${d.domain}</b>${d.days != null ? `регистрация: ещё ${d.days} дн.` : 'срок регистрации не определён'}${d.cert_days != null ? `<br>сертификат: ещё ${d.cert_days} дн.` : ''}</div>`);
-    if (h.lan) items.push(`<div class="item"><b>📡 Домашняя сеть</b>устройств: ${h.lan.devices.length}${h.lan.devices.some((x) => x.new) ? `<br><span class="bad-t">новые: ${h.lan.devices.filter((x) => x.new).map((x) => x.ip).join(', ')}</span>` : ''}</div>`);
+    if (h.lan) items.push(`<div class="item"><b>📡 Домашняя сеть</b>устройств: ${h.lan.devices.length}${h.lan.devices.map((x) => `<div class="dev">${x.new ? '🆕 ' : ''}<span>${esc(x.name || x.ip)}</span><small>${x.name ? `${x.ip} · ` : ''}${x.mac}</small><button class="mini" data-mac="${x.mac}" data-name="${esc(x.name || '')}">✏️</button></div>`).join('')}</div>`);
     $('health').innerHTML = items.join('');
   } catch { $('health').innerHTML = '<div class="item muted">Данные о NAS недоступны</div>'; }
 }

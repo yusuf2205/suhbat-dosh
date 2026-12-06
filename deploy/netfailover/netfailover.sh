@@ -372,7 +372,16 @@ $(awk '{printf "%s%s", (NR>1?"\n":""), $0}' "$CTL/quiet.watchman")" crit
     if [ -n "$best" ] && [ "$best" != "$cur" ] && [ $((bs * 100)) -ge $((cs * GAIN)) ]; then
       better=$((better + 1))
       if [ $better -ge 2 ]; then
-        switch_to "$best" "$best is faster" "$(lbl "$best") быстрее"
+        # a port that flaps: after 4 changes in half an hour the choice by speed is frozen for 30 minutes (a dead port is still left at once)
+        recent=$(awk -F'|' -v t=$((t - 1800)) '$1>=t' "$CTL/events.log" 2>/dev/null | wc -l)
+        if [ "$t" -lt "${hold_until:-0}" ]; then
+          log "switching by speed is on hold"
+        elif [ "$recent" -ge 4 ]; then
+          hold_until=$((t + 1800))
+          notify "⏸ NAS: порт переключался $recent раз за полчаса, выбор по скорости заморожен на 30 минут (оставляю $(lbl "$cur")). Проверьте кабели и роутер"
+        else
+          switch_to "$best" "$best is faster" "$(lbl "$best") быстрее"
+        fi
         better=0
       else
         nextm=$((t + 120))   # confirm soon
