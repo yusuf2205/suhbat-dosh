@@ -23,6 +23,10 @@ PORTS="$PRIMARY $BACKUP"
 STATE=${STATE:-/tmp/nf}
 CTL=${CTL:-/ctl}          # shared with the bot (netbot): it writes mode, settings.env and measure_now here; this script writes status.json and events.log
 NOTIFY=${NOTIFY:-on}
+SITE_HOST=${SITE_HOST:-suhbat-dosh.uz}          # the site is looked at from outside every SITE_EVERY steps ("" = do not)
+SITE_EVERY=${SITE_EVERY:-6}
+SITE_FAILS=${SITE_FAILS:-3}
+TUNNELS=${TUNNELS:-suhbat-cloudflared-1}         # restarted (once in 10 minutes) when the site is unreachable but the internet works
 umask 000
 mkdir -p "$STATE" "$CTL"
 
@@ -35,15 +39,26 @@ lbl() { if [ "$1" = "$PRIMARY" ]; then echo LAN1; else echo LAN2; fi; }
 # a message to the Telegram bot; sent in the background and retried, because right after a switch the new route needs a few seconds
 notify() {
   [ "$NOTIFY" = off ] && return 0
-  [ -n "${TG_TOKEN:-}" ] && [ -n "${TG_CHAT:-}" ] || return 0
-  (
-    n=0
-    while [ $n -lt 12 ]; do
-      wget -q -O /dev/null -T 10 --header 'Content-Type: application/json' \
-        --post-data "{\"chat_id\":\"$TG_CHAT\",\"text\":\"$1\"}" "https://api.telegram.org/bot$TG_TOKEN/sendMessage" 2>/dev/null && exit 0
-      n=$((n + 1)); sleep 10
-    done
-  ) &
+  [ -n "${TG_TOKEN:-}" ] || return 0
+  # TG_CHAT may list several ids (comma separated); the bot adds more of them to $CTL/chats
+  chats="$(echo "${TG_CHAT:-}" | tr ',' ' ') $(tr -cd '0-9\n-' < "$CTL/chats" 2>/dev/null | tr '\n' ' ')"
+  for c in $chats; do
+    (
+      n=0
+      while [ $n -lt 12 ]; do
+        wget -q -O /dev/null -T 10 --header 'Content-Type: application/json'           --post-data "{\"chat_id\":\"$c\",\"text\":\"$1\"}" "https://api.telegram.org/bot$TG_TOKEN/sendMessage" 2>/dev/null && exit 0
+        n=$((n + 1)); sleep 10
+      done
+    ) &
+  done
+}
+
+# a name resolved over IPv4 only: written to /etc/hosts of this container (wget would try IPv6 first, which the router may not carry)
+pin_host() {   # <host> -> prints the IPv4 address, or nothing when DNS does not answer
+  ip4=$(nslookup "$1" 2>/dev/null | awk '/^Address/ && $2 ~ /^[0-9.]+$/ {print $2; exit}')
+  [ -n "$ip4" ] || return 1
+  grep -v " $1\$" /etc/hosts > "$STATE/hosts" 2>/dev/null; echo "$ip4 $1" >> "$STATE/hosts"; cat "$STATE/hosts" > /etc/hosts 2>/dev/null
+  echo "$ip4"
 }
 
 # the table UGOS keeps for the addresses of one port only knows the local subnet; a default route in it lets a check
@@ -76,11 +91,8 @@ measure() {
     if nc -w 3 -s "$ADDR" 1.1.1.1 443 </dev/null >/dev/null 2>&1; then c=$((($(now) - s) * 10)); [ $c -lt $best ] && best=$c; fi
   done
   [ $best -lt 9999 ] && eval "rtt_$v=$best"
-  ips=$(nslookup "$SPEED_HOST" 2>/dev/null | awk '/^Address/ && $2 ~ /^[0-9.]+$/ {print $2}')
-  [ -n "$ips" ] && echo "$ips" > "$STATE/speed.ips" || ips=$(cat "$STATE/speed.ips" 2>/dev/null)
-  # the test goes over IPv4 only (wget would try IPv6 first, which the router may not carry): one address, written to /etc/hosts of this container
-  ip4=$(echo "$ips" | head -1)
-  [ -n "$ip4" ] && { grep -v " $SPEED_HOST\$" /etc/hosts > "$STATE/hosts" 2>/dev/null; echo "$ip4 $SPEED_HOST" >> "$STATE/hosts"; cat "$STATE/hosts" > /etc/hosts 2>/dev/null; }
+  ip4=$(pin_host "$SPEED_HOST") || ip4=$(cat "$STATE/speed.ip" 2>/dev/null)
+  [ -n "$ip4" ] && echo "$ip4" > "$STATE/speed.ip"
   nets=$(echo "$ip4" | cut -d. -f1-3)
   for n in $nets; do ip route replace "$n.0/24" via "$GW" dev "$d" 2>/dev/null; done   # for the test only: this server through this port
   s=$(now)
@@ -88,9 +100,29 @@ measure() {
   e=$(now)
   for n in $nets; do ip route del "$n.0/24" via "$GW" dev "$d" 2>/dev/null; done
   cs=$((e - s)); [ $cs -lt 5 ] && cs=5
-  if [ "$bytes" -ge 500000 ]; then eval "mbps_$v=$((bytes * 8 / cs / 10000))"; else log "speed of $d: no answer, the last value is kept"; fi
+  if [ "$bytes" -ge 500000 ]; then
+    mb=$((bytes * 8 / cs / 10000)); eval "mbps_$v=$mb"
+    check_slow "$d" "$mb"
+    echo "$(date +%s)|$d|$mb|$(get rtt_$v)" >> "$CTL/history.log"
+    [ "$(wc -l < "$CTL/history.log")" -gt 3000 ] && { tail -n 2500 "$CTL/history.log" > "$STATE/h.tmp"; cat "$STATE/h.tmp" > "$CTL/history.log"; }
+  else log "speed of $d: no answer, the last value is kept"; fi
   log "$d ($(lbl "$d")): $(get mbps_$v) Mbit/s, $(get rtt_$v) ms"
   measured_at=$(date +%s)
+}
+
+# a port that has become much slower than its own usual speed (the middle of its last 12 measurements) is reported, though it still "works"
+check_slow() {
+  d=$1; now_mb=$2; v=$(vn "$d")
+  hist=$(grep "|$d|" "$CTL/history.log" 2>/dev/null | tail -n 12 | cut -d'|' -f3 | sort -n)
+  cnt=$(echo "$hist" | grep -c .)
+  [ "$cnt" -ge 6 ] || return 0
+  med=$(echo "$hist" | awk '{a[NR]=$1} END{print a[int((NR+1)/2)]}')
+  [ "$med" -ge 5 ] || return 0
+  if [ "$(get slow_$v)" = 0 ] && [ $((now_mb * 3)) -lt "$med" ]; then
+    eval "slow_$v=1"; notify "📉 NAS: порт $(lbl "$d") замедлился: сейчас $now_mb Мбит/с, обычно около $med"
+  elif [ "$(get slow_$v)" = 1 ] && [ $((now_mb * 2)) -ge "$med" ]; then
+    eval "slow_$v=0"; notify "📈 NAS: скорость порта $(lbl "$d") восстановилась: $now_mb Мбит/с"
+  fi
 }
 
 # the number that ranks a port: speed, lowered by delay; before the first measurement the speed of the link itself, halved
@@ -137,7 +169,7 @@ load_settings() {
 measured_at=0
 write_status() {
   {
-    printf '{"ts":%s,"current":"%s","mode":"%s","measured_at":%s,"ports":[' "$(date +%s)" "$(current)" "$MODE" "$measured_at"
+    printf '{"ts":%s,"current":"%s","mode":"%s","measured_at":%s,"site":"%s","tunnel_at":%s,"ports":[' "$(date +%s)" "$(current)" "$MODE" "$measured_at" "$site_state" "$tunnel_at"
     first=1
     for d in $PORTS; do
       v=$(vn "$d")
@@ -149,6 +181,31 @@ write_status() {
     printf '],"settings":{"SPEED_EVERY":%s,"GAIN":%s,"PRIMARY_BONUS":%s,"NOTIFY":"%s"}}
 ' "$SPEED_EVERY" "$GAIN" "$PRIMARY_BONUS" "$NOTIFY"
   } > "$CTL/status.tmp" && cat "$CTL/status.tmp" > "$CTL/status.json"; rm -f "$CTL/status.tmp"
+}
+
+site_fails=0; site_state=ok; site_since=0; tunnel_at=0; tick=0
+site_check() {
+  [ -n "$SITE_HOST" ] || return 0
+  if ! ip4=$(pin_host "$SITE_HOST"); then dns=нет; else dns=ок; fi
+  if [ "$dns" = ок ] && wget -q -O /dev/null -T 8 "https://$SITE_HOST/healthz" 2>/dev/null; then
+    site_fails=0
+    if [ "$site_state" = down ]; then
+      site_state=ok; notify "✅ Сайт $SITE_HOST снова доступен снаружи (не работал $((($(date +%s) - site_since) / 60 + 1)) мин)"
+    fi
+    return 0
+  fi
+  site_fails=$((site_fails + 1))
+  [ "$site_fails" -ge "$SITE_FAILS" ] || return 0
+  if [ "$site_state" = ok ]; then
+    site_state=down; site_since=$(date +%s)
+    notify "🚨 Сайт $SITE_HOST недоступен снаружи (DNS: $dns). Интернет на NAS есть, порт: $(lbl "$(current)")"
+  fi
+  # the tunnel often needs a restart after the route has changed
+  t=$(date +%s)
+  if [ -n "$TUNNELS" ] && [ $((t - tunnel_at)) -ge 600 ] && command -v docker >/dev/null 2>&1; then
+    tunnel_at=$t
+    for c in $TUNNELS; do docker restart "$c" >/dev/null 2>&1 && log "restarted $c" && notify "🔧 NAS: перезапустил туннель $c"; done
+  fi
 }
 
 better=0; nextm=0; alldown=0
@@ -250,7 +307,12 @@ step_inner() {
   fi
 }
 
-step() { step_inner; write_status; }
+step() {
+  step_inner
+  tick=$((tick + 1))
+  if [ $anyup = 1 ] && [ $((tick % SITE_EVERY)) -eq 0 ]; then site_check; fi
+  write_status
+}
 
 [ "${SOURCE_ONLY:-}" = 1 ] && return 0 2>/dev/null
 # the first look: a port without internet is known as down from the start (no message about it)

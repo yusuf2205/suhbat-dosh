@@ -9,16 +9,24 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 
 const TOKEN = process.env.NETBOT_TOKEN || '';
-const ALLOWED = new Set(String(process.env.NETBOT_ALLOWED || '').split(',').map((s) => s.trim()).filter(Boolean));
+const OWNERS = String(process.env.NETBOT_ALLOWED || '').split(',').map((s) => s.trim()).filter(Boolean);   // the first one may add and remove others
+const DOCKER_SOCK = process.env.DOCKER_SOCK || '/var/run/docker.sock';
+const RESTARTABLE = new Set((process.env.NETBOT_RESTART || 'suhbat-suhbat-1,suhbat-tgbridge-1,suhbat-cloudflared-1').split(',').map((x) => x.trim()).filter(Boolean));
 const CTL = process.env.CTL || '/ctl';
 const PORT = Number(process.env.NETBOT_PORT || 3900);
 const APP_URL = process.env.MINIAPP_URL || '';
 const PUBLIC_DIR = process.env.PUBLIC_DIR || '/miniapp';
 const PRIMARY = process.env.PRIMARY || 'eth0';
 const BACKUP = process.env.BACKUP || 'eth1';
-if (!TOKEN || !ALLOWED.size) { console.error('NETBOT_TOKEN and NETBOT_ALLOWED are required'); process.exit(1); }
+if (!TOKEN || !OWNERS.length) { console.error('NETBOT_TOKEN and NETBOT_ALLOWED are required'); process.exit(1); }
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
+const OWNER = OWNERS[0];
+function extraUsers() { try { return JSON.parse(fs.readFileSync(path.join(CTL, 'allowed.json'), 'utf8')).map(String); } catch { return []; } }
+const allAllowed = () => [...new Set([...OWNERS, ...extraUsers()])];
+const isAllowed = (id) => allAllowed().includes(String(id));
+// the watchman sends its notices to these ids too
+const syncChats = () => put('chats', allAllowed().join('\n') + '\n');
 const label = (dev) => (dev === PRIMARY ? 'LAN1' : dev === BACKUP ? 'LAN2' : dev || '—');
 const devOf = (name) => (name === 'lan1' ? PRIMARY : name === 'lan2' ? BACKUP : name === 'auto' ? 'auto' : null);
 
@@ -65,6 +73,51 @@ async function waitMeasured(since, ms = 60000) {
   return readStatus();
 }
 
+// ---- containers (Docker Engine API over its socket; only the listed ones can be restarted)
+function docker(method, p) {
+  return new Promise((resolve, reject) => {
+    const r = http.request({ socketPath: DOCKER_SOCK, path: p, method, timeout: 30000 }, (res) => {
+      let b = ''; res.on('data', (c) => (b += c)); res.on('end', () => resolve({ status: res.statusCode, body: b }));
+    });
+    r.on('error', reject); r.on('timeout', () => r.destroy(new Error('docker timeout'))); r.end();
+  });
+}
+async function listContainers() {
+  const r = await docker('GET', '/containers/json?all=1');
+  if (r.status !== 200) throw new Error('docker_unavailable');
+  return JSON.parse(r.body).map((c) => ({
+    name: (c.Names?.[0] || '').replace(/^\//, ''), project: c.Labels?.['com.docker.compose.project'] || '', state: c.State, status: c.Status,
+    restartable: RESTARTABLE.has((c.Names?.[0] || '').replace(/^\//, '')),
+  })).sort((a, b) => (a.project + a.name).localeCompare(b.project + b.name));
+}
+async function restartContainer(name) {
+  if (!RESTARTABLE.has(name)) throw new Error('bad_value');
+  const r = await docker('POST', `/containers/${encodeURIComponent(name)}/restart?t=10`);
+  if (r.status !== 204) throw new Error('docker_failed');
+}
+
+// ---- history and the weekly report
+function readHistory(days) {
+  const from = Date.now() / 1000 - days * 86400;
+  try {
+    return fs.readFileSync(path.join(CTL, 'history.log'), 'utf8').trim().split('\n').map((l) => l.split('|')).filter((a) => Number(a[0]) >= from)
+      .map(([ts, dev, mbps, rtt]) => ({ ts: Number(ts), dev, mbps: Number(mbps), rtt: Number(rtt) }));
+  } catch { return []; }
+}
+function reportText(days = 7) {
+  const h = readHistory(days);
+  const lines = [`📊 Сеть NAS за ${days === 7 ? 'неделю' : `${days} дн.`}`];
+  for (const dev of [PRIMARY, BACKUP]) {
+    const v = h.filter((x) => x.dev === dev).map((x) => x.mbps);
+    lines.push(v.length ? `• ${label(dev)}: в среднем ${Math.round(v.reduce((a, b) => a + b, 0) / v.length)} Мбит/с, от ${Math.min(...v)} до ${Math.max(...v)} (${v.length} замеров)` : `• ${label(dev)}: замеров нет`);
+  }
+  const from = Date.now() / 1000 - days * 86400;
+  const sw = readEvents(30).filter((e) => e.ts >= from);
+  lines.push(`Переключений: ${sw.length}`);
+  for (const e of sw.slice(0, 5)) lines.push(`  ${when(e.ts)}  ${e.from} → ${e.to}: ${e.why}`);
+  return lines.join('\n');
+}
+
 // ---- texts
 const when = (ts) => new Date(ts * 1000).toLocaleString('ru-RU', { timeZone: 'Asia/Tashkent', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 function statusText(s) {
@@ -74,6 +127,7 @@ function statusText(s) {
   for (const p of s.ports) {
     lines.push(p.up ? `• ${p.label}: ${p.mbps ? `${p.mbps} Мбит/с` : '? Мбит/с'}, ${p.rtt || '?'} мс (линк ${p.link} Мбит)` : `• ${p.label}: нет интернета`);
   }
+  if (s.site) lines.push(`Сайт снаружи: ${s.site === 'ok' ? '✅ доступен' : '🚨 недоступен'}`);
   if (s.measured_at) lines.push(`Последний замер: ${when(s.measured_at)}`);
   const ev = readEvents(3);
   if (ev.length) lines.push('', 'Переключения:', ...ev.map((e) => `${when(e.ts)}  ${e.from} → ${e.to}: ${e.why}`));
@@ -100,7 +154,7 @@ const mainKeyboard = () => {
   const rows = [
     [{ text: '🔄 Статус', callback_data: 'status' }, { text: '⚡ Замер', callback_data: 'speed' }],
     [{ text: 'LAN1', callback_data: 'mode:lan1' }, { text: 'LAN2', callback_data: 'mode:lan2' }, { text: '🤖 Авто', callback_data: 'mode:auto' }],
-    [{ text: '⚙️ Настройки', callback_data: 'settings' }],
+    [{ text: '⚙️ Настройки', callback_data: 'settings' }, { text: '📊 Отчёт', callback_data: 'report' }, { text: '🧩 Проекты', callback_data: 'projects' }],
   ];
   if (APP_URL) rows.push([{ text: '📱 Открыть панель', web_app: { url: APP_URL } }]);
   return { inline_keyboard: rows };
@@ -124,6 +178,25 @@ async function reply(chat, text, kb, edit) {
 
 async function doAction(action, chat, edit) {
   if (action === 'status' || action === 'start') return reply(chat, statusText(readStatus()), mainKeyboard(), edit);
+  if (action === 'report') return reply(chat, reportText(7), mainKeyboard(), edit);
+  if (action === 'projects') {
+    const list = await listContainers();
+    const bad = list.filter((c) => c.state !== 'running');
+    const rows = list.filter((c) => c.restartable).map((c) => [{ text: `🔁 ${c.name}`, callback_data: `rs:${c.name}` }]);
+    rows.push([{ text: '← Назад', callback_data: 'status' }]);
+    const text = [`🧩 Контейнеров: ${list.length}, работает ${list.length - bad.length}`, ...bad.map((c) => `⚠️ ${c.name}: ${c.state}`), '', 'Перезапуск:'].join('\n');
+    return reply(chat, text, { inline_keyboard: rows }, edit);
+  }
+  if (action.startsWith('rs:')) {
+    const name = action.slice(3);
+    if (!RESTARTABLE.has(name)) return;
+    return reply(chat, `Перезапустить ${name}? Сервис будет недоступен около минуты.`, { inline_keyboard: [[{ text: 'Да, перезапустить', callback_data: `rsy:${name}` }, { text: 'Отмена', callback_data: 'projects' }]] }, edit);
+  }
+  if (action.startsWith('rsy:')) {
+    const name = action.slice(4);
+    await restartContainer(name);
+    return reply(chat, `🔁 ${name} перезапускается…`, mainKeyboard(), edit);
+  }
   if (action === 'settings') return reply(chat, settingsText(readStatus()), settingsKeyboard(), edit);
   if (action === 'speed') {
     const since = Date.now();
@@ -148,13 +221,23 @@ async function doAction(action, chat, edit) {
   }
 }
 
-const COMMANDS = { start: 'start', status: 'status', speed: 'speed', settings: 'settings', auto: 'mode:auto', lan1: 'mode:lan1', lan2: 'mode:lan2' };
+const COMMANDS = { report: 'report', projects: 'projects', containers: 'projects', start: 'start', status: 'status', speed: 'speed', settings: 'settings', auto: 'mode:auto', lan1: 'mode:lan1', lan2: 'mode:lan2' };
+
+async function userCommand(cmd, arg, from, chat) {
+  if (from !== OWNER) return api('sendMessage', { chat_id: chat, text: 'Это может только главный администратор.' });
+  const id = String(arg || '').replace(/\D/g, '');
+  const extra = extraUsers();
+  if (cmd === 'adduser' && id && !OWNERS.includes(id) && !extra.includes(id)) extra.push(id);
+  if (cmd === 'removeuser' && id) extra.splice(0, extra.length, ...extra.filter((x) => x !== id));
+  if (cmd !== 'users') { put('allowed.json', JSON.stringify(extra)); syncChats(); }
+  await api('sendMessage', { chat_id: chat, text: `Доступ к панели: ${[...OWNERS, ...extra].join(', ')}\n\n/adduser <id> — добавить, /removeuser <id> — убрать.\nНовый человек должен нажать Start у @lan_nasbot (и у бота уведомлений, чтобы получать сообщения о переключениях).` });
+}
 
 async function handle(u) {
   const m = u.message;
   const cb = u.callback_query;
   const from = String((m || cb)?.from?.id ?? '');
-  if (!ALLOWED.has(from)) { log('ignored a user that is not allowed'); return; }
+  if (!isAllowed(from)) { log('ignored a user that is not allowed'); return; }
   try {
     if (cb) {
       await api('answerCallbackQuery', { callback_query_id: cb.id });
@@ -162,6 +245,7 @@ async function handle(u) {
     } else if (m?.text?.startsWith('/')) {
       const cmd = m.text.slice(1).split(/[@\s]/)[0].toLowerCase();
       if (COMMANDS[cmd]) await doAction(COMMANDS[cmd], m.chat.id);
+      else if (['adduser', 'removeuser', 'users'].includes(cmd)) await userCommand(cmd, m.text.split(/\s+/)[1], from, m.chat.id);
     }
   } catch (e) { log('handler error', e.message); }
 }
@@ -174,6 +258,9 @@ async function poll() {
     { command: 'lan1', description: 'Закрепить LAN1' },
     { command: 'lan2', description: 'Закрепить LAN2' },
     { command: 'settings', description: 'Настройки' },
+    { command: 'report', description: 'Отчёт за неделю' },
+    { command: 'projects', description: 'Проекты и перезапуск' },
+    { command: 'users', description: 'Кто имеет доступ' },
   ] }).catch(() => {});
   if (APP_URL) await api('setChatMenuButton', { menu_button: { type: 'web_app', text: 'Панель', web_app: { url: APP_URL } } }).catch(() => {});
   let offset = 0;
@@ -202,7 +289,7 @@ function checkInitData(raw) {
   const a = Buffer.from(calc); const b = Buffer.from(hash);
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
   if (Date.now() / 1000 - Number(p.get('auth_date') || 0) > 86400) return null;
-  try { const u = JSON.parse(p.get('user') || '{}'); return ALLOWED.has(String(u.id)) ? u : null; } catch { return null; }
+  try { const u = JSON.parse(p.get('user') || '{}'); return isAllowed(u.id) ? u : null; } catch { return null; }
 }
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
@@ -215,6 +302,13 @@ http.createServer(async (req, res) => {
     if (url.pathname.startsWith('/api/')) {
       if (!checkInitData(req.headers['x-init-data'])) return json(res, 401, { error: 'unauthorized' });
       if (req.method === 'GET' && url.pathname === '/api/status') return json(res, 200, { status: readStatus(), events: readEvents(10), now: Math.floor(Date.now() / 1000) });
+      if (req.method === 'GET' && url.pathname === '/api/history') return json(res, 200, { points: readHistory(Math.min(30, Number(url.searchParams.get('days')) || 7)) });
+      if (req.method === 'GET' && url.pathname === '/api/containers') return json(res, 200, { containers: await listContainers() });
+      if (req.method === 'POST' && url.pathname === '/api/restart') {
+        const c = JSON.parse((await body(req)) || '{}');
+        await restartContainer(String(c.name));
+        return json(res, 200, { ok: true });
+      }
       if (req.method === 'POST' && url.pathname === '/api/cmd') {
         const c = JSON.parse((await body(req)) || '{}');
         if (c.cmd === 'mode') setMode(String(c.value));
@@ -232,8 +326,29 @@ http.createServer(async (req, res) => {
     res.writeHead(200, { 'content-type': TYPES[path.extname(file)], 'cache-control': 'no-cache' });
     res.end(fs.readFileSync(f));
   } catch (e) {
-    json(res, e.message === 'bad_mode' || e.message === 'bad_value' ? 400 : 500, { error: e.message });
+    json(res, ['bad_mode', 'bad_value'].includes(e.message) ? 400 : 500, { error: e.message });
   }
 }).listen(PORT, '0.0.0.0', () => log(`mini app on :${PORT}`));
+
+// the watchman must keep writing its state; if it goes quiet everybody with access is told (and told again when it is back)
+let silent = false;
+async function tellAll(text) { for (const id of allAllowed()) await api('sendMessage', { chat_id: id, text }).catch(() => {}); }
+setInterval(async () => {
+  const st = readStatus();
+  const age = st ? Math.round(Date.now() / 1000 - st.ts) : 9999;
+  if (age > 90 && !silent) { silent = true; await tellAll(`🚨 Сторож сети молчит ${age > 9000 ? '' : `${age} с`}. Автопереключение портов не работает. Проверьте контейнер netfailover.`); }
+  else if (age <= 30 && silent) { silent = false; await tellAll('✅ Сторож сети снова работает'); }
+}, 15000).unref();
+// every Monday at 9:00 (Tashkent) a report of the week
+setInterval(async () => {
+  const t = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Tashkent' }));
+  const day = t.toISOString().slice(0, 10);
+  if (t.getDay() !== 1 || t.getHours() !== 9) return;
+  let last = ''; try { last = fs.readFileSync(path.join(CTL, 'report.last'), 'utf8'); } catch { /* never */ }
+  if (last === day) return;
+  put('report.last', day);
+  await tellAll(reportText(7));
+}, 5 * 60000).unref();
+try { syncChats(); } catch (e) { log('could not write the list of recipients', e.message); }
 
 if (process.env.NO_POLL !== '1') poll();

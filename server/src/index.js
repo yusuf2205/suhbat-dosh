@@ -19,6 +19,7 @@ import { botApi } from './bots.js';
 import { counters, setWsCounter, startMonitors } from './ops.js';
 import { startScheduler } from './features.js';
 import { startSafetyJobs } from './safety.js';
+import { startNetLog } from './netlog.js';
 import { handleGroupSignal, leave as leaveGroupCall } from './groupcalls.js';
 import { handleDirect, lanGone } from './nearby.js';
 import { ensureBotFather } from './botfather.js';
@@ -363,6 +364,7 @@ server.listen(config.port, config.host, () => {
   startIntegrity(); // the daily check that everything is recorded
   startIndexer(); // vectors for search by meaning (only when the embed service is configured)
   startSafetyJobs();
+  startNetLog(); // switches of the NAS network in the journal of the administrators
   startTurn();
 });
 

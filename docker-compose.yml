@@ -22,6 +22,7 @@ services:
       - ${DB_HOST_DIR:-./data}:/db   # SQLite database: a folder on an SSD makes every write faster
       - ./backups:/backups    # output of `npm run backup`
       - ./downloads:/downloads:ro   # installers offered on /download
+      - ${NETCTL_DIR:-./netctl}:/netctl:ro   # events of the NAS network watchman (deploy/netfailover/ctl): its switches go to the admin journal
       - ${BACKUP_OFFSITE:-./backups-offsite}:/offsite   # a second disk for the copies (see BACKUP_MIRROR_DIR in .env.example)
     read_only: true
     tmpfs: [/tmp]

@@ -121,6 +121,7 @@ const LABELS = {
   'admin.backup_create': 'создал резервную копию', 'admin.backup_restore': 'восстановил из резервной копии', 'admin.backup_delete': 'удалил резервную копию',
   'admin.backup_download': 'скачал резервную копию', 'admin.backup_verify': 'проверил резервную копию',
   'bridge.chat': 'изменил чат моста (админ)', 'bridge.delete_chat': 'удалил чат и в Телеграме', 'bridge.restore': 'вернул исключённые чаты в мост (админ)',
+  'net.switch': 'сеть NAS переключена между LAN1 и LAN2',
   'admin.view_file': 'открыл файл (админ)', 'admin.grant': 'выдано право администратора', 'admin.revoke': 'отозвано право администратора',
 };
 const FIELD = { name: 'имя', bio: 'о себе', status: 'статус', username: 'username', privacy_photo: 'приватность фото', privacy_status: 'приватность статуса', privacy_last_seen: 'приватность «был(а)»' };
@@ -133,6 +134,9 @@ function describe(ev) {
   const d = ev.details || {};
   const out = [];
   switch (ev.action) {
+    case 'net.switch':
+      out.push(h('div', null, `${d.from} → ${d.to}: ${d.why || ''}`));
+      break;
     case 'profile.update':
       for (const [k, [a, b]] of Object.entries(d.changed || {})) out.push(h('div', null, `${FIELD[k] || k}: `, diff(a, b)));
       break;

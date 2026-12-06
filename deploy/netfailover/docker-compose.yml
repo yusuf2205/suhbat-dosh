@@ -20,6 +20,7 @@ services:
     volumes:
       - ./netfailover.sh:/netfailover.sh:ro
       - ./ctl:/ctl
+      - /var/run/docker.sock:/var/run/docker.sock   # only to restart the tunnel when the site is unreachable
     command: ["sh", "/netfailover.sh"]
     logging:
       driver: json-file
@@ -46,6 +47,8 @@ services:
       - ./netbot.mjs:/netbot.mjs:ro
       - ./miniapp:/miniapp:ro
       - ./ctl:/ctl
+      - /var/run/docker.sock:/var/run/docker.sock   # the list of projects and the restart of a few of them (NETBOT_RESTART)
+    group_add: ["${DOCKER_GID:-121}"]
     networks:
       default:
         aliases: [netbot]
