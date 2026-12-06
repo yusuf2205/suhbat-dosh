@@ -446,7 +446,8 @@ function applyDeleted(uid, b) {
   for (const id of ids) {
     const rows = b.tg_chat
       ? q.all('SELECT m.* FROM messages m JOIN tg_chats c ON c.chat_id = m.chat_id WHERE c.user_id = ? AND m.import_key = ?', uid, `tg:${b.tg_chat}:${id}`)
-      : q.all("SELECT m.* FROM messages m JOIN tg_chats c ON c.chat_id = m.chat_id WHERE c.user_id = ? AND c.kind != 'channel' AND m.import_key LIKE ?", uid, `tg:%:${id}`);
+      // exact key per chat, so the (chat_id, import_key) index is used; a LIKE 'tg:%:id' reads the whole table and froze the site for minutes
+      : q.all("SELECT m.* FROM tg_chats c JOIN messages m ON m.chat_id = c.chat_id AND m.import_key = 'tg:' || c.tg_chat || ':' || ? WHERE c.user_id = ? AND c.kind != 'channel'", String(id), uid);
     for (const m of rows) {
       if (m.tg_deleted) continue;
       q.run('UPDATE messages SET tg_deleted = 1, tg_deleted_at = ? WHERE id = ?', now(), m.id);
