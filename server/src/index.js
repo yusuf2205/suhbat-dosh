@@ -109,6 +109,37 @@ app.get('/healthz', (_req, res) => {
   }
 });
 
+// ---- the NAS network panel: a Telegram mini app of a separate container (netbot). The site only passes it through; the panel checks
+// Telegram's signed data itself (bot token and allowed user), so nothing here grants access.
+const NETBOT_URL = process.env.NETBOT_URL || 'http://netbot:3900';
+app.use('/netctl', async (req, res) => {
+  if (req.path === '/' && !req.originalUrl.split('?')[0].endsWith('/')) return res.redirect(301, '/netctl/');
+  res.removeHeader('X-Frame-Options');
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'none'; script-src 'self' https://telegram.org; style-src 'self'; img-src 'self' data:; connect-src 'self'; " +
+      "frame-ancestors https://web.telegram.org https://*.telegram.org https://telegram.org; base-uri 'none'; form-action 'none'",
+  );
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    let body;
+    if (req.method === 'POST') {
+      const parts = []; let n = 0;
+      for await (const c of req) { n += c.length; if (n > 8192) return res.status(413).end(); parts.push(c); }
+      body = Buffer.concat(parts);
+    }
+    const r = await fetch(NETBOT_URL + req.url, {
+      method: req.method,
+      headers: { 'x-init-data': String(req.headers['x-init-data'] || '').slice(0, 4096), ...(body ? { 'content-type': 'application/json' } : {}) },
+      body,
+      signal: AbortSignal.timeout(10_000),
+    });
+    res.status(r.status).type(r.headers.get('content-type') || 'text/plain').send(Buffer.from(await r.arrayBuffer()));
+  } catch {
+    res.status(502).type('text/plain').send('Панель сети сейчас недоступна');
+  }
+});
+
 app.use(botApi); // Telegram-style Bot API: /bot<token>/<method>
 app.use('/api', (req, res, next) => {
   res.setHeader('Cache-Control', 'no-store');

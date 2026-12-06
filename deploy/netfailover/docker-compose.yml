@@ -1,5 +1,7 @@
-# Separate from the messenger: it keeps the NAS online when the main LAN port loses the internet.
-#   cd deploy/netfailover && docker compose up -d
+# Separate from the messenger: it keeps the NAS online when a LAN port loses the internet, picks the faster port,
+# and has a Telegram bot with a mini app for status, manual switching and settings.
+#   cd deploy/netfailover && mkdir -m 777 -p ctl && docker compose up -d
+# The watchman (netfailover) and the bot (netbot) talk only through the folder ./ctl.
 services:
   netfailover:
     image: docker:cli
@@ -17,7 +19,40 @@ services:
       GW: 192.168.1.1
     volumes:
       - ./netfailover.sh:/netfailover.sh:ro
+      - ./ctl:/ctl
     command: ["sh", "/netfailover.sh"]
     logging:
       driver: json-file
       options: { max-size: "1m", max-file: "3" }
+
+  # The bot with commands (/status /speed /auto /lan1 /lan2 /settings) and the mini app. Needs netbot.env (not in git):
+  #   NETBOT_TOKEN=<token of its own bot from @BotFather>   NETBOT_ALLOWED=<telegram user id>   MINIAPP_URL=https://suhbat-dosh.uz/netctl/
+  # The mini app is reached through the messenger site (/netctl/), which is why this container joins its network.
+  netbot:
+    image: suhbat:latest
+    container_name: netbot
+    profiles: ["bot"]
+    restart: always
+    entrypoint: ["node", "/netbot.mjs"]
+    env_file: ./netbot.env
+    environment:
+      PRIMARY: eth0
+      BACKUP: eth1
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - ./netbot.mjs:/netbot.mjs:ro
+      - ./miniapp:/miniapp:ro
+      - ./ctl:/ctl
+    networks:
+      default:
+        aliases: [netbot]
+    logging:
+      driver: json-file
+      options: { max-size: "1m", max-file: "3" }
+
+networks:
+  default:
+    name: suhbat_default
+    external: true

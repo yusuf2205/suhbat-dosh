@@ -21,7 +21,10 @@ GAIN=${GAIN:-150}                 # percent: another port must be this much bett
 PRIMARY_BONUS=${PRIMARY_BONUS:-120}  # percent: LAN1 counts as this much better than it measured
 PORTS="$PRIMARY $BACKUP"
 STATE=${STATE:-/tmp/nf}
-mkdir -p "$STATE"
+CTL=${CTL:-/ctl}          # shared with the bot (netbot): it writes mode, settings.env and measure_now here; this script writes status.json and events.log
+NOTIFY=${NOTIFY:-on}
+umask 000
+mkdir -p "$STATE" "$CTL"
 
 log() { echo "$(date -u +%FT%TZ) $*"; }
 now() { awk '{printf "%d", $1*100}' /proc/uptime; }      # hundredths of a second
@@ -31,6 +34,7 @@ lbl() { if [ "$1" = "$PRIMARY" ]; then echo LAN1; else echo LAN2; fi; }
 
 # a message to the Telegram bot; sent in the background and retried, because right after a switch the new route needs a few seconds
 notify() {
+  [ "$NOTIFY" = off ] && return 0
   [ -n "${TG_TOKEN:-}" ] && [ -n "${TG_CHAT:-}" ] || return 0
   (
     n=0
@@ -83,6 +87,7 @@ measure() {
   cs=$((e - s)); [ $cs -lt 5 ] && cs=5
   if [ "$bytes" -ge 500000 ]; then eval "mbps_$v=$((bytes * 8 / cs / 10000))"; else log "speed of $d: no answer, the last value is kept"; fi
   log "$d ($(lbl "$d")): $(get mbps_$v) Mbit/s, $(get rtt_$v) ms"
+  measured_at=$(date +%s)
 }
 
 # the number that ranks a port: speed, lowered by delay; before the first measurement the speed of the link itself, halved
@@ -111,16 +116,46 @@ switch_to() {   # <port> <reason in English> <reason in Russian>
   from=$(current)
   log "default route: $from -> $1 ($2)"
   if ip route replace default via "$GW" dev "$1"; then
+    echo "$(date +%s)|$(lbl "$from")|$(lbl "$1")|$3" >> "$CTL/events.log"
+    tail -n 30 "$CTL/events.log" > "$CTL/events.tmp" && cat "$CTL/events.tmp" > "$CTL/events.log"; rm -f "$CTL/events.tmp"
     notify "🔀 NAS: сеть переключена $(lbl "$from") → $(lbl "$1"): $3. $(summary)"
   else log "could not change the route"; fi
+}
+
+# settings and commands from the bot; only known names with plain values are accepted
+load_settings() {
+  if [ -f "$CTL/settings.env" ]; then
+    eval "$(grep -E '^(SPEED_EVERY|GAIN|PRIMARY_BONUS|NOTIFY|FAILS|OKS)=[0-9a-z]+$' "$CTL/settings.env")"
+  fi
+  MODE=auto
+  if [ -f "$CTL/mode" ]; then m=$(head -c 10 "$CTL/mode" | tr -cd 'a-z0-9'); case "$m" in auto|"$PRIMARY"|"$BACKUP") MODE=$m;; esac; fi
+}
+
+measured_at=0
+write_status() {
+  {
+    printf '{"ts":%s,"current":"%s","mode":"%s","measured_at":%s,"ports":[' "$(date +%s)" "$(current)" "$MODE" "$measured_at"
+    first=1
+    for d in $PORTS; do
+      v=$(vn "$d")
+      [ $first = 1 ] || printf ','
+      first=0
+      up=true; [ "$(get down_$v)" = 1 ] && up=false
+      printf '{"dev":"%s","label":"%s","up":%s,"mbps":%s,"rtt":%s,"link":%s}' "$d" "$(lbl "$d")" "$up" "$(get mbps_$v)" "$(get rtt_$v)" "$(cat /sys/class/net/$d/speed 2>/dev/null || echo 0)"
+    done
+    printf '],"settings":{"SPEED_EVERY":%s,"GAIN":%s,"PRIMARY_BONUS":%s,"NOTIFY":"%s"}}
+' "$SPEED_EVERY" "$GAIN" "$PRIMARY_BONUS" "$NOTIFY"
+  } > "$CTL/status.tmp" && cat "$CTL/status.tmp" > "$CTL/status.json"; rm -f "$CTL/status.tmp"
 }
 
 better=0; nextm=0; alldown=0
 for d in $PORTS; do v=$(vn "$d"); eval "ok_$v=$OKS; fail_$v=0; down_$v=0"; done
 
-step() {
+step_inner() {
+  load_settings
   cur=$(current)
   need=0; anyup=0
+  if [ -f "$CTL/measure_now" ]; then rm -f "$CTL/measure_now"; nextm=0; need=1; fi
   for d in $PORTS; do
     v=$(vn "$d")
     if alive "$d"; then
@@ -146,6 +181,18 @@ step() {
     return 0
   fi
   alldown=0
+
+  # pinned by hand: stay on that port; if it loses the internet while the other one works, go back to automatic
+  if [ "$MODE" != auto ]; then
+    pv=$(vn "$MODE"); PINNED=$MODE
+    if [ "$(get down_$pv)" = 0 ]; then
+      [ "$cur" != "$MODE" ] && switch_to "$MODE" "chosen by hand" "выбран вручную"
+      if [ "$need" = 1 ]; then for d in $PORTS; do [ "$(get fail_$(vn "$d"))" = 0 ] && measure "$d"; done; fi
+      return 0
+    fi
+    echo auto > "$CTL/mode"; MODE=auto
+    notify "⚠️ NAS: выбранный вручную порт $(lbl "$PINNED") потерял интернет, возвращён автоматический режим"
+  fi
 
   # the port in use is down (or there is no route): the best port that works right now
   curv=$(vn "$cur")
@@ -195,6 +242,10 @@ step() {
   fi
 }
 
+step() { step_inner; write_status; }
+
 [ "${SOURCE_ONLY:-}" = 1 ] && return 0 2>/dev/null
+# the first look: a port without internet is known as down from the start (no message about it)
+for d in $PORTS; do v=$(vn "$d"); if ! alive "$d"; then eval "down_$v=1; ok_$v=0; fail_$v=$FAILS"; fi; done
 log "netfailover: LAN1 $PRIMARY, LAN2 $BACKUP, gateway $GW, telegram: $([ -n "${TG_TOKEN:-}" ] && echo on || echo off)"
 while true; do step; sleep "$INTERVAL"; done

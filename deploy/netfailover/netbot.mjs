@@ -1,0 +1,239 @@
+// The bot and the mini app for the NAS network (no dependencies).
+//  - Telegram commands: /status /auto /lan1 /lan2 /speed /settings, with buttons and a button that opens the mini app
+//  - the mini app: a page on /netctl/ (the messenger site passes it through), opened from Telegram; every request carries Telegram's signed
+//    initData, which is checked here against the bot token and the allowed user id
+//  - it talks to the watchman (netfailover.sh) only through files in CTL: mode, settings.env, measure_now (in) and status.json, events.log (out)
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+
+const TOKEN = process.env.NETBOT_TOKEN || '';
+const ALLOWED = new Set(String(process.env.NETBOT_ALLOWED || '').split(',').map((s) => s.trim()).filter(Boolean));
+const CTL = process.env.CTL || '/ctl';
+const PORT = Number(process.env.PORT || 3900);
+const APP_URL = process.env.MINIAPP_URL || '';
+const PUBLIC_DIR = process.env.PUBLIC_DIR || '/miniapp';
+const PRIMARY = process.env.PRIMARY || 'eth0';
+const BACKUP = process.env.BACKUP || 'eth1';
+if (!TOKEN || !ALLOWED.size) { console.error('NETBOT_TOKEN and NETBOT_ALLOWED are required'); process.exit(1); }
+
+const log = (...a) => console.log(new Date().toISOString(), ...a);
+const label = (dev) => (dev === PRIMARY ? 'LAN1' : dev === BACKUP ? 'LAN2' : dev || '—');
+const devOf = (name) => (name === 'lan1' ? PRIMARY : name === 'lan2' ? BACKUP : name === 'auto' ? 'auto' : null);
+
+// ---- files shared with the watchman
+function readStatus() {
+  try { return JSON.parse(fs.readFileSync(path.join(CTL, 'status.json'), 'utf8')); } catch { return null; }
+}
+function readEvents(n = 8) {
+  try {
+    return fs.readFileSync(path.join(CTL, 'events.log'), 'utf8').trim().split('\n').filter(Boolean).slice(-n).reverse()
+      .map((l) => { const [ts, from, to, why] = l.split('|'); return { ts: Number(ts), from, to, why }; });
+  } catch { return []; }
+}
+const put = (name, text) => { const f = path.join(CTL, name); fs.writeFileSync(f, text, { mode: 0o666 }); try { fs.chmodSync(f, 0o666); } catch { /* ignore */ } };
+
+const LIMITS = { SPEED_EVERY: [300, 86400], GAIN: [110, 400], PRIMARY_BONUS: [100, 200] };
+function setMode(m) {
+  const dev = devOf(m) || (m === PRIMARY || m === BACKUP ? m : null);
+  if (!dev) throw new Error('bad_mode');
+  put('mode', dev);
+  return dev;
+}
+function setSettings(v) {
+  let cur = {};
+  try { for (const l of fs.readFileSync(path.join(CTL, 'settings.env'), 'utf8').split('\n')) { const m = /^([A-Z_]+)=([0-9a-z]+)$/.exec(l); if (m) cur[m[1]] = m[2]; } } catch { /* none yet */ }
+  for (const [k, val] of Object.entries(v || {})) {
+    if (k === 'NOTIFY') { if (!['on', 'off'].includes(val)) throw new Error('bad_value'); cur.NOTIFY = val; continue; }
+    const lim = LIMITS[k];
+    const n = Number(val);
+    if (!lim || !Number.isInteger(n) || n < lim[0] || n > lim[1]) throw new Error('bad_value');
+    cur[k] = String(n);
+  }
+  put('settings.env', Object.entries(cur).map(([k, x]) => `${k}=${x}`).join('\n') + '\n');
+}
+const askMeasure = () => put('measure_now', String(Date.now()));
+
+async function waitMeasured(since, ms = 60000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const s = readStatus();
+    if (s && s.measured_at * 1000 >= since) return s;
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+  return readStatus();
+}
+
+// ---- texts
+const when = (ts) => new Date(ts * 1000).toLocaleString('ru-RU', { timeZone: 'Asia/Tashkent', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+function statusText(s) {
+  if (!s) return 'Сторож сети не отвечает: нет файла состояния.';
+  const age = Math.round(Date.now() / 1000 - s.ts);
+  const lines = [`🌐 Сейчас: ${label(s.current)}`, `Режим: ${s.mode === 'auto' ? 'автоматический' : `закреплён ${label(s.mode)}`}`];
+  for (const p of s.ports) {
+    lines.push(p.up ? `• ${p.label}: ${p.mbps ? `${p.mbps} Мбит/с` : '? Мбит/с'}, ${p.rtt || '?'} мс (линк ${p.link} Мбит)` : `• ${p.label}: нет интернета`);
+  }
+  if (s.measured_at) lines.push(`Последний замер: ${when(s.measured_at)}`);
+  const ev = readEvents(3);
+  if (ev.length) lines.push('', 'Переключения:', ...ev.map((e) => `${when(e.ts)}  ${e.from} → ${e.to}: ${e.why}`));
+  if (age > 60) lines.push('', `⚠️ Сторож не обновлял состояние ${age} с`);
+  return lines.join('\n');
+}
+function settingsText(s) {
+  const c = s?.settings || {};
+  return [
+    '⚙️ Настройки',
+    `Замер скорости: каждые ${Math.round((c.SPEED_EVERY || 900) / 60)} мин`,
+    `Порог переключения: порт должен быть быстрее в ${(c.GAIN || 150) / 100} раза`,
+    `Предпочтение LAN1: ×${(c.PRIMARY_BONUS || 120) / 100}`,
+    `Уведомления: ${c.NOTIFY === 'off' ? 'выключены' : 'включены'}`,
+  ].join('\n');
+}
+
+// ---- Telegram
+const api = async (method, body) => {
+  const r = await fetch(`https://api.telegram.org/bot${TOKEN}/${method}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}), signal: AbortSignal.timeout(40000) });
+  return r.json();
+};
+const mainKeyboard = () => {
+  const rows = [
+    [{ text: '🔄 Статус', callback_data: 'status' }, { text: '⚡ Замер', callback_data: 'speed' }],
+    [{ text: 'LAN1', callback_data: 'mode:lan1' }, { text: 'LAN2', callback_data: 'mode:lan2' }, { text: '🤖 Авто', callback_data: 'mode:auto' }],
+    [{ text: '⚙️ Настройки', callback_data: 'settings' }],
+  ];
+  if (APP_URL) rows.push([{ text: '📱 Открыть панель', web_app: { url: APP_URL } }]);
+  return { inline_keyboard: rows };
+};
+const settingsKeyboard = () => ({
+  inline_keyboard: [
+    [{ text: 'Замер: 5 мин', callback_data: 'set:SPEED_EVERY:300' }, { text: '15 мин', callback_data: 'set:SPEED_EVERY:900' }, { text: '1 час', callback_data: 'set:SPEED_EVERY:3600' }],
+    [{ text: 'Порог ×1.3', callback_data: 'set:GAIN:130' }, { text: '×1.5', callback_data: 'set:GAIN:150' }, { text: '×2', callback_data: 'set:GAIN:200' }],
+    [{ text: '🔔 Уведомления вкл', callback_data: 'set:NOTIFY:on' }, { text: '🔕 выкл', callback_data: 'set:NOTIFY:off' }],
+    [{ text: '← Назад', callback_data: 'status' }],
+  ],
+});
+
+async function reply(chat, text, kb, edit) {
+  if (edit) {
+    const r = await api('editMessageText', { chat_id: chat, message_id: edit, text, reply_markup: kb });
+    if (r.ok || /not modified/.test(r.description || '')) return;
+  }
+  await api('sendMessage', { chat_id: chat, text, reply_markup: kb });
+}
+
+async function doAction(action, chat, edit) {
+  if (action === 'status' || action === 'start') return reply(chat, statusText(readStatus()), mainKeyboard(), edit);
+  if (action === 'settings') return reply(chat, settingsText(readStatus()), settingsKeyboard(), edit);
+  if (action === 'speed') {
+    const since = Date.now();
+    askMeasure();
+    await reply(chat, '⏳ Меряю скорость обоих портов, это займёт до минуты…', mainKeyboard(), edit);
+    const s = await waitMeasured(since);
+    return reply(chat, statusText(s), mainKeyboard());
+  }
+  if (action.startsWith('mode:')) {
+    const dev = devOf(action.slice(5));
+    if (!dev) return;
+    setMode(dev);
+    await new Promise((r) => setTimeout(r, 7000)); // the watchman looks every few seconds
+    const s = readStatus();
+    return reply(chat, `${dev === 'auto' ? 'Включён автоматический режим.' : `Закреплён ${label(dev)}.`}\n\n${statusText(s)}`, mainKeyboard(), edit);
+  }
+  if (action.startsWith('set:')) {
+    const [, k, v] = action.split(':');
+    try { setSettings({ [k]: v }); } catch { return; }
+    await new Promise((r) => setTimeout(r, 7000));
+    return reply(chat, settingsText(readStatus()), settingsKeyboard(), edit);
+  }
+}
+
+const COMMANDS = { start: 'start', status: 'status', speed: 'speed', settings: 'settings', auto: 'mode:auto', lan1: 'mode:lan1', lan2: 'mode:lan2' };
+
+async function handle(u) {
+  const m = u.message;
+  const cb = u.callback_query;
+  const from = String((m || cb)?.from?.id ?? '');
+  if (!ALLOWED.has(from)) { log('ignored a user that is not allowed'); return; }
+  try {
+    if (cb) {
+      await api('answerCallbackQuery', { callback_query_id: cb.id });
+      await doAction(cb.data || '', cb.message.chat.id, cb.message.message_id);
+    } else if (m?.text?.startsWith('/')) {
+      const cmd = m.text.slice(1).split(/[@\s]/)[0].toLowerCase();
+      if (COMMANDS[cmd]) await doAction(COMMANDS[cmd], m.chat.id);
+    }
+  } catch (e) { log('handler error', e.message); }
+}
+
+async function poll() {
+  await api('setMyCommands', { commands: [
+    { command: 'status', description: 'Какой порт сейчас, скорость' },
+    { command: 'speed', description: 'Измерить скорость сейчас' },
+    { command: 'auto', description: 'Автоматический выбор порта' },
+    { command: 'lan1', description: 'Закрепить LAN1' },
+    { command: 'lan2', description: 'Закрепить LAN2' },
+    { command: 'settings', description: 'Настройки' },
+  ] }).catch(() => {});
+  if (APP_URL) await api('setChatMenuButton', { menu_button: { type: 'web_app', text: 'Панель', web_app: { url: APP_URL } } }).catch(() => {});
+  let offset = 0;
+  for (;;) {
+    try {
+      const r = await api('getUpdates', { offset, timeout: 25, allowed_updates: ['message', 'callback_query'] });
+      if (!r.ok) { log('getUpdates', r.description); await new Promise((x) => setTimeout(x, 10000)); continue; }
+      for (const u of r.result) { offset = u.update_id + 1; await handle(u); }
+    } catch (e) {
+      log('poll error', e.message);
+      await new Promise((x) => setTimeout(x, 10000));
+    }
+  }
+}
+
+// ---- the mini app
+function checkInitData(raw) {
+  if (!raw || raw.length > 4096) return null;
+  const p = new URLSearchParams(raw);
+  const hash = p.get('hash');
+  if (!hash) return null;
+  p.delete('hash');
+  const str = [...p.entries()].map(([k, v]) => `${k}=${v}`).sort().join('\n');
+  const secret = crypto.createHmac('sha256', 'WebAppData').update(TOKEN).digest();
+  const calc = crypto.createHmac('sha256', secret).update(str).digest('hex');
+  const a = Buffer.from(calc); const b = Buffer.from(hash);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  if (Date.now() / 1000 - Number(p.get('auth_date') || 0) > 86400) return null;
+  try { const u = JSON.parse(p.get('user') || '{}'); return ALLOWED.has(String(u.id)) ? u : null; } catch { return null; }
+}
+
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
+const body = (req) => new Promise((res, rej) => { let b = ''; req.on('data', (c) => { b += c; if (b.length > 8192) { rej(new Error('big')); req.destroy(); } }); req.on('end', () => res(b)); });
+const json = (res, code, obj) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(obj)); };
+
+http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://x');
+  try {
+    if (url.pathname.startsWith('/api/')) {
+      if (!checkInitData(req.headers['x-init-data'])) return json(res, 401, { error: 'unauthorized' });
+      if (req.method === 'GET' && url.pathname === '/api/status') return json(res, 200, { status: readStatus(), events: readEvents(10), now: Math.floor(Date.now() / 1000) });
+      if (req.method === 'POST' && url.pathname === '/api/cmd') {
+        const c = JSON.parse((await body(req)) || '{}');
+        if (c.cmd === 'mode') setMode(String(c.value));
+        else if (c.cmd === 'measure') askMeasure();
+        else if (c.cmd === 'settings') setSettings(c.values);
+        else return json(res, 400, { error: 'bad_cmd' });
+        return json(res, 200, { ok: true });
+      }
+      return json(res, 404, { error: 'not_found' });
+    }
+    if (url.pathname === '/healthz') return json(res, 200, { ok: true });
+    const file = url.pathname === '/' ? 'index.html' : path.basename(url.pathname);
+    const f = path.join(PUBLIC_DIR, file);
+    if (!TYPES[path.extname(file)] || !fs.existsSync(f)) { res.writeHead(404); return res.end('not found'); }
+    res.writeHead(200, { 'content-type': TYPES[path.extname(file)], 'cache-control': 'no-cache' });
+    res.end(fs.readFileSync(f));
+  } catch (e) {
+    json(res, e.message === 'bad_mode' || e.message === 'bad_value' ? 400 : 500, { error: e.message });
+  }
+}).listen(PORT, '0.0.0.0', () => log(`mini app on :${PORT}`));
+
+if (process.env.NO_POLL !== '1') poll();

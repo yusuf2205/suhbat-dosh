@@ -35,3 +35,5 @@ tgbridge/wheels/*.whl
 .playwright-mcp/
 
 deploy/netfailover/telegram.env
+deploy/netfailover/netbot.env
+deploy/netfailover/ctl/
