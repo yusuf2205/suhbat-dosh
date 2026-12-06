@@ -1,7 +1,9 @@
 // A Cloudflare Worker for suhbat-dosh.uz: when the NAS or its internet is down, visitors see a calm page in Russian and Uzbek instead of
 // Cloudflare's error 502/522. The page tries again by itself every 20 seconds and opens the site as soon as it is back.
-// How to put it on: Cloudflare dashboard -> Workers & Pages -> Create -> paste this file -> Deploy; then the Worker's "Triggers" -> Routes ->
-// add suhbat-dosh.uz/* (zone suhbat-dosh.uz). It costs nothing on the free plan (100 000 requests a day).
+// How to put it on: Cloudflare dashboard -> Workers & Pages -> Create -> Create Worker -> name it suhbat-maintenance -> Deploy -> Edit code ->
+// replace everything with this file -> Deploy. Then the Worker's Settings -> Domains & Routes -> Add -> Route: suhbat-dosh.uz/ (just the main page, zone
+// suhbat-dosh.uz). Only the main page is routed on purpose: the free plan allows 100 000 Worker requests a day and the messenger makes many more than that
+// (every API call and file). People who open the site get the calm page; an app that is already open shows its own "no connection".
 // WebSocket connections and API calls are passed through untouched; an API call that fails gets a short JSON answer, not a page.
 
 const PAGE = `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
