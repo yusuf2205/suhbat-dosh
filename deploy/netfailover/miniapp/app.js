@@ -151,6 +151,39 @@ document.addEventListener('click', async (e) => {
   e.target.disabled = true; e.target.textContent = 'идёт проверка…';
   try { await call('api/restorecheck', { method: 'POST', body: '{}' }); } catch (err) { $('error').textContent = err.message; $('error').hidden = false; }
 });
+// ---- numbers of the messenger, updates, the copy outside the NAS, Docker, blocked addresses
+async function loadExtras() {
+  try {
+    const x = await call('api/extras');
+    const items = [];
+    const s = x.stats;
+    if (s) {
+      const max = Math.max(1, ...s.messages.per_day);
+      const bars = [...s.messages.per_day].reverse().map((v, i) => `<i title="${v}" style="height:${Math.max(2, Math.round((v / max) * 36))}px"></i>`).join('');
+      items.push(`<div class="item"><b>📈 Мессенджер</b>людей: ${s.users.total} (новых за неделю ${s.users.new7}) · заходили за сутки ${s.users.active1}, за неделю ${s.users.active7}<br>сообщений: ${Number(s.messages.total).toLocaleString('ru-RU')} · за 7 дней ${s.messages.per_day.slice(0, 7).reduce((a, b) => a + b, 0)}<br>файлов ${s.files.count} (${fmtGb(s.files.bytes)}) · база ${fmtGb(s.db_bytes)}<div class="spark">${bars}</div><small class="muted">сообщений в день, 14 дней</small></div>`);
+    }
+    const o = x.offsite;
+    items.push(`<div class="item"><b>☁️ Копия вне NAS</b>${!o.configured ? 'не настроена (нужны ключи облачного хранилища)' : `${o.last_ok ? `<span class="${Date.now() / 1000 - o.last_ok > 36 * 3600 ? 'bad-t' : 'ok-t'}">${when(o.last_ok)}</span> · ${o.last_name} · хранится ${o.count}` : 'ещё не выгружалась'}${o.error ? `<br><span class="bad-t">${esc(o.error)}</span>` : ''}<br><button class="mini" id="offsiteBtn" ${o.running ? 'disabled' : ''}>${o.running ? 'идёт выгрузка…' : 'Выгрузить сейчас'}</button>`}</div>`);
+    const u = x.updates;
+    items.push(`<div class="item"><b>🔄 Обновления</b>${u ? `${u.node ? (u.node.outdated ? `<span class="bad-t">Node ${u.node.current} → ${u.node.latest}</span>` : `Node ${u.node.current}: свежая`) : ''}${u.vulns ? `<br>${u.vulns.total ? `<span class="bad-t">уязвимостей в библиотеках: ${u.vulns.total}</span>` : '<span class="ok-t">уязвимостей нет</span>'}` : ''}<br><small class="muted">проверено ${when(u.at)}</small>` : 'ещё не проверялось (по понедельникам)'}</div>`);
+    items.push(`<div class="item"><b>🧹 Docker</b><span id="cleanInfo" class="muted">считаю…</span><br><button class="mini" id="cleanBtn" hidden>Очистить старое</button></div>`);
+    if (x.blocks.configured) items.push(`<div class="item"><b>⛔ Заблокированные адреса</b>${x.blocks.items.length ? x.blocks.items.map((b) => `<div class="dev"><span>${esc(b.ip)}</span><small>до ${when(b.until / 1000)}</small><button class="mini" data-unb="${esc(b.ip)}">снять</button></div>`).join('') : 'никого'}</div>`);
+    $('extras').innerHTML = items.join('');
+    call('api/cleanup').then((r) => {
+      const tot = r.images.bytes + r.cache.bytes;
+      $('cleanInfo').textContent = `можно освободить до ${fmtGb(tot)} (${r.images.n} старых образов, кэш ${fmtGb(r.cache.bytes)})`;
+      if (tot > 1e8) $('cleanBtn').hidden = false;
+    }).catch(() => { $('cleanInfo').textContent = 'нет данных'; });
+  } catch { /* shown by refresh */ }
+}
+document.addEventListener('click', async (e) => {
+  const t = e.target;
+  try {
+    if (t.id === 'offsiteBtn') { t.disabled = true; t.textContent = 'идёт выгрузка…'; await call('api/offsite', { method: 'POST', body: '{}' }); }
+    else if (t.id === 'cleanBtn') { if (!window.confirm('Удалить неиспользуемые старые образы Docker и кэш сборки? Вернуть их можно только пересборкой.')) return; t.disabled = true; t.textContent = 'очищаю…'; const r = await call('api/cleanup', { method: 'POST', body: '{}' }); t.textContent = `освобождено ${fmtGb(r.freed)}`; setTimeout(loadExtras, 3000); }
+    else if (t.dataset?.unb) { await call('api/unblock', { method: 'POST', body: JSON.stringify({ ip: t.dataset.unb }) }); loadExtras(); }
+  } catch (err) { $('error').textContent = err.message; $('error').hidden = false; }
+});
 // ---- health of the NAS
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtGb = (n) => (n >= 1e12 ? (n / 1e12).toFixed(1) + ' ТБ' : Math.round(n / 1e9) + ' ГБ');
@@ -199,11 +232,12 @@ async function loadSysChart() {
   } catch { /* shown by refresh */ }
 }
 
-refresh(); loadChart(); loadContainers(); loadHealth(); loadSysChart(); loadOutages(); loadUps();
+refresh(); loadChart(); loadContainers(); loadHealth(); loadSysChart(); loadOutages(); loadUps(); loadExtras();
 setInterval(refresh, 5000);
 setInterval(loadChart, 300000);
 setInterval(loadContainers, 30000);
 setInterval(loadHealth, 30000);
 setInterval(loadSysChart, 300000);
 setInterval(loadOutages, 300000);
+setInterval(loadExtras, 120000);
 setInterval(loadUps, 300000);

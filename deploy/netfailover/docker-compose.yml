@@ -56,6 +56,8 @@ services:
     volumes:
       - ./netbot.mjs:/netbot.mjs:ro
       - ./health.mjs:/health.mjs:ro
+      - ./extras.mjs:/extras.mjs:ro
+      - ./offsite.mjs:/offsite.mjs:ro
       - /volume1:/host/volume1:ro
       - /volume3:/host/volume3:ro
       - /volume1/storage/suhbat/backups/netctl:/host/netctl-backup   # a daily copy of the settings (the only place the bot may write outside its own folder)

@@ -9,6 +9,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHealth } from './health.mjs';
+import { createExtras } from './extras.mjs';
 
 const TOKEN = process.env.NETBOT_TOKEN || '';
 const OWNERS = String(process.env.NETBOT_ALLOWED || '').split(',').map((s) => s.trim()).filter(Boolean);   // the first one may add and remove others
@@ -211,7 +212,8 @@ const mainKeyboard = () => {
     [{ text: 'LAN1', callback_data: 'mode:lan1' }, { text: 'LAN2', callback_data: 'mode:lan2' }, { text: '🤖 Авто', callback_data: 'mode:auto' }],
     [{ text: '⚙️ Настройки', callback_data: 'settings' }, { text: '📊 Отчёт', callback_data: 'report' }],
     [{ text: '🩺 Здоровье NAS', callback_data: 'health' }, { text: '🧩 Проекты', callback_data: 'projects' }],
-    [{ text: '🌐 Проверить сайт', callback_data: 'check' }],
+    [{ text: '🌐 Проверить сайт', callback_data: 'check' }, { text: '📈 Цифры', callback_data: 'stats' }],
+    [{ text: '☁️ Копия вне NAS', callback_data: 'offsite' }, { text: '🧹 Docker', callback_data: 'cleanup' }],
   ];
   if (APP_URL) rows.push([{ text: '📱 Открыть панель', web_app: { url: APP_URL } }]);
   return { inline_keyboard: rows };
@@ -240,6 +242,22 @@ async function doAction(action, chat, edit) {
   if (action === 'month') return reply(chat, health.monthText(), mainKeyboard(), edit);
   if (action === 'lan') { const l = health.lan(); return reply(chat, l.devices.length ? `📡 Устройства в сети (${l.devices.length}):\n${l.devices.map((d) => `${d.name ? `${d.name} · ` : ''}${d.ip}  ${d.mac}${d.new ? '  🆕' : ''}`).join('\n')}\n\nИмя устройству: /name <ip или mac> <имя>` : 'Список устройств пока пуст: сторож ещё не просканировал сеть.', mainKeyboard(), edit); }
   if (action === 'mailtest') return reply(chat, (await sendMail('NAS: проверка почты', 'Это пробное письмо от бота NAS. Если вы его читаете, почта работает.')) ? `✉️ Пробное письмо отправлено на ${MAIL_TO.replace(/^(.).*(@.*)$/, '$1***$2')}` : '🚨 Письмо не отправилось: проверьте RESEND_API_KEY, EMAIL_FROM и NETBOT_MAIL_TO в netbot.env.', mainKeyboard(), edit);
+  if (action === 'stats') return reply(chat, extras.statsText(), mainKeyboard(), edit);
+  if (action === 'updates') return reply(chat, extras.updatesText(extras.updates()), mainKeyboard(), edit);
+  if (action === 'cleanup') {
+    const r = await extras.cleanupReport(); const tot = r.images.bytes + r.cache.bytes;
+    const text = `🧹 Docker: образов, которые не использует ни один контейнер и которым больше 30 дней: ${r.images.n} (до ${(r.images.bytes / 1e9).toFixed(1)} ГБ, оценка с запасом)${r.images.names.length ? `\n${r.images.names.map((x) => `  – ${x}`).join('\n')}` : ''}\nКэш сборки: ${(r.cache.bytes / 1e9).toFixed(1)} ГБ\nОбразы работающих и остановленных контейнеров не трогаются.`;
+    return reply(chat, text, tot > 1e8 ? { inline_keyboard: [[{ text: '🧹 Очистить', callback_data: 'cl:ask' }]] } : mainKeyboard(), edit);
+  }
+  if (action === 'cl:ask') return reply(chat, 'Удалить неиспользуемые старые образы и кэш сборки? Вернуть их можно только пересборкой или загрузкой заново.', { inline_keyboard: [[{ text: 'Да, очистить', callback_data: 'cl:yes' }, { text: 'Отмена', callback_data: 'cleanup' }]] }, edit);
+  if (action === 'cl:yes') { const r = await extras.cleanupRun(); return reply(chat, `✅ Освобождено ${(r.freed / 1e9).toFixed(1)} ГБ`, mainKeyboard(), edit); }
+  if (action === 'offsite') {
+    const o = extras.offsiteStatus();
+    return reply(chat, !o.configured ? '☁️ Копия вне NAS не настроена: нужны ключи хранилища в netbot.env (OFFSITE_S3_*).' : `☁️ Копия вне NAS\nПоследняя: ${o.last_name ? `${o.last_name}, ${new Date(o.last_ok * 1000).toLocaleString('ru-RU', { timeZone: 'Asia/Tashkent' })}` : 'ещё не выгружалась'}\nХранится копий: ${o.count}${o.error ? `\n🚨 Ошибка: ${o.error}` : ''}${o.running ? '\nСейчас идёт выгрузка…' : ''}`, o.running ? mainKeyboard() : { inline_keyboard: [[{ text: '☁️ Выгрузить сейчас', callback_data: 'offsite:run' }]] }, edit);
+  }
+  if (action === 'offsite:run') { logAction('offsite_now'); extras.offsiteRun().catch(() => {}); return reply(chat, '☁️ Выгрузка началась. О результате сообщу сообщением.', mainKeyboard(), edit); }
+  if (action === 'blocks') { const b = extras.blocksList(); return reply(chat, !b.configured ? '⛔ Автоблокировка не настроена: нужны CF_API_TOKEN и CF_ZONE_ID в netbot.env.' : b.items.length ? `⛔ Закрыты в Cloudflare:\n${b.items.map((x) => `${x.ip} до ${new Date(x.until).toLocaleString('ru-RU', { timeZone: 'Asia/Tashkent' })}`).join('\n')}\nСнять: /unblock <ip>` : '⛔ Сейчас никто не заблокирован.', mainKeyboard(), edit); }
+  if (action.startsWith('unb:')) { const ok = await extras.unblockIp(action.slice(4)); return reply(chat, ok ? `🔓 Адрес ${action.slice(4)} разблокирован` : 'Такого адреса в блокировках нет.', mainKeyboard(), edit); }
   if (action === 'outages') return reply(chat, health.outagesText(), mainKeyboard(), edit);
   if (action === 'restorecheck') {
     await reply(chat, '🧪 Проверяю последнюю копию мессенджера, это займёт несколько минут. Результат пришлю сообщением.', mainKeyboard(), edit);
@@ -295,7 +313,7 @@ async function doAction(action, chat, edit) {
   }
 }
 
-const COMMANDS = { mailtest: 'mailtest', outages: 'outages', restorecheck: 'restorecheck', check: 'check', health: 'health', disks: 'health', month: 'month', lan: 'lan', report: 'report', projects: 'projects', containers: 'projects', start: 'start', status: 'status', speed: 'speed', settings: 'settings', auto: 'mode:auto', lan1: 'mode:lan1', lan2: 'mode:lan2' };
+const COMMANDS = { stats: 'stats', updates: 'updates', cleanup: 'cleanup', offsite: 'offsite', blocks: 'blocks', mailtest: 'mailtest', outages: 'outages', restorecheck: 'restorecheck', check: 'check', health: 'health', disks: 'health', month: 'month', lan: 'lan', report: 'report', projects: 'projects', containers: 'projects', start: 'start', status: 'status', speed: 'speed', settings: 'settings', auto: 'mode:auto', lan1: 'mode:lan1', lan2: 'mode:lan2' };
 
 async function userCommand(cmd, arg, from, chat) {
   if (from !== OWNER) return api('sendMessage', { chat_id: chat, text: 'Это может только главный администратор.' });
@@ -320,11 +338,17 @@ async function handle(u) {
       await doAction(cb.data || '', cb.message.chat.id, cb.message.message_id);
     } else if (m?.text?.startsWith('/')) {
       const cmd = m.text.slice(1).split(/[@\s]/)[0].toLowerCase();
-      if (COMMANDS[cmd]) await doAction(COMMANDS[cmd], m.chat.id);
+      if ((cmd === 'stats' || cmd === 'updates') && /\bnow\b/.test(m.text)) {
+        await api('sendMessage', { chat_id: m.chat.id, text: 'Собираю, это займёт до минуты…' });
+        if (cmd === 'stats') await extras.statsRun(); else await extras.updatesCheck();
+        await doAction(cmd, m.chat.id);
+      } else if (COMMANDS[cmd]) await doAction(COMMANDS[cmd], m.chat.id);
       else if (cmd === 'test') {
         const [, who, mins] = m.text.split(/\s+/);
         if (who === 'off') { enablePorts(); await api('sendMessage', { chat_id: m.chat.id, text: 'Тест отменён, порт возвращается.' }); }
         else { try { disablePort(who || '', mins || 5); await api('sendMessage', { chat_id: m.chat.id, text: `🧪 Отключаю ${who} на ${mins || 5} мин: сеть должна уйти на второй порт. Остановить: /test off` }); } catch { await api('sendMessage', { chat_id: m.chat.id, text: 'Формат: /test lan1 5 (порт и минуты, до 30), /test off — отменить.' }); } }
+      } else if (cmd === 'unblock') {
+        const ip = m.text.split(/\s+/)[1] || ''; await doAction(`unb:${ip}`, m.chat.id);
       } else if (cmd === 'name') {
         const [, key, ...rest] = m.text.split(/\s+/); const nm = rest.join(' ');
         const dev = health.lan().devices.find((d) => d.ip === key || String(d.mac).toLowerCase() === String(key).toLowerCase());
@@ -351,6 +375,11 @@ async function poll() {
     { command: 'lan', description: 'Устройства в домашней сети' },
     { command: 'name', description: 'Назвать устройство: /name <ip или mac> <имя>' },
     { command: 'check', description: 'Проверить сайт снаружи' },
+    { command: 'stats', description: 'Цифры мессенджера: люди, сообщения, рост' },
+    { command: 'updates', description: 'Обновления и уязвимости' },
+    { command: 'cleanup', description: 'Очистить старые образы Docker' },
+    { command: 'offsite', description: 'Копия вне NAS (облако)' },
+    { command: 'blocks', description: 'Заблокированные адреса' },
     { command: 'mailtest', description: 'Пробное письмо на почту' },
     { command: 'outages', description: 'Журнал сбоев интернета за год' },
     { command: 'restorecheck', description: 'Проверить, что копия открывается' },
@@ -399,6 +428,7 @@ http.createServer(async (req, res) => {
       if (!want.length || given.length !== want.length || !crypto.timingSafeEqual(given, want)) return json(res, 401, { error: 'unauthorized' });
       const c = JSON.parse((await body(req)) || '{}');
       await alert(c.level === 'crit' ? 'crit' : 'warn', String(c.text || '').slice(0, 900));
+      if (c.block && c.ip) extras.blockIp(String(c.ip), String(c.reason || 'много неудачных входов')).catch((e) => log('block', e.message));
       return json(res, 200, { ok: true });
     }
     if (url.pathname.startsWith('/api/')) {
@@ -409,6 +439,11 @@ http.createServer(async (req, res) => {
       if (req.method === 'GET' && url.pathname === '/api/history') return json(res, 200, { points: readHistory(Math.min(30, Number(url.searchParams.get('days')) || 7)) });
       if (req.method === 'GET' && url.pathname === '/api/health') return json(res, 200, await health.snapshot());
       if (req.method === 'GET' && url.pathname === '/api/syshistory') return json(res, 200, { points: health.sysHistory(Math.min(14, Number(url.searchParams.get('days')) || 2)) });
+      if (req.method === 'GET' && url.pathname === '/api/extras') return json(res, 200, { stats: extras.statsNow(), updates: extras.updates(), offsite: extras.offsiteStatus(), blocks: extras.blocksList() });
+      if (req.method === 'GET' && url.pathname === '/api/cleanup') return json(res, 200, await extras.cleanupReport());
+      if (req.method === 'POST' && url.pathname === '/api/cleanup') return json(res, 200, await extras.cleanupRun());
+      if (req.method === 'POST' && url.pathname === '/api/offsite') { logAction('offsite_now'); extras.offsiteRun().catch(() => {}); return json(res, 200, { ok: true }); }
+      if (req.method === 'POST' && url.pathname === '/api/unblock') { const c = JSON.parse((await body(req)) || '{}'); return json(res, 200, { ok: await extras.unblockIp(String(c.ip)) }); }
       if (req.method === 'GET' && url.pathname === '/api/outages') return json(res, 200, health.outages(365));
       if (req.method === 'GET' && url.pathname === '/api/upshistory') return json(res, 200, { points: health.upsHistory(Math.min(14, Number(url.searchParams.get('days')) || 7)) });
       if (req.method === 'POST' && url.pathname === '/api/restorecheck') { logAction('restorecheck'); health.restoreCheck(true).catch(() => {}); return json(res, 200, { ok: true }); }
@@ -508,6 +543,8 @@ setInterval(async () => {
 }, 60000).unref();
 const health = createHealth({ CTL, alert, docker, readStatus, log, logAction: (a, d) => who.run({ who: 'бот (сам)' }, () => logAction(a, d)) });
 health.start();
+const extras = createExtras({ CTL, alert, docker, log, logAction: (a, d) => who.run({ who: 'бот (сам)' }, () => logAction(a, d)) });
+extras.start();
 
 // the watchman must keep writing its state; if it goes quiet everybody with access is told (and told again when it is back)
 let silent = false;

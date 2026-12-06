@@ -3,14 +3,15 @@
 const URL_ = process.env.NETBOT_URL || 'http://netbot:3900';
 const SECRET = process.env.NETBOT_SECRET || '';
 
-export function netAlert(level, text) {
+export function netAlert(level, text, extra = {}) {
   if (!SECRET) return;
   fetch(`${URL_}/internal/alert`, {
-    method: 'POST', headers: { 'content-type': 'application/json', 'x-secret': SECRET }, body: JSON.stringify({ level, text: String(text).slice(0, 900) }), signal: AbortSignal.timeout(5000),
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-secret': SECRET }, body: JSON.stringify({ level, text: String(text).slice(0, 900), ...extra }), signal: AbortSignal.timeout(5000),
   }).catch(() => {});
 }
 
 const WINDOW = 600_000;
+const BLOCK_AT = Number(process.env.NETBOT_BLOCK_AT) || 15;   // so many failures from one address in ten minutes: the bot may close it in Cloudflare (when it is set up)
 const byIp = new Map();      // ip -> times of failed sign-ins
 const byLogin = new Map();   // an administrator's login -> times
 const told = new Map();      // what was already reported, and when (once an hour)
@@ -32,7 +33,7 @@ function once(key, t) {
 export function loginFailed(ip, login, adminTarget) {
   const t = Date.now();
   const n = recent(byIp, ip || '?', t);
-  if (n >= 8 && once(`ip:${ip}`, t)) netAlert('warn', `🚨 Много неудачных входов с IP ${ip || '—'}: ${n} за 10 минут (последний логин: ${String(login).slice(0, 40)})`);
+  if (n >= 8 && once(`ip:${ip}`, t)) netAlert('warn', `🚨 Много неудачных входов с IP ${ip || '—'}: ${n} за 10 минут (последний логин: ${String(login).slice(0, 40)})`, n >= BLOCK_AT ? { ip, block: true, reason: `${n} неудачных входов за 10 минут` } : {});
   if (adminTarget) {
     const m = recent(byLogin, String(login).toLowerCase(), t);
     if (m >= 3 && once(`adm:${login}`, t)) netAlert('crit', `🚨 Подбирают пароль администратора «${String(login).slice(0, 40)}»: ${m} неудачных входов за 10 минут, IP ${ip || '—'}`);

@@ -43,3 +43,4 @@ input[type=checkbox] { width:22px; height:22px; }
 .dev span { font-weight:600; } .dev small { color:var(--muted); flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; }
 button.mini { border:0; background:var(--card); border-radius:8px; padding:4px 8px; font:inherit; }
 .tbl { width:100%; border-collapse:collapse; margin:6px 0; } .tbl th,.tbl td { text-align:left; padding:4px 6px; border-bottom:1px solid rgba(128,128,128,.2); font-size:14px; }
+.spark { display:flex; align-items:flex-end; gap:3px; height:40px; margin-top:8px; } .spark i { flex:1; background:var(--accent); border-radius:2px 2px 0 0; min-width:3px; }

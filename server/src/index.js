@@ -20,6 +20,7 @@ import { counters, setWsCounter, startMonitors } from './ops.js';
 import { startScheduler } from './features.js';
 import { startSafetyJobs } from './safety.js';
 import { startNetLog } from './netlog.js';
+import { noteRequest, startNetWatch } from './netwatch.js';
 import { handleGroupSignal, leave as leaveGroupCall } from './groupcalls.js';
 import { handleDirect, lanGone } from './nearby.js';
 import { ensureBotFather } from './botfather.js';
@@ -74,6 +75,7 @@ app.use((req, res, next) => {
     if (res.statusCode >= 500) counters.errors++;
     if (req.path === '/healthz') return;
     const ns = process.hrtime.bigint() - t;
+    noteRequest(`${req.method} ${(req.baseUrl || '') + (req.route?.path || req.path)}`.replace(/\/[A-Za-z0-9_-]{16,}/g, '/:id'), Number(ns / 1_000_000n));
     log('info', 'http', {
       m: req.method,
       p: req.path.replace(/\/bot[^/]+/g, '/bot:token').replace(/\/[A-Za-z0-9_-]{16,}/g, '/:id'),
@@ -365,6 +367,7 @@ server.listen(config.port, config.host, () => {
   startIndexer(); // vectors for search by meaning (only when the embed service is configured)
   startSafetyJobs();
   startNetLog(); // switches of the NAS network in the journal of the administrators
+  startNetWatch(); // a freeze of the event loop is reported to the NAS bot
   startTurn();
 });
 
