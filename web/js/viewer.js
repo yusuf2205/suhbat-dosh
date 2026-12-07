@@ -8,7 +8,7 @@ import { api } from './net.js';
 import { icon } from './icons.js';
 import { confirmDialog, fmtDay, fmtTime, modal, popMenu, toast } from './ui.js';
 import { cachedBlobUrl, clearAll, prefetch, usage } from './mediacache.js';
-import { slowNet } from './netquality.js';
+import { autoPhotosOn } from './downloads.js';
 import { pdfNode } from './pdfview.js';
 import { fileIcon } from './fileicons.js';
 import { clamp, dimOf, fitSize, flight, isDoubleTap, panLimits, pinch, shouldDismiss, shouldSwitch, zoomAt } from './viewermath.js';
@@ -244,7 +244,7 @@ export async function openViewer(chatId, messageId, single = null, origin = null
       stage.append(im);
       status.textContent = t('viewer.loading');
       try {
-        const blobUrl = await cachedBlobUrl(f.url).catch(() => null);
+        const blobUrl = await cachedBlobUrl(f.url, { kind: S.chats.get(chatId)?.type }).catch(() => null);
         const src = blobUrl || f.url;
         if (blobUrl) blobs.push(blobUrl);
         // decode off-screen first, so the swap is one frame with no flash
@@ -262,7 +262,7 @@ export async function openViewer(chatId, messageId, single = null, origin = null
       for (const n of [items[index + 1], items[index - 1], items[index + 2]]) {
         if (!n || !isImage(n.file)) continue;
         if (n.file.thumb) new Image().src = n.file.thumb;
-        if (!slowNet()) prefetch(n.file.url);   // the next picture is already on the device when it is swiped to
+        if (autoPhotosOn()) prefetch(n.file.url, S.chats.get(chatId)?.type);   // the next picture is already on the device when it is swiped to
       }
       apply();
       return;

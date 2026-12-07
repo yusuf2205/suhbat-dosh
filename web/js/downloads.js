@@ -1,6 +1,7 @@
 // Download queue: files are fetched in ranges (resumable), at most two at a time, the file the user opened goes first.
 // Also the "auto-download" policy per network type (Wi-Fi / mobile / roaming).
 import { S, savePrefs } from './state.js';
+import { slowNet } from './netquality.js';
 import { getCachedBlob, hasCached, putCachedBlob } from './mediacache.js';
 
 const PART = 1024 * 1024;
@@ -37,6 +38,11 @@ export function autoPolicy() {
 export function setAutoPolicy(net, patch) {
   S.prefs.auto = { ...(S.prefs.auto || {}), [net]: { ...autoPolicy()[net], ...patch } };
   savePrefs();
+}
+
+/** May a picture of the chat be fetched ahead of the tap? Not on a poor connection, and as the "Auto-download" settings of this network say. */
+export function autoPhotosOn() {
+  return !slowNet() && autoAllowed('photo', 0);
 }
 
 /** May this file be fetched in the background right now? kind: photo | video | file. */

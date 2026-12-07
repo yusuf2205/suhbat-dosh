@@ -332,6 +332,28 @@ ipcMain.handle('suhbat:open-file', async (_e, url, name) => {
   return true;
 });
 
+/** Like "Telegram Desktop" in the Downloads folder: everything saved from the app lands in Downloads\\Suhbat-dosh, without a dialog. */
+function wireDownloads() {
+  session.defaultSession.on('will-download', (_e, item) => {
+    try {
+      const dir = path.join(app.getPath('downloads'), 'Suhbat-dosh');
+      fs.mkdirSync(dir, { recursive: true });
+      const safe = path.basename(item.getFilename() || 'file').replace(/[\\/:*?"<>|]/g, '_') || 'file';
+      const ext = path.extname(safe);
+      const stem = path.basename(safe, ext);
+      let target = path.join(dir, safe);
+      for (let i = 1; fs.existsSync(target); i += 1) target = path.join(dir, `${stem} (${i})${ext}`);
+      item.setSavePath(target);
+      item.once('done', (_ev, state) => {
+        if (state !== 'completed') return;
+        const n = new Notification({ title: 'Suhbat-dosh', body: path.basename(target) });
+        n.on('click', () => shell.showItemInFolder(target));
+        n.show();
+      });
+    } catch { /* the default dialog then appears */ }
+  });
+}
+
 ipcMain.handle('suhbat:get-proxy', () => readConfig().proxy || '');
 ipcMain.handle('suhbat:set-proxy', async (_e, input) => {
   const proxy = normalizeProxy(input);
@@ -391,6 +413,7 @@ if (!lock) {
       cb(ok);
     });
     applyProxy().catch(() => {});
+    wireDownloads();
     buildMenu();
     createTray();
     applyAutostart();
