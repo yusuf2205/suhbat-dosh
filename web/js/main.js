@@ -40,6 +40,7 @@ import './topics.js';
 import './comments.js';
 import { focusMutes } from './focus.js';
 import { applyRemotePrefs, syncPrefs } from './prefsync.js';
+import { markStart } from './perf.js';
 import './nearby.js'; // receives "nearby" messages even when its screen is closed
 
 const root = document.getElementById('root');
@@ -73,6 +74,7 @@ setLang(S.prefs.lang);
 
 // ---------------------------------------------------------------- app shell
 function buildApp() {
+  requestAnimationFrame(() => requestAnimationFrame(markStart));   // the first screen is on the glass after two frames
   appEl = h('div', { class: 'app', 'data-view': 'list', 'data-info': 'closed' },
     h('nav', { class: 'rail', 'aria-label': t('app.name') }),
     h('aside', { class: 'sidebar', 'aria-label': t('app.name') }),

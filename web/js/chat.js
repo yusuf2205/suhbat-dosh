@@ -2,6 +2,7 @@ import { featureOn } from './features.js';
 import { snapGet, snapSet } from './snap.js';
 import { takePrefetched } from './warm.js';
 import { measure } from './timing.js';
+import { watchScroll } from './perf.js';
 import { canCompress, compressImage } from './imgcompress.js';
 import { isVideoNote, recordVideoNote, videoNoteNode } from './videonote.js';
 import { canCompressVideo, compressVideo } from './videocompress.js';
@@ -451,6 +452,7 @@ function buildView() {
     view.pin, (view.tagbar = h('div', { class: 'tag-bar', hidden: true })), view.topics, (view.gbar = h('div', { class: 'gc-bar', hidden: true })), view.dg, (view.trs = h('div', { class: 'tr-suggest', hidden: true })), view.list, view.jump, view.wrap, fileInput,
   );
   view.list.addEventListener('scroll', onScroll, { passive: true });
+  watchScroll(view.list);
   const typingPing = () => {
     const n = Date.now();
     if (n - lastTyping >= 3000) { lastTyping = n; sendTyping(S.active); }

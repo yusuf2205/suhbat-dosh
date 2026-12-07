@@ -1,5 +1,5 @@
 // How long a person waits, measured on this device and sent to the server once a minute: durations only, nothing else.
-const KINDS = ['send', 'send_net', 'ping', 'open', 'open_net'];
+const KINDS = ['send', 'send_net', 'ping', 'open', 'open_net', 'start', 'start_slow', 'scroll', 'scroll_slow'];
 let box = {};
 
 export function measure(kind, ms) {

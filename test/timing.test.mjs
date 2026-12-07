@@ -47,6 +47,11 @@ test('durations from the devices and from the server reach the console, nothing 
   const send = sp.client.find((r) => r.kind === 'send');
   assert.deepEqual([send.n, send.p50], [3, 100], 'nonsense and an hour offline are left out');
   assert.equal(sp.client.find((r) => r.kind === 'ping').p50, 40);
+  // start and scrolling (the slow devices apart)
+  assert.equal((await call(u.cookie, 'POST', '/api/metrics', { start: [900], start_slow: [2100], scroll: [17], scroll_slow: [33] })).status, 200);
+  const sp2 = (await call(owner.cookie, 'GET', '/api/admin/speed')).data;
+  assert.equal(sp2.client.find((r) => r.kind === 'start_slow').p50, 2100);
+  assert.equal(sp2.client.find((r) => r.kind === 'scroll').p50, 17);
   assert.ok(!sp.client.some((r) => r.kind === 'who_is_who'));
   const posted = sp.server.find((r) => r.route === 'POST /api/chats/:id/messages');
   assert.equal(posted.n, 3, 'the route as written in the code, not one line per chat');
