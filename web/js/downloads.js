@@ -73,7 +73,7 @@ async function runTask(t) {
       const from = t.loaded;
       const to = Math.min(t.total - 1, from + PART - 1);
       t.ctl = new AbortController();
-      const r = await fetch(t.file.url, { headers: { Range: `bytes=${from}-${to}` }, credentials: 'same-origin', signal: t.ctl.signal });
+      const r = await fetch(`${t.file.url}${t.file.url.includes('?') ? '&' : '?'}t=q`, { headers: { Range: `bytes=${from}-${to}` }, credentials: 'same-origin', signal: t.ctl.signal });
       if (r.status === 200 && from === 0) { // a server that ignores Range sends everything
         const buf = await r.blob();
         t.parts = [buf];

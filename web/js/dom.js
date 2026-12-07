@@ -129,6 +129,7 @@ function linkifyRaw(text) {
       const href = /^www\./i.test(tok) ? `https://${tok}` : tok;
       node = h('a', { href, target: '_blank', rel, onclick: viaShell(href) }, tok);
     } else if (tok.startsWith('#')) {
+      if (/^#(?:\d+|[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(tok)) continue;   // a colour code or a number is just text
       node = h('a', { href: '#', class: 'hashtag', onclick: (e) => {
         e.preventDefault();
         document.dispatchEvent(new CustomEvent('suhbat:hashtag', { detail: { tag: tok } }));

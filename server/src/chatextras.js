@@ -325,7 +325,10 @@ extras.get('/saved/tags', (req, res) => {
   const counts = new Map();
   if (chat) {
     for (const r of q.all("SELECT text FROM messages WHERE chat_id = ? AND text LIKE '%#%' AND kind IN ('text','image','video','file','audio') ORDER BY id DESC LIMIT 3000", chat.id)) {
-      for (const m of r.text.matchAll(/(?<![\w#&/])#[\p{L}\p{N}_]{2,64}/gu)) counts.set(m[0].toLowerCase(), (counts.get(m[0].toLowerCase()) || 0) + 1);
+      for (const m of r.text.matchAll(/(?<![\w#&/])#[\p{L}\p{N}_]{2,64}/gu)) {
+        if (/^#(?:\d+|[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(m[0])) continue;   // colour codes and numbers are not tags
+        counts.set(m[0].toLowerCase(), (counts.get(m[0].toLowerCase()) || 0) + 1);
+      }
     }
   }
   const tags = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 60).map(([tag, n]) => ({ tag, n }));

@@ -541,18 +541,29 @@ function suggestTranslate(c, list) {
 }
 
 let tagsAt = 0;
+let tagsList = [];
+/** Draws the chips of the tags; the bar is there only in Saved messages. */
+function paintTags() {
+  const c = activeChat();
+  const bar = view?.tagbar;
+  if (!bar) return;
+  if (!c?.saved || !tagsList.length) { bar.hidden = true; return; }
+  clear(bar).append(...tagsList.map(({ tag, n }, i) => {
+    const chip = h('button', { class: 'chip', type: 'button', onclick: () => openChatSearch(c.id, tag) }, `${tag} `, h('small', null, String(n)));
+    chip.style.setProperty('--i', String(Math.min(i, 12)));
+    return chip;
+  }));
+  bar.hidden = false;
+}
+
 /** The #tags of Saved messages as chips: a tap shows the notes that carry the tag. */
 function refreshTags(c, force = false) {
   if (!view?.tagbar) return;
-  view.tagbar.hidden = true;
-  if (!c.saved) return;
-  if (!force && Date.now() - tagsAt < 4000) { if (view.tagbar.childElementCount) view.tagbar.hidden = false; return; }
+  if (!c.saved) { view.tagbar.hidden = true; return; }
+  if (!view.tagbar.childElementCount) paintTags();
+  if (!force && Date.now() - tagsAt < 4000) return;
   tagsAt = Date.now();
-  api('GET', '/api/saved/tags').then((r) => {
-    if (!view?.tagbar || S.active !== c.id) return;
-    clear(view.tagbar).append(...r.tags.map(({ tag, n }) => h('button', { class: 'chip', type: 'button', onclick: () => openChatSearch(c.id, tag) }, `${tag} `, h('small', null, String(n)))));
-    view.tagbar.hidden = !r.tags.length;
-  }).catch(() => {});
+  api('GET', '/api/saved/tags').then((r) => { tagsList = r.tags; paintTags(); }).catch(() => {});
 }
 
 export function renderHeader() {

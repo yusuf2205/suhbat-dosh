@@ -9,6 +9,7 @@ import { icon } from './icons.js';
 import { confirmDialog, fmtDay, fmtTime, modal, popMenu, toast } from './ui.js';
 import { cachedBlobUrl, clearAll, prefetch, usage } from './mediacache.js';
 import { autoPhotosOn } from './downloads.js';
+import { canSaveToGallery, saveToGallery } from './gallery.js';
 import { pdfNode } from './pdfview.js';
 import { fileIcon } from './fileicons.js';
 import { clamp, dimOf, fitSize, flight, isDoubleTap, panLimits, pinch, shouldDismiss, shouldSwitch, zoomAt } from './viewermath.js';
@@ -70,6 +71,7 @@ export async function openViewer(chatId, messageId, single = null, origin = null
   const prev = h('button', { class: 'viewer-nav prev', type: 'button', 'aria-label': t('viewer.prev') }, icon('back', 28));
   const next = h('button', { class: 'viewer-nav next', type: 'button', 'aria-label': t('viewer.next') }, icon('back', 28));
   const dl = h('a', { class: 'icon-btn', 'aria-label': t('viewer.download'), title: t('viewer.download') }, icon('download', 22));
+  const galBtn = h('button', { class: 'icon-btn', type: 'button', hidden: true, 'aria-label': t('gal.save'), title: t('gal.save'), onclick: () => { const f = items[index]?.file; if (f) saveToGallery(f); } }, icon('image', 22));
   const editBtn = h('button', { class: 'icon-btn', type: 'button', hidden: true, 'aria-label': t('viewer.edit'), title: t('viewer.edit'), onclick: () => editCurrent() }, icon('edit', 22));
   const rotBtn = h('button', { class: 'icon-btn', type: 'button', hidden: true, 'aria-label': t('viewer.rotate'), title: t('viewer.rotate'), onclick: () => { rot = (rot + 90) % 360; apply(); } }, icon('rotate', 22));
   const moreBtn = h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('chat.more'), 'aria-haspopup': 'menu', onclick: () => moreMenu() }, icon('more', 22));
@@ -82,7 +84,7 @@ export async function openViewer(chatId, messageId, single = null, origin = null
     zoomLabel,
     h('button', { class: 'icon-btn z', type: 'button', 'aria-label': t('viewer.zoom_in'), onclick: () => zoomBy(1.4, undefined, true) }, '+'),
     h('button', { class: 'icon-btn fs-btn', type: 'button', 'aria-label': t('viewer.fullscreen'), onclick: toggleFullscreen }, '⛶'),
-    editBtn, rotBtn, dl, moreBtn);
+    editBtn, rotBtn, galBtn, dl, moreBtn);
   el.append(bar, stage, prev, next, status);
   document.body.append(el);
   document.body.classList.add('viewer-open');
@@ -232,6 +234,7 @@ export async function openViewer(chatId, messageId, single = null, origin = null
     next.hidden = index >= items.length - 1;
     el.classList.toggle('is-image', isImage(f));
     rotBtn.hidden = !isImage(f);
+    galBtn.hidden = !canSaveToGallery() || !(isImage(f) || isVideo(f));
     editBtn.hidden = !isImage(f) || !S.chats.get(chatId)?.can_post;
     clear(stage);
     status.textContent = '';

@@ -32,6 +32,48 @@ public class MainActivity extends BridgeActivity {
 
     static final int REQ_MEDIA = 7101;
 
+    private void galleryResult(String url, boolean ok, String reason) {
+        final String js = "(function(){try{window.__gallerySaved&&window.__gallerySaved(" + org.json.JSONObject.quote(url) + "," + ok + "," + org.json.JSONObject.quote(reason) + ")}catch(e){}})()";
+        runOnUiThread(() -> getBridge().getWebView().evaluateJavascript(js, null));
+    }
+
+    /** Copies a downloaded picture or video into the shared gallery. */
+    private boolean saveMedia(java.io.File src, String name, String mime) throws java.io.IOException {
+        String safe = (name == null || name.isEmpty() ? "file" : name).replaceAll("[\\\\/:*?\"<>|]", "_");
+        String type = (mime != null && !mime.isEmpty()) ? mime : "image/jpeg";
+        boolean video = type.startsWith("video/");
+        if (Build.VERSION.SDK_INT >= 29) {
+            android.content.ContentValues v = new android.content.ContentValues();
+            v.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, safe);
+            v.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, type);
+            v.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, (video ? "Movies/" : "Pictures/") + "Suhbat-dosh");
+            v.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1);
+            Uri base = video ? android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI : android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+            Uri uri = getContentResolver().insert(base, v);
+            if (uri == null) return false;
+            try (java.io.InputStream in = new java.io.FileInputStream(src); java.io.OutputStream out = getContentResolver().openOutputStream(uri)) {
+                if (out == null) return false;
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            }
+            v.clear();
+            v.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0);
+            getContentResolver().update(uri, v, null, null);
+            return true;
+        }
+        java.io.File dir = new java.io.File(android.os.Environment.getExternalStoragePublicDirectory(video ? android.os.Environment.DIRECTORY_MOVIES : android.os.Environment.DIRECTORY_PICTURES), "Suhbat-dosh");
+        if (!dir.isDirectory() && !dir.mkdirs()) return false;
+        java.io.File out = new java.io.File(dir, safe);
+        try (java.io.InputStream in = new java.io.FileInputStream(src); java.io.FileOutputStream os = new java.io.FileOutputStream(out)) {
+            byte[] buf = new byte[65536];
+            int n;
+            while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+        }
+        android.media.MediaScannerConnection.scanFile(this, new String[] { out.getPath() }, new String[] { type }, null);
+        return true;
+    }
+
     private void mediaResult(boolean ok) {
         runOnUiThread(() -> getBridge().getWebView().evaluateJavascript("(function(){try{window.__mediaPerm&&window.__mediaPerm(" + ok + ")}catch(e){}})()", null));
     }
@@ -401,6 +443,26 @@ public class MainActivity extends BridgeActivity {
             prefetchQueue.execute(() -> {
                 try { download(origin, url, name); } catch (Exception ignored) { /* it will be fetched on tap */ }
             });
+        }
+
+        /** A photo or a video into the gallery (Pictures/Suhbat-dosh or Movies/Suhbat-dosh); the page hears the result in window.__gallerySaved(url, ok, reason). */
+        @JavascriptInterface
+        public void saveToGallery(String url, String name, String mime) {
+            if (!ownUrl(url)) return;
+            final String origin = originPref();
+            if (Build.VERSION.SDK_INT < 29 && ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                ActivityCompat.requestPermissions(MainActivity.this, new String[] { Manifest.permission.WRITE_EXTERNAL_STORAGE }, 7102);
+                galleryResult(url, false, "permission");
+                return;
+            }
+            new Thread(() -> {
+                boolean ok = false;
+                try {
+                    java.io.File f = download(origin, url, name);
+                    ok = saveMedia(f, name, mime);
+                } catch (Exception ignored) { /* reported as failed */ }
+                galleryResult(url, ok, ok ? "" : "failed");
+            }).start();
         }
 
         /** Open a received file in the matching app (Word, Excel, PDF ...). Already downloaded: at once. */

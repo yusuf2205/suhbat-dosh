@@ -1,4 +1,5 @@
 import { slowNet, textIdle } from './netquality.js';
+import { addTraffic } from './traffic.js';
 // Upload manager: chunked, resumable, with pause / resume / cancel, retries and a small queue.
 // Sent files survive a reload: the blob and the upload id are kept in IndexedDB and continue where they stopped.
 
@@ -132,6 +133,8 @@ async function sendChunks(t) {
     t.sent = r.data.received;
     t.loaded = t.sent;
     t.attempts = 0;
+    const ty = t.blob?.type || '';
+    addTraffic('tx', ty.startsWith('image/') ? 'photos' : ty.startsWith('video/') ? 'video' : ty.startsWith('audio/') ? 'audio' : 'files', part.size);
     // adapt: a quick part grows the next one, a slow part shrinks it
     const ms = performance.now() - started;
     if (ms < 1500) t.chunk = Math.min(CHUNK_MAX, t.chunk * 2);

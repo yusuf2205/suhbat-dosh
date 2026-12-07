@@ -243,6 +243,7 @@ async function onWs(ev) {
       }
       upsert(c.id, m);
       notify(c, m);
+      import('./gallery.js').then((g) => g.autoSaveIncoming(m, c)).catch(() => {});
       fire('chats');
       if (S.active === c.id) renderHeader();
       break;

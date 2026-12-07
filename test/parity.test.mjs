@@ -117,6 +117,7 @@ test('Saved messages: the #tags of my notes are listed with counts, only mine', 
   await say(a, mine.id, 'купить хлеб #дом');
   await say(a, mine.id, 'позвонить #работа #дом');
   await say(a, mine.id, 'ссылка https://x.y/a#frag');
+  await say(a, mine.id, 'цвет #fbc700 и #fff, номер #12, шапка #2b2b2e');
   const other = (await call(b.cookie, 'POST', '/api/chats/saved')).data.chat;
   await say(b, other.id, 'чужое #секрет');
   const r = (await call(a.cookie, 'GET', '/api/saved/tags')).data;

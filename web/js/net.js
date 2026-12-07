@@ -2,6 +2,7 @@ import { EVENTS, CLIENT_EVENTS } from '/shared/contracts.js';
 import { S, currentTopic, fire } from './state.js';
 import { measure } from './timing.js';
 import { textEnd, textStart } from './netquality.js';
+import { addTraffic } from './traffic.js';
 
 export class ApiError extends Error {
   constructor(status, code) {
@@ -30,6 +31,7 @@ export async function api(method, url, body, opts = {}) {
       headers: Object.keys(headers).length ? headers : undefined,
       body: opts.raw ?? (body !== undefined ? JSON.stringify(body) : undefined),
     });
+    addTraffic('tx', opts.raw ? 'photos' : 'messages', opts.raw ? opts.raw.size || 0 : body !== undefined ? 300 + JSON.stringify(body).length : 300);
   } catch {
     throw new ApiError(0, 'network');
   }
@@ -63,6 +65,7 @@ export function connect() {
   ws.onmessage = (e) => {
     let ev;
     try { ev = JSON.parse(e.data); } catch { return; }
+    addTraffic('rx', 'messages', typeof e.data === 'string' ? e.data.length : 0);
     if (ev.type === 'pong') {
       if (pingAt) measure('ping', performance.now() - pingAt);
       pingAt = 0;
@@ -101,7 +104,9 @@ export function disconnect() {
 /** Returns false when the socket is not open (the caller decides how to react). */
 export function wsSend(obj) {
   if (ws?.readyState !== 1) return false;
-  ws.send(JSON.stringify(obj));
+  const s = JSON.stringify(obj);
+  addTraffic('tx', 'messages', s.length);
+  ws.send(s);
   return true;
 }
 
