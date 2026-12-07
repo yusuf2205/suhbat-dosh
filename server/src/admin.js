@@ -244,7 +244,7 @@ admin.get('/chats', (req, res) => {
       // the last line, so the list reads like a messenger: who wrote what last
       const lm = q.get('SELECT m.text, m.kind, m.import_author, u.name AS author FROM messages m LEFT JOIN users u ON u.id = m.sender_id WHERE m.chat_id = ? ORDER BY m.created_at DESC, m.id DESC LIMIT 1', c.id);
       const label = { image: 'Фото', video: 'Видео', voice: 'Голосовое', audio: 'Аудио', file: 'Файл', call: 'Звонок', location: 'Геопозиция' }[lm?.kind];
-      const last = lm ? { author: lm.import_author || lm.author || '', text: String(lm.text || label || '').slice(0, 120) } : null;
+      const last = lm ? { author: lm.import_author || lm.author || '', text: previewOf(lm, label).slice(0, 120) } : null;
       return {
         last, id: c.id, type: kindOfCopy(c), title, description: c.description, members: c.members, messages: c.messages,
         owner: userRef(c.owner_id ? getUser(c.owner_id) : null), people, last_message_at: c.last_message_at, created_at: c.created_at,
@@ -297,7 +297,7 @@ admin.get('/chats/of/:uid', (req, res) => {
       const label = { image: 'Фото', video: 'Видео', voice: 'Голосовое', audio: 'Аудио', file: 'Файл', call: 'Звонок', location: 'Геопозиция' }[lm?.kind];
       return {
         id: c.id, type, title, members: c.members, messages: c.messages, last_message_at: c.last_message_at,
-        last: lm ? { author: lm.import_author || lm.author || '', text: String(lm.text || label || '').slice(0, 120) } : null,
+        last: lm ? { author: lm.import_author || lm.author || '', text: previewOf(lm, label).slice(0, 120) } : null,
       };
     }),
   });
@@ -365,9 +365,25 @@ function deletedInfo(m) {
   else info.maybe = { author: m.import_author || null, owner: owner ? userRef(getUser(owner)) : null };
   return info;
 }
+/** A shared contact as the administrator sees it: everything known about it, including the number and the account of a person who is a user here
+ *  (the chat itself carries only the name and the id of such a person: nobody's number is handed out to the other side). */
+/** The last message of a chat in the list: a contact reads as its name, not as the JSON it is kept in. */
+function previewOf(lm, label) {
+  if (lm?.kind === 'contact') { try { return `👤 ${JSON.parse(lm.text).name}`; } catch { return '👤 Контакт'; } }
+  return String(lm?.text || label || '');
+}
+function contactOf(m) {
+  if (m.kind !== 'contact') return null;
+  let c; try { c = JSON.parse(m.text); } catch { return null; }
+  if (!c || typeof c !== 'object') return null;
+  const u = Number.isInteger(c.user_id) ? getUser(c.user_id) : null;
+  return { name: String(c.name ?? ''), phone: c.phone ? String(c.phone) : '', user: userRef(u), user_id: u ? u.id : (Number.isInteger(c.user_id) ? c.user_id : null),
+    shared_by_self: !!u && u.id === m.sender_id };
+}
 const adminMessage = (m, history = {}) => {
   const s = m.sender_id ? getUser(m.sender_id) : null;
-  return { ...messageOut(m), sender: userRef(s), edits: history[String(m.id)] || [], mark: q.get('SELECT note, created_at FROM admin_marks WHERE message_id = ?', m.id) || null,
+  const contact = contactOf(m);
+  return { ...messageOut(m), sender: userRef(s), ...(contact ? { contact } : {}), edits: history[String(m.id)] || [], mark: q.get('SELECT note, created_at FROM admin_marks WHERE message_id = ?', m.id) || null,
     ...(m.tg_deleted ? { tg_deleted_info: deletedInfo(m) } : {}) };
 };
 const editHistory = (chatId) => {

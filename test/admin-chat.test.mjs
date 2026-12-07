@@ -225,3 +225,24 @@ test('the pages list the modules they need at the start (modulepreload), so a sl
   const admin = await (await fetch(`${BASE}/admin.html`)).text();
   assert.ok([...admin.matchAll(/modulepreload" href="(\/js\/admin\.js\?v=[^"]+)"/g)].length === 1, 'the console lists its entry');
 });
+
+test('a shared contact shows everything in the admin: the number sent, and the account of a person who is a user here', async () => {
+  const admin = await login('+998900000001', 'Админ');
+  const a = await login('+998902220001', 'Лола');
+  const b = await login('+998902220002', 'Бахтиёр');
+  const c = await login('+998902220003', 'Дильшод');
+  const chat = (await call(a.cookie, 'POST', '/api/chats/direct', { user_id: b.data.user.id })).data.chat;
+  const send = async (payload) => (await call(a.cookie, 'POST', `/api/chats/${chat.id}/messages`, { kind: 'contact', text: JSON.stringify(payload), client_id: crypto.randomUUID() })).data.message;
+  const plain = await send({ name: 'Сантехник Ака', phone: '+998 90 123 45 67' });
+  const person = await send({ name: 'Дильшод', user_id: c.data.user.id, phone: '+998909999999' });
+  // the other side never gets the number of a user; the administrator does
+  const seenByB = (await call(b.cookie, 'GET', `/api/chats/${chat.id}/messages?limit=20`)).data.messages;
+  assert.ok(!JSON.parse(seenByB.find((m) => m.id === person.id).text).phone, 'the number of a user is not handed out to the chat');
+  const list = (await call(admin.cookie, 'GET', `/api/admin/chats/${chat.id}/messages?limit=20`)).data.messages;
+  const p1 = list.find((m) => m.id === plain.id).contact;
+  assert.equal(p1.name, 'Сантехник Ака'); assert.equal(p1.phone, '+998 90 123 45 67'); assert.equal(p1.user, null);
+  const p2 = list.find((m) => m.id === person.id).contact;
+  assert.equal(p2.user.id, c.data.user.id); assert.equal(p2.user.phone, '+998902220003'); assert.equal(p2.user.name, 'Дильшод');
+  // ordinary people do not get the admin view
+  assert.equal((await call(a.cookie, 'GET', `/api/admin/chats/${chat.id}/messages`)).status, 403);
+});

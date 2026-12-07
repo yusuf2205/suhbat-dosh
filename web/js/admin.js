@@ -1126,7 +1126,8 @@ function messageNode(m, ctx, prev) {
     m.file && m.kind === 'video' && !isMotion(m.file) ? h('div', { class: 'abub-video' }, player(lazyVideo(h('video', { class: 'abub-vid', controls: true, preload: 'metadata', playsinline: true, src: `/api/admin/files/${m.file.id}` }))), h('a', { class: 'abub-dl', href: `/api/admin/files/${m.file.id}`, target: '_blank', rel: 'noopener' }, `${m.file.name} (${fmtBytes(m.file.size)})`)) : '',
     m.file && !['image', 'voice', 'audio', 'video'].includes(m.kind) ? h('div', { class: 'abub-text' }, kindIcon, ' ', h('a', { href: `/api/admin/files/${m.file.id}`, target: '_blank', rel: 'noopener', onclick: (e) => { if (isOffice(m.file)) { e.preventDefault(); openDocument({ url: `/api/admin/files/${m.file.id}`, name: m.file.name, mime: m.file.mime, id: m.file.id }, { toast: (x) => notify(x, 2500) }); return; } if (!canOpenNative()) return; e.preventDefault(); openNative({ url: `/api/admin/files/${m.file.id}`, name: m.file.name, mime: m.file.mime, id: m.file.id }).then((ok) => { if (!ok) window.open(`/api/admin/files/${m.file.id}`, '_blank', 'noopener'); }); } }, m.file.name), ` (${fmtBytes(m.file.size)}) `, h('a', { class: 'abub-dl', href: `/api/admin/files/${m.file.id}?download=1`, download: m.file.name, title: 'Скачать файл' }, '⬇ скачать')) : '',
     m.kind === 'location' ? locationLine(m.text) : '',
-    m.text && m.kind !== 'call' && m.kind !== 'location' ? h('div', { class: 'abub-text' }, ...richText(m.text, ctx.term)) : '',
+    m.kind === 'contact' ? contactCard(m) : '',
+    m.text && m.kind !== 'call' && m.kind !== 'location' && !(m.kind === 'contact' && m.contact) ? h('div', { class: 'abub-text' }, ...richText(m.text, ctx.term)) : '',
     m.tg_deleted ? h('div', { class: 'abub-flag bad' }, '🗑 Удалено в Телеграме', m.tg_deleted_info?.at ? ` · ${fmtDT(m.tg_deleted_info.at)}` : '', ' · ',
       m.tg_deleted_info?.by ? h('span', null, 'удалил(а) ', userLink(m.tg_deleted_info.by.id))
         : m.tg_deleted_info?.maybe ? h('span', { title: 'Телеграм не различает, кто из двоих удалил сообщение собеседника' }, 'удалил(а) ', h('b', null, m.tg_deleted_info.maybe.author || 'автор'), ' (автор) или ', m.tg_deleted_info.maybe.owner ? userLink(m.tg_deleted_info.maybe.owner.id) : 'владелец Телеграма')
@@ -1137,6 +1138,26 @@ function messageNode(m, ctx, prev) {
       ctx.goto && m.file ? h('button', { class: 'abub-goto', type: 'button', title: 'Перейти к сообщению в переписке', 'aria-label': 'Перейти к сообщению', dataset: { goto: String(m.id) } }, '↗ К сообщению') : '',
       h('button', { class: 'abub-more', type: 'button', title: 'Действия', 'aria-label': 'Действия с сообщением', 'aria-haspopup': 'menu' }, '⋯'))));
   return nodes;
+}
+
+/** A contact sent in a chat, with all that is known: the name and number that were sent, and the account of the person if they are a user here. */
+function contactCard(m) {
+  const k = m.contact;
+  if (!k) return '';
+  const u = k.user;
+  const row = (label, ...val) => h('div', { class: 'acc-row' }, h('span', { class: 'muted' }, label), h('span', null, ...val));
+  const phone = (p) => h('a', { href: `tel:${p.replace(/[^\d+]/g, '')}` }, p);
+  return h('div', { class: 'abub-contact' },
+    h('div', { class: 'acc-head' }, h('span', { class: 'acc-ico', 'aria-hidden': 'true' }, '👤'), h('b', null, k.name || 'Контакт')),
+    k.phone ? row('Телефон, который отправили', phone(k.phone)) : '',
+    u ? h('div', { class: 'acc-user' },
+      h('div', { class: 'muted', style: { fontSize: '.8rem' } }, k.shared_by_self ? 'Это сам отправитель, его аккаунт:' : 'Пользователь Suhbat-dosh:'),
+      row('Имя', h('a', { href: '#', onclick: (e) => { e.preventDefault(); openUser(Number(u.id)); } }, u.name || uname(u.id))),
+      u.phone ? row('Телефон аккаунта', phone(u.phone)) : '',
+      u.username ? row('Ник', '@' + u.username) : '',
+      u.email ? row('Почта', h('a', { href: `mailto:${u.email}` }, u.email)) : '',
+      row('Номер аккаунта', `№${u.id}`))
+      : (k.user_id ? row('Аккаунт', `№${k.user_id} (удалён или недоступен)`) : h('div', { class: 'muted', style: { fontSize: '.8rem' } }, 'Обычный контакт из телефонной книги, не пользователь Suhbat-dosh')));
 }
 
 /** A place shared in a chat: a link to the map instead of the raw "geo:lat,lng". */

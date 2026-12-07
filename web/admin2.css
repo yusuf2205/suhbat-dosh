@@ -606,3 +606,10 @@ html.adm-locked, html:has(.adlg), html:has(.alb) { overflow: hidden; }
 .afs .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .abub-del { border-style: dashed; opacity: .92; }
 .abub-del .abub-who { font-weight: 700; }
+
+/* a shared contact in the admin chat: the card with everything known about it */
+.abub-contact { display: grid; gap: 4px; min-width: 220px; padding: 6px 2px; }
+.abub-contact .acc-head { display: flex; align-items: center; gap: 8px; font-size: 1.02rem; }
+.abub-contact .acc-ico { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: rgba(127, 127, 127, .18); }
+.abub-contact .acc-row { display: flex; justify-content: space-between; gap: 14px; font-size: .88rem; }
+.abub-contact .acc-user { display: grid; gap: 3px; margin-top: 4px; padding-top: 6px; border-top: 1px dashed rgba(127, 127, 127, .35); }
