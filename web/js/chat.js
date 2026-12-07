@@ -1903,6 +1903,9 @@ function messageMenu(anchor, m) {
   }
   if (m.text && m.kind === 'text') more.push({ icon: 'globe', label: t('msg.translate'), onClick: () => translateMessage(m) });
   items.push({ icon: 'forward', label: t('msg.forward'), onClick: () => openForward(m.album_members || m) });
+  if (m.file && (m.file.mime === 'image/gif' || (m.kind === 'video' && (m.file.size || 0) < 8 * 1048576 && (m.duration || 0) < 30)) && typeof m.id === 'number') {
+    more.push({ icon: 'imgdown', label: t('gif.save'), onClick: () => api('POST', '/api/gifs', { message_id: m.id }).then(() => toast(t('gif.kept'))).catch((e) => toast(errText(e.code))) });
+  }
   if (!isSecret(c) && typeof m.id === 'number' && !c.saved && m.kind !== 'call') {
     // bookmark = a copy in "Saved messages"
     more.push({ icon: 'bookmark', label: t('msg.bookmark'), onClick: async () => {

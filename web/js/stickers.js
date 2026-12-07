@@ -192,6 +192,9 @@ export function openStickerPicker(chatId, onSent, insertText) {
           } }, '✕'),
           h('button', { class: 'stk-add', type: 'button', 'aria-label': t('sets.to_set'), title: t('sets.to_set'), onclick: (e) => addToSet(e.currentTarget, s, close) }, '＋')));
       }
+    } else if (tab === 'gif') {
+      drawGif(close);
+      return;
     } else if (tab === 'emoji') {
       const emojiSets = sets.filter((s) => s.kind === 'emoji');
       if (!emojiSets.length) cells.push(h('p', { class: 'muted' }, t('sets.no_emoji')));
@@ -212,14 +215,46 @@ export function openStickerPicker(chatId, onSent, insertText) {
     grid.replaceChildren(...cells);
   };
 
+  // ---- GIFs: the ones the person keeps, and a search in the outside library (when the site has a key for it)
+  let gifs = null;   // { saved: [{ id, file }], search: bool }
+  let gifTimer = 0; let gifSeq = 0;
+  const gifSend = async (body, close) => {
+    try { const r = await api('POST', `/api/chats/${chatId}/gifs`, { ...body, client_id: uuid() }); onSent?.(r.message); close?.(); } catch (e) { toast(errText(e.code)); }
+  };
+  const gifCell = (src, onPick, extra) => h('div', { class: 'gif-cell', role: 'listitem' },
+    h('button', { class: 'gif-pick', type: 'button', onclick: onPick }, h('img', { src, alt: 'GIF', loading: 'lazy' })), extra || null);
+  const drawGif = async (close) => {
+    if (!gifs) { try { gifs = await api('GET', '/api/gifs'); } catch (e) { toast(errText(e.code)); gifs = { saved: [], search: false }; } if (tab !== 'gif') return; }
+    const box = h('div', { class: 'gif-grid', role: 'list' });
+    const paintSaved = () => box.replaceChildren(...(gifs.saved.length ? gifs.saved.map((g) => gifCell(g.file.url, () => gifSend({ saved_id: g.id }, close),
+      h('button', { class: 'stk-del', type: 'button', 'aria-label': t('common.delete'), onclick: async () => { try { await api('DELETE', `/api/gifs/${g.id}`); gifs.saved = gifs.saved.filter((x) => x.id !== g.id); paintSaved(); } catch (e) { toast(errText(e.code)); } } }, '✕')))
+      : [h('p', { class: 'muted gif-empty' }, t('gif.empty'))]));
+    const search = async (term) => {
+      const seq = ++gifSeq;
+      box.replaceChildren(h('p', { class: 'muted gif-empty' }, t('list.loading')));
+      try {
+        const r = await api('GET', `/api/gifs/search?q=${encodeURIComponent(term)}`);
+        if (seq !== gifSeq) return;
+        box.replaceChildren(...(r.items.length ? r.items.map((it) => gifCell(`/api/gifs/preview/${it.id}`, () => gifSend({ remote_id: it.id }, close),
+          h('button', { class: 'stk-add', type: 'button', 'aria-label': t('gif.keep'), title: t('gif.keep'), onclick: async () => { try { const k = await api('POST', '/api/gifs/from-search', { remote_id: it.id }); gifs.saved.unshift(k.saved); toast(t('gif.kept')); } catch (e) { toast(errText(e.code)); } } }, '＋')))
+          : [h('p', { class: 'muted gif-empty' }, t('gif.none'))]));
+      } catch (e) { if (seq === gifSeq) box.replaceChildren(h('p', { class: 'err' }, errText(e.code))); }
+    };
+    const input = h('input', { class: 'input', type: 'search', placeholder: t('gif.search'), 'aria-label': t('gif.search'), maxLength: 60 });
+    input.addEventListener('input', () => { clearTimeout(gifTimer); gifTimer = setTimeout(() => (input.value.trim() ? search(input.value.trim()) : paintSaved()), 350); });
+    grid.replaceChildren(gifs.search ? input : h('p', { class: 'muted gif-note' }, t('gif.no_search')), box);
+    paintSaved();
+  };
+
   const drawTabs = (close) => {
     const stickerSets = sets.filter((s) => s.kind === 'sticker');
     const hasEmoji = sets.some((s) => s.kind === 'emoji');
-    tabs.replaceChildren(
+    tabs.replaceChildren(...[
       h('button', { class: `chip${tab === 'mine' ? ' on' : ''}`, type: 'button', 'aria-pressed': String(tab === 'mine'), onclick: () => { tab = 'mine'; drawTabs(close); draw(close); } }, t('sets.mine')),
       ...stickerSets.map((s) => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(tab === s.id), onclick: () => { tab = s.id; drawTabs(close); draw(close); } }, s.title)),
+      h('button', { class: 'chip', type: 'button', 'aria-pressed': String(tab === 'gif'), onclick: () => { tab = 'gif'; drawTabs(close); draw(close); } }, 'GIF'),
       hasEmoji || insertText ? h('button', { class: 'chip', type: 'button', 'aria-pressed': String(tab === 'emoji'), onclick: () => { tab = 'emoji'; drawTabs(close); draw(close); } }, `\u{1F642} ${t('sets.emoji')}`) : null,
-    );
+    ].filter(Boolean));
     for (const b of tabs.children) b.classList.toggle('on', b.getAttribute('aria-pressed') === 'true');
   };
 
