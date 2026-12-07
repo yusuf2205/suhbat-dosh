@@ -31,6 +31,35 @@ public class MainActivity extends BridgeActivity {
     }
 
     static final int REQ_MEDIA = 7101;
+    static final int REQ_CONTACTS = 7103;
+
+    private void contactsResult(String json, String reason) {
+        final String js = "(function(){try{window.__contactsLoaded&&window.__contactsLoaded(" + (json == null ? "null" : json) + "," + org.json.JSONObject.quote(reason) + ")}catch(e){}})()";
+        runOnUiThread(() -> getBridge().getWebView().evaluateJavascript(js, null));
+    }
+
+    /** The phone book as [{name, phones: [...]}], grouped by contact. Read on a worker thread; the number is as the person typed it. */
+    private void loadContacts() {
+        new Thread(() -> {
+            try {
+                java.util.LinkedHashMap<String, org.json.JSONObject> byId = new java.util.LinkedHashMap<>();
+                String[] cols = { android.provider.ContactsContract.CommonDataKinds.Phone.CONTACT_ID, android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER };
+                try (android.database.Cursor c = getContentResolver().query(android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI, cols, null, null, null)) {
+                    while (c != null && c.moveToNext() && byId.size() < 5000) {
+                        String id = c.getString(0);
+                        String num = c.getString(2);
+                        if (id == null || num == null) continue;
+                        org.json.JSONObject o = byId.get(id);
+                        if (o == null) { o = new org.json.JSONObject(); o.put("name", c.getString(1) == null ? "" : c.getString(1)); o.put("phones", new org.json.JSONArray()); byId.put(id, o); }
+                        o.getJSONArray("phones").put(num);
+                    }
+                }
+                org.json.JSONArray all = new org.json.JSONArray();
+                for (org.json.JSONObject o : byId.values()) all.put(o);
+                contactsResult(all.toString(), "");
+            } catch (Exception e) { contactsResult(null, "failed"); }
+        }).start();
+    }
 
     private void galleryResult(String url, boolean ok, String reason) {
         final String js = "(function(){try{window.__gallerySaved&&window.__gallerySaved(" + org.json.JSONObject.quote(url) + "," + ok + "," + org.json.JSONObject.quote(reason) + ")}catch(e){}})()";
@@ -84,6 +113,10 @@ public class MainActivity extends BridgeActivity {
             boolean ok = grantResults.length > 0;
             for (int r : grantResults) if (r != PackageManager.PERMISSION_GRANTED) ok = false;
             mediaResult(ok);
+            return;
+        }
+        if (requestCode == REQ_CONTACTS) {
+            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) loadContacts(); else contactsResult(null, "permission");
             return;
         }
         if (requestCode == NearbyBridge.REQ_PERM) { if (nearby != null) nearby.onPermissionResult(grantResults); return; }
@@ -443,6 +476,16 @@ public class MainActivity extends BridgeActivity {
             prefetchQueue.execute(() -> {
                 try { download(origin, url, name); } catch (Exception ignored) { /* it will be fetched on tap */ }
             });
+        }
+
+        /** The phone book for "people from your contacts": asks for the permission once; the page hears the answer in window.__contactsLoaded(list, reason). */
+        @JavascriptInterface
+        public void readContacts() {
+            if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+                runOnUiThread(() -> ActivityCompat.requestPermissions(MainActivity.this, new String[] { Manifest.permission.READ_CONTACTS }, REQ_CONTACTS));
+                return;
+            }
+            loadContacts();
         }
 
         /** A photo or a video into the gallery (Pictures/Suhbat-dosh or Movies/Suhbat-dosh); the page hears the result in window.__gallerySaved(url, ok, reason). */

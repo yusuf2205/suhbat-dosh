@@ -49,6 +49,8 @@ import { translate, translatorReady } from './translate.js';
 import { accountsRouter } from './accounts.js';
 import { extras, wireExtras } from './chatextras.js';
 import { makePasskeys } from './passkeys.js';
+import { makeGifs } from './gifs.js';
+import { phonebook } from './phonebook.js';
 import { personal } from './personal.js';
 import { bridge, bridgeConfigured, bridgeDelete, bridgeDeleteChat, bridgeEdit, bridgeIn, bridgeLocked, bridgeMayDelete, bridgeOut, bridgeTwoWay } from './bridge.js';
 import { forum, wireForum } from './forum.js';
@@ -502,6 +504,8 @@ const passkeys = makePasskeys({ startSession, selfUser, getUser });
 api.use(passkeys.pub);   // signing in with a key of the device: before the session check
 api.use(requireAuth);
 api.use(passkeys.authed);
+api.use(makeGifs({ postMessage, assertCanPost }));
+api.use(phonebook);
 
 // How long people wait, measured on their devices (only durations; see timing.js).
 api.post('/metrics', (req, res) => {

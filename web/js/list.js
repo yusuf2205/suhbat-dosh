@@ -14,6 +14,7 @@ import { openNearby } from './nearby.js';
 import { openScanner } from './scanner.js';
 import { openSaved, setView, barCatalog } from './rail.js';
 import { barIds, openBarEditor } from './navbar.js';
+import { openPhonebook, phonebookAvailable } from './phonebook.js';
 import { folderPicker, openFolders, openGlobalSearch } from './extras.js';
 import { groupCallOf } from './gcall.js';
 import { openSecretByDefault } from './secret.js';
@@ -448,6 +449,7 @@ export function render() {
     for (const c of S.chats.values()) if (c.type === 'direct' && !c.saved && c.peer) seen.set(c.peer.id, c.peer);
     const people = [...seen.values()].filter((u) => !q || `${u.name} ${u.username || ''}`.toLowerCase().includes(q))
       .sort((a, b) => a.name.localeCompare(b.name));
+    if (!q && phonebookAvailable()) listEl.append(h('button', { class: 'ci pb-entry', type: 'button', onclick: openPhonebook }, h('span', { class: 'pb-ico', 'aria-hidden': 'true' }, icon('users', 22)), h('span', { class: 'ci-main' }, h('span', { class: 'ci-title ellipsis' }, t('pb.title')), h('span', { class: 'ci-last ellipsis' }, t('pb.sub')))));
     for (const u of people) listEl.append(personRow(u, () => openPerson(u)));
     const known = new Set(people.map((u) => u.id));
     const others = remote.users.filter((u) => !known.has(u.id));

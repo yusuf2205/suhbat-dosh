@@ -2463,3 +2463,11 @@ html.shot-hidden body { filter: blur(24px) brightness(.6); pointer-events: none;
 .stk-grid > .input[type='search'] { grid-column: 1 / -1; }
 @keyframes gif-in { from { transform: scale(.85); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .gif-cell { animation: none; } }
+
+/* people from the phone book */
+.pb-entry { margin-bottom: 6px; }
+.pb-ico { width: 48px; height: 48px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--brand); color: var(--brand-ink, #2b2b2e); }
+.pb-list { display: grid; gap: 8px; margin-top: 12px; }
+.pb-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 14px; background: var(--surface-2); animation: gif-in .35s cubic-bezier(.3, 1.4, .5, 1) both; }
+.pb-main { flex: 1; min-width: 0; display: grid; }
+@media (prefers-reduced-motion: reduce) { .pb-row { animation: none; } }
