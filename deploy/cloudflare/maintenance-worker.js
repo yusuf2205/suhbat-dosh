@@ -6,8 +6,8 @@
 // (every API call and file). People who open the site get the calm page; an app that is already open shows its own "no connection".
 // WebSocket connections and API calls are passed through untouched; an API call that fails gets a short JSON answer, not a page.
 
-// A public way to reach you (a Telegram link such as https://t.me/yourname, or mailto:...). Empty = no button.
-const CONTACT = '';
+// Public ways to reach you, shown as buttons under the page: [label, link]. An empty list = no buttons.
+const CONTACTS = [['Telegram', 'https://t.me/joseph2205'], ['Email', 'mailto:yusufadilov1996@gmail.com']];
 
 const PAGE = `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Suhbat-dosh</title><meta name="theme-color" content="#fbc700">
@@ -35,7 +35,9 @@ p{margin:0;color:var(--mute)}
 .foot{font-size:13px;color:var(--mute)}
 button{margin-top:14px;font:inherit;font-weight:700;font-size:15px;color:var(--brand-ink);background:var(--brand);border:0;border-radius:12px;padding:11px 24px;cursor:pointer;box-shadow:0 8px 18px -8px #e9a900}
 button:active{transform:scale(.97)}
-a.contact{display:inline-block;margin-top:14px;color:var(--gold);font-weight:700;font-size:15px;text-decoration:none;border:2px solid var(--brand);border-radius:12px;padding:9px 20px}
+.contacts{margin-top:22px;display:flex;flex-wrap:wrap;gap:10px;justify-content:center;align-items:center;font-size:14px;color:var(--mute)}
+.contacts span{flex-basis:100%}
+a.contact{color:var(--gold);font-weight:700;font-size:15px;text-decoration:none;border:2px solid var(--brand);border-radius:12px;padding:8px 20px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important}}
 </style></head><body><main>
 <div class="logo"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 781 781" aria-hidden="true"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffdf0b"/><stop offset="1" stop-color="#fbc700"/></linearGradient></defs><circle cx="390.5" cy="390.5" r="390.5" fill="url(#bg)"/><g fill="#e9a900" opacity=".75" transform="translate(5 7)"><circle cx="288" cy="305" r="45"/><circle cx="475" cy="291" r="59"/><path d="M270 392H577V537H334L270 569Z" opacity="0"/></g><circle cx="288" cy="305" r="45" fill="#2b2b2e"/><circle cx="475" cy="291" r="59" fill="#2b2b2e"/><path d="M271 392H505a72.5 72.5 0 0 1 0 145H334L272 569V537a72.5 72.5 0 0 1-1-145z" fill="#2b2b2e"/><rect x="198" y="392" width="379" height="145" rx="72.5" fill="#2b2b2e"/><path d="M272 520 272 569 336 537Z" fill="#2b2b2e"/><g fill="#0c0c0e" opacity=".55" transform="translate(3 6)"><circle cx="289" cy="465" r="30"/><circle cx="388" cy="465" r="30"/><circle cx="488" cy="465" r="30"/></g><g fill="#f7f9ff"><circle cx="289" cy="465" r="30"/><circle cx="388" cy="465" r="30"/><circle cx="488" cy="465" r="30"/></g></svg></div>
@@ -55,7 +57,7 @@ document.getElementById('b').onclick=chk;
 setInterval(function(){if(--t<=0){t=20;chk()}else f.textContent='Следующая проверка через '+t+' с · Keyingi tekshiruv '+t+' s'},1000);
 </script></body></html>`;
 
-const CONTACT_HTML = CONTACT ? `<div><a class="contact" href="${CONTACT}" rel="noopener">Написать нам · Bizga yozing</a></div>` : '';
+const CONTACT_HTML = CONTACTS.length ? `<div class="contacts"><span>Написать нам · Bizga yozing</span>${CONTACTS.map(([n, u]) => `<a class="contact" href="${u}" rel="noopener">${n}</a>`).join('')}</div>` : '';
 const PAGE_HTML = PAGE.replace('__CONTACT__', CONTACT_HTML);
 
 const DOWN = new Set([502, 503, 504, 520, 521, 522, 523, 524, 525, 526, 530]);
