@@ -1,3 +1,4 @@
+import { slowNet, textIdle } from './netquality.js';
 // Upload manager: chunked, resumable, with pause / resume / cancel, retries and a small queue.
 // Sent files survive a reload: the blob and the upload id are kept in IndexedDB and continue where they stopped.
 
@@ -110,7 +111,9 @@ async function ensureSession(t) {
 
 async function sendChunks(t) {
   while (t.sent < t.size && t.state === 'uploading') {
-    const end = Math.min(t.size, t.sent + t.chunk);
+    await textIdle();   // a message goes first
+    if (t.state !== 'uploading') return;
+    const end = Math.min(t.size, t.sent + (slowNet() ? Math.min(t.chunk, CHUNK_MIN) : t.chunk));   // small parts on a poor connection: a message slips in between
     const part = t.blob.slice(t.sent, end);
     const started = performance.now();
     const base = t.sent;

@@ -44,6 +44,7 @@ import { startCall } from './call.js';
 import { openViewer, openMediaPanel } from './viewer.js';
 import { makeThumb } from './thumbs.js';
 import { prefetch } from './mediacache.js';
+import { slowNet } from './netquality.js';
 import { voiceNode, encodeWave } from './voice.js';
 import { canOpenNative, isOffice, openInSystem, openNative, prefetchNative } from './native.js';
 import { fileIcon } from './fileicons.js';
@@ -1799,8 +1800,8 @@ function buildFileInner(m) {
     }
     blurUnder(img, f);
     // like Telegram: a picture that is on screen is fetched whole in the background, so opening it is instant
-    if (f.thumb && !m.once && !S.chats.get(m.chat_id)?.secret) img.addEventListener('load', () => (window.requestIdleCallback || setTimeout)(() => prefetch(f.url)), { once: true });
-    return h('button', { class: 'media media-btn', type: 'button', 'aria-label': f.name, onclick: open, onpointerdown: () => prefetch(f.url) }, img);
+    if (f.thumb && !m.once && !S.chats.get(m.chat_id)?.secret) img.addEventListener('load', () => (window.requestIdleCallback || setTimeout)(() => { if (!slowNet()) prefetch(f.url); }), { once: true });
+    return h('button', { class: 'media media-btn', type: 'button', 'aria-label': f.name, onclick: open, onpointerdown: () => prefetch(f.url) }, img);   // a tap: the person is about to look, so this one is fetched even on a poor connection
   }
   if (isVideoNote(m)) return videoNoteNode(m);
   if (m.kind === 'video') {

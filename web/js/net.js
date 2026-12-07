@@ -1,6 +1,7 @@
 import { EVENTS, CLIENT_EVENTS } from '/shared/contracts.js';
 import { S, currentTopic, fire } from './state.js';
 import { measure } from './timing.js';
+import { textEnd, textStart } from './netquality.js';
 
 export class ApiError extends Error {
   constructor(status, code) {
@@ -150,6 +151,7 @@ let holdTimer = null;
 export async function flushOutbox() {
   if (flushing) return;
   flushing = true;
+  textStart();
   try {
     for (const item of outbox.all()) {
       // held back on purpose ("take it back" window): wait for it, and keep the order
@@ -176,6 +178,7 @@ export async function flushOutbox() {
     }
   } finally {
     flushing = false;
+    textEnd();
     fire('outbox');
   }
 }
