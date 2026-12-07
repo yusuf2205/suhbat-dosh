@@ -8,6 +8,7 @@ import { HttpError, int, log, now, rateLimit } from './util.js';
 import { emit } from './realtime.js';
 import { getMessage, isEncrypted, memberIds, messageOut, requireMember } from './service.js';
 import { filePath } from './files.js';
+import { applyGlossary } from './aifix.js';
 
 export const transcribe = express.Router();
 const URL_BASE = () => (process.env.WHISPER_URL || 'http://whisper:9000').replace(/\/+$/, '');
@@ -48,7 +49,7 @@ async function runOne(job) {
     if (!r.ok) throw new Error(j.error || `http_${r.status}`);
     const words = (j.words || []).slice(0, 4000).map((w) => [String(w.w).slice(0, 60), Number(w.p)]);
     q.run("UPDATE transcripts SET status = 'done', lang = ?, text = ?, words = ?, model = ?, error = NULL, updated_at = ? WHERE message_id = ?",
-      String(j.language || '').slice(0, 8), String(j.text || '').slice(0, 20000), JSON.stringify(words), String(j.model || '').slice(0, 40), now(), job.messageId);
+      String(j.language || '').slice(0, 8), applyGlossary('transcribe', String(j.language || ''), String(j.text || '').slice(0, 20000)), JSON.stringify(words.map(([w, p]) => [applyGlossary('transcribe', String(j.language || ''), w), p])), String(j.model || '').slice(0, 40), now(), job.messageId);
   } catch (e) {
     log('warn', 'transcription failed', { message: job.messageId, err: String(e.message).slice(0, 120) });
     const code = e.name === 'TimeoutError' ? 'timeout' : /decode/.test(String(e.message)) ? 'decode_failed' : 'unavailable';

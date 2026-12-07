@@ -2,6 +2,7 @@
 // When it is not running, the browser's built-in translator is used where it exists.
 import express from 'express';
 import { HttpError, log, rateLimit } from './util.js';
+import { applyGlossary } from './aifix.js';
 
 export const translate = express.Router();
 const BASE = () => (process.env.TRANSLATE_URL || 'http://translate:5000').replace(/\/+$/, '');
@@ -34,7 +35,7 @@ translate.post('/translate', async (req, res) => {
     });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || `http_${r.status}`);
-    return res.json({ text: String(j.translatedText || ''), from: String(j.detectedLanguage?.language || '') });
+    return res.json({ text: applyGlossary('translate', target, String(j.translatedText || '')), from: String(j.detectedLanguage?.language || '') });
   } catch (e) {
     log('warn', 'translate failed', { err: String(e.message).slice(0, 80) });
     throw new HttpError(502, 'translate_failed');

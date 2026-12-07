@@ -33,6 +33,7 @@ import { openDigestAll } from './digest.js';
 import { openImport } from './import.js';
 import { openStorage } from './storage.js';
 import { openBarEditor } from './navbar.js';
+import { loadConsent, openAiLab, saveConsent } from './aifix.js';
 import { addPasskey, listPasskeys, passkeysSupported, removePasskey } from './passkeys.js';
 import { openQuickManager } from './quick.js';
 import { openDirectory } from './directory.js';
@@ -478,6 +479,7 @@ export function openSettings() {
             row('lock', t('lock.title'), { value: lockEnabled() ? t('lock.on') : t('lock.off'), onclick: () => go(pages.applock) }),
             row('user', t('md.title'), { onclick: () => go(pages.mydata) }),
             row('block', t('settings.blocked'), { value: blockN, onclick: () => go(pages.blocked) }),
+            row('bolt', t('aih.title'), { onclick: () => go(pages.aihelp) }),
             passkeysSupported() && row('key', t('pk.title'), { onclick: () => go(pages.passkeys) }),
             row('devices', t('settings.sessions'), { value: sessN, onclick: () => go(pages.sessions) }),
             row('mail', t('settings.email'), { value: S.me.email || t('settings.email_none'), onclick: () => go(pages.account) })),
@@ -601,6 +603,19 @@ export function openSettings() {
         } catch { /* offline */ }
       };
       return { nodes: [box], after: load };
+    },
+  };
+
+  pages.aihelp = {
+    title: () => t('aih.title'),
+    render() {
+      const box = h('div');
+      const load = async () => {
+        const on = await loadConsent();
+        clear(box).append(group(switchRow(t('aih.switch'), on, async (v, input) => { try { await saveConsent(v); } catch (e) { input.checked = !v; fail(e); } })),
+          S.me.is_admin ? group(row('bolt', t('ailab.title'), { onclick: () => openAiLab() })) : null);
+      };
+      return { nodes: [note(t('aih.hint')), box], after: load };
     },
   };
 

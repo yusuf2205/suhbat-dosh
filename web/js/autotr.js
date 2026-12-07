@@ -5,6 +5,7 @@ import { h } from './dom.js';
 import { t, getLang } from './i18n.js';
 import { S, savePrefs } from './state.js';
 import { api } from './net.js';
+import { fixDialog, sendCorrection } from './aifix.js';
 
 // a chat opened with many messages must not hit the translator with all of them at once
 let running = 0;
@@ -110,7 +111,8 @@ export function applyAutoTr(textEl, text, render) {
   const g = guessLang(text);
   if (g === myLang() || !g) return;   // already in the reader's language: nothing to ask for
   textEl.classList.add('tr-wait');
-  translateText(text).then((out) => {
+  translateText(text).then((out0) => {
+    let out = out0;
     textEl.classList.remove('tr-wait');
     if (!out || out.trim().toLowerCase() === text.trim().toLowerCase()) return;
     let shown = true;
@@ -119,7 +121,15 @@ export function applyAutoTr(textEl, text, render) {
     const label = () => { chip.replaceChildren(`\u{1F310} ${shown ? t('atr.translated_from', { lang: langFrom(g === 'uzc' ? 'uz' : g) }) : t('atr.show_translation')}`); chip.setAttribute('aria-pressed', String(shown)); };
     chip.onclick = () => { shown = !shown; textEl.replaceChildren(render(shown ? out : text)); label(); };
     label();
+    const target = getLang() === 'uz' ? 'uz' : 'ru';
+    const fix = h('button', { class: 'tr-chip tr-fix', type: 'button', 'aria-label': t('aifix.fix_tr'), title: t('aifix.fix_tr') }, '✎');
+    fix.onclick = () => fixDialog({ title: t('aifix.fix_tr'), original: text, text: out, onSave: async (v) => {
+      await sendCorrection({ kind: 'translate', source: text, model_text: out, text: v, lang: target });
+      cache.set(`${target}|${text}`, Promise.resolve(v));   // from now on this message (and the same text elsewhere) shows the better one
+      out = v; if (shown) textEl.replaceChildren(render(v));
+    } });
     textEl.after(chip);
+    chip.after(fix);
   });
 }
 
