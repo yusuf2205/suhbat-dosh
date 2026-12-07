@@ -10,6 +10,10 @@ import { confirmDialog, fmtDay, fmtTime, modal, popMenu, toast } from './ui.js';
 import { cachedBlobUrl, clearAll, usage } from './mediacache.js';
 import { pdfNode } from './pdfview.js';
 import { fileIcon } from './fileicons.js';
+import { clamp, dimOf, fitSize, flight, isDoubleTap, panLimits, pinch, shouldDismiss, shouldSwitch, zoomAt } from './viewermath.js';
+
+const EASE = 'cubic-bezier(.2,.8,.2,1)';
+const GAP = 24;   // between the pictures while they are dragged
 
 // In-app viewer: the chat stays exactly where it was underneath (it is an overlay, not navigation).
 let viewer = null;
@@ -47,7 +51,8 @@ async function loadItems(chatId, aroundId) {
   return [...out.values()].sort((a, b) => a.id - b.id);
 }
 
-export async function openViewer(chatId, messageId, single = null) {
+/** origin: the picture of the chat that was tapped; the viewer opens out of it and, when closed, flies back into it (as in Telegram). */
+export async function openViewer(chatId, messageId, single = null, origin = null) {
   if (viewer) closeViewer(false);
   const first = single || (S.msgs.get(chatId)?.list || []).find((m) => m.id === messageId);
   if (!first?.file) return;
@@ -68,13 +73,13 @@ export async function openViewer(chatId, messageId, single = null) {
   const rotBtn = h('button', { class: 'icon-btn', type: 'button', hidden: true, 'aria-label': t('viewer.rotate'), title: t('viewer.rotate'), onclick: () => { rot = (rot + 90) % 360; apply(); } }, icon('rotate', 22));
   const moreBtn = h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('chat.more'), 'aria-haspopup': 'menu', onclick: () => moreMenu() }, icon('more', 22));
   const bar = h('div', { class: 'viewer-bar' },
-    h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('common.close'), onclick: () => closeViewer(true) }, icon('close', 22)),
+    h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('common.close'), onclick: () => exit() }, icon('close', 22)),
     title,
     h('span', { class: 'grow' }),
     counter,
-    h('button', { class: 'icon-btn z', type: 'button', 'aria-label': t('viewer.zoom_out'), onclick: () => zoomBy(1 / 1.4) }, '−'),
+    h('button', { class: 'icon-btn z', type: 'button', 'aria-label': t('viewer.zoom_out'), onclick: () => zoomBy(1 / 1.4, undefined, true) }, '−'),
     zoomLabel,
-    h('button', { class: 'icon-btn z', type: 'button', 'aria-label': t('viewer.zoom_in'), onclick: () => zoomBy(1.4) }, '+'),
+    h('button', { class: 'icon-btn z', type: 'button', 'aria-label': t('viewer.zoom_in'), onclick: () => zoomBy(1.4, undefined, true) }, '+'),
     h('button', { class: 'icon-btn fs-btn', type: 'button', 'aria-label': t('viewer.fullscreen'), onclick: toggleFullscreen }, '⛶'),
     editBtn, rotBtn, dl, moreBtn);
   el.append(bar, stage, prev, next, status);
@@ -103,10 +108,46 @@ export async function openViewer(chatId, messageId, single = null) {
     zoomLabel.textContent = `${Math.round(scale * 100)}%`;
     el.classList.toggle('zoomed', scale > 1.01);
   }
-  function zoomBy(k) {
-    scale = Math.min(8, Math.max(1, scale * k));
-    if (scale === 1) { tx = 0; ty = 0; }
+  const dur = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 260;
+  const box = () => stage.getBoundingClientRect();
+  const tr = (ms) => (ms ? `transform ${ms}ms ${EASE}` : 'none');
+  /** the picture as it lies on the screen at scale 1 (turned on its side the sides change places) */
+  function onscreen() {
+    const b = box(); const f = items[index].file;
+    const nw = img?.naturalWidth || f.width || origin?.naturalWidth; const nh = img?.naturalHeight || f.height || origin?.naturalHeight;
+    const side = rot % 180 !== 0;
+    const d = side ? fitSize(nw, nh, b.height, b.width) : fitSize(nw, nh, b.width, b.height);
+    return side ? { w: d.h, h: d.w } : d;
+  }
+  const restRect = () => { const b = box(); const d = onscreen(); return { x: b.left + (b.width - d.w) / 2, y: b.top + (b.height - d.h) / 2, w: d.w, h: d.h }; };
+  const rel = (e) => { const b = box(); return { x: e.clientX - b.left - b.width / 2, y: e.clientY - b.top - b.height / 2 }; };
+  function limits() { const o = onscreen(); const b = box(); return panLimits(scale, o.w, o.h, b.width, b.height); }
+  /** back inside the limits, with a glide */
+  function settleView(ms = 200) {
+    if (!img) return;
+    scale = clamp(scale, 1, 8);
+    const L = limits();
+    tx = scale <= 1.01 ? 0 : clamp(tx, -L.x, L.x);
+    ty = scale <= 1.01 ? 0 : clamp(ty, -L.y, L.y);
+    img.style.transition = tr(ms);
     apply();
+    setTimeout(() => { if (img) img.style.transition = ''; }, ms + 30);
+  }
+  /** zoom by a factor around a point (from the centre of the stage); the point under the finger stays where it is */
+  function zoomBy(k, p = { x: 0, y: 0 }, glide = false) {
+    if (!img) return;
+    const s = zoomAt({ scale, tx, ty }, k, rot ? 0 : p.x, rot ? 0 : p.y);
+    scale = s.scale; tx = s.tx; ty = s.ty;
+    const L = limits();
+    tx = scale <= 1.01 ? 0 : clamp(tx, -L.x, L.x);
+    ty = scale <= 1.01 ? 0 : clamp(ty, -L.y, L.y);
+    img.style.transition = glide ? tr(180) : 'none';
+    apply();
+  }
+  function toggleZoom(p) {
+    if (!img) return;
+    if (scale > 1.01) { scale = 1; tx = 0; ty = 0; img.style.transition = tr(dur); apply(); setTimeout(() => { if (img) img.style.transition = ''; }, dur + 30); }
+    else { const s = zoomAt({ scale, tx, ty }, 2.5, rot ? 0 : p.x, rot ? 0 : p.y); scale = s.scale; tx = s.tx; ty = s.ty; const L = limits(); tx = clamp(tx, -L.x, L.x); ty = clamp(ty, -L.y, L.y); img.style.transition = tr(dur); apply(); setTimeout(() => { if (img) img.style.transition = ''; }, dur + 30); }
   }
   // The real full screen is not there on an iPhone, in an Android app or in some browsers: the button then hides everything but itself ("immersive")
   async function toggleFullscreen() {
@@ -181,6 +222,7 @@ export async function openViewer(chatId, messageId, single = null) {
     const m = items[index];
     const f = m.file;
     scale = 1; tx = 0; ty = 0; rot = 0; img = null;
+    pts.clear(); mode = null; g = null; locked = false;
     title.replaceChildren(h('b', null, f.name), h('small', null, `${fmtDay(m.created_at)} ${fmtTime(m.created_at)} · ${formatBytes(f.size)}`));
     counter.textContent = items.length > 1 ? `${index + 1} / ${items.length}` : '';
     dl.href = `${f.url}?dl=1`;
@@ -269,67 +311,225 @@ export async function openViewer(chatId, messageId, single = null) {
         h('a', { class: `btn ${canOpenNative() ? 'secondary' : 'secondary'}`, href: `${f.url}?dl=1`, download: f.name, onclick: (e) => { if (canOpenNative()) { e.preventDefault(); openNative(f); } } }, t('viewer.download')))));
   }
 
-  // ---- gestures: wheel zoom, double-click, drag-to-pan, pinch, swipe between items
+  // ---- gestures, as in Telegram: pinch and double tap zoom into the point touched, a zoomed picture is dragged inside its edges,
+  // a sideways drag turns the page with the neighbours following the finger, a drag down or up pulls the picture away and closes it,
+  // a single tap hides or shows the buttons
+  let lastType = 'mouse';
+  let ghosts = [];
+  let lastTap = null;
+  let tapTimer = 0;
+  let leaving = false;
+  const dim = (k) => { el.style.background = k >= 1 ? '' : `rgba(8, 6, 24, ${(0.94 * k).toFixed(3)})`; bar.style.opacity = k >= 1 ? '' : String(Math.max(0, (k - 0.15) / 0.85)); };
+
   stage.addEventListener('wheel', (e) => {
     if (!img) return;
     e.preventDefault();
-    zoomBy(e.deltaY < 0 ? 1.15 : 1 / 1.15);
+    zoomBy(e.deltaY < 0 ? 1.15 : 1 / 1.15, rel(e));
   }, { passive: false });
-  stage.addEventListener('dblclick', () => {
-    if (!img) return;
-    scale = scale > 1.01 ? 1 : 2.5;
-    if (scale === 1) { tx = 0; ty = 0; }
-    apply();
-  });
-  const pointers = new Map();
-  let pinch0 = 0;
-  let swipeX = null;
+  stage.addEventListener('dblclick', (e) => { if (img && lastType === 'mouse') toggleZoom(rel(e)); });
+
+  function makeGhosts() {
+    if (ghosts.length) return;
+    for (const dir of [-1, 1]) {
+      const n = items[index + dir];
+      if (!n) { ghosts.push({ dir, node: null }); continue; }
+      const node = h('div', { class: 'viewer-ghost' }, (n.file.thumb || isImage(n.file)) ? h('img', { class: n.file.thumb ? 'viewer-img loading' : 'viewer-img', src: n.file.thumb || n.file.url, alt: '', draggable: false }) : null);
+      stage.append(node);
+      ghosts.push({ dir, node });
+    }
+  }
+  const placeGhosts = (dx, ms = 0) => {
+    const W = box().width + GAP;
+    for (const x of ghosts) if (x.node) { x.node.style.transition = tr(ms); x.node.style.transform = `translateX(${dx + x.dir * W}px)`; }
+  };
+
+  const pts = new Map();
+  let mode = null;   // press | pan | pinch | swipe | dismiss | none
+  let g = null;
+  let locked = false;
   stage.addEventListener('pointerdown', (e) => {
-    if (!img) return;
-    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (pointers.size === 2) {
-      const [a, b] = [...pointers.values()];
-      pinch0 = Math.hypot(a.x - b.x, a.y - b.y) / scale;
-    } else {
-      swipeX = e.clientX;
+    lastType = e.pointerType;
+    if (!img || locked || leaving || e.button > 0) return;
+    try { stage.setPointerCapture(e.pointerId); } catch { /* not capturable */ }
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    img.style.transition = 'none';
+    if (pts.size === 2) {
+      if (mode === 'swipe' || mode === 'dismiss') { ghosts.forEach((x) => x.node?.remove()); ghosts = []; dim(1); apply(); }
+      const [p, q] = [...pts.values()]; const bb = box();
+      g = { d0: Math.hypot(p.x - q.x, p.y - q.y), mid0: { x: (p.x + q.x) / 2 - bb.left - bb.width / 2, y: (p.y + q.y) / 2 - bb.top - bb.height / 2 }, start: { scale, tx, ty } };
+      mode = 'pinch';
+    } else if (pts.size === 1) {
+      g = { x0: e.clientX, y0: e.clientY, px: e.clientX, py: e.clientY, pt: performance.now(), vx: 0, vy: 0, moved: false };
+      mode = 'press';
     }
   });
   stage.addEventListener('pointermove', (e) => {
-    if (!img || !pointers.has(e.pointerId)) return;
-    const p = pointers.get(e.pointerId);
-    if (pointers.size === 2) {
-      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      const [a, b] = [...pointers.values()];
-      scale = Math.min(8, Math.max(1, Math.hypot(a.x - b.x, a.y - b.y) / (pinch0 || 1)));
+    const p = pts.get(e.pointerId);
+    if (!p || !img) return;
+    const ddx = e.clientX - p.x; const ddy = e.clientY - p.y;
+    p.x = e.clientX; p.y = e.clientY;
+    if (mode === 'pinch' && pts.size === 2) {
+      const [m, n] = [...pts.values()]; const bb = box();
+      const s = pinch(g.start, g.d0, g.mid0, Math.hypot(m.x - n.x, m.y - n.y), { x: (m.x + n.x) / 2 - bb.left - bb.width / 2, y: (m.y + n.y) / 2 - bb.top - bb.height / 2 });
+      scale = s.scale; tx = s.tx; ty = s.ty;
       apply();
-    } else if (scale > 1.01) {
-      tx += e.clientX - p.x;
-      ty += e.clientY - p.y;
-      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      return;
+    }
+    if (pts.size !== 1 || !g) return;
+    const now = performance.now();
+    const dtm = Math.max(1, now - g.pt);
+    g.vx = 0.6 * g.vx + 0.4 * ((e.clientX - g.px) / dtm);
+    g.vy = 0.6 * g.vy + 0.4 * ((e.clientY - g.py) / dtm);
+    g.px = e.clientX; g.py = e.clientY; g.pt = now;
+    const dx = e.clientX - g.x0; const dy = e.clientY - g.y0;
+    if (mode === 'press') {
+      if (Math.hypot(dx, dy) < 8) return;
+      g.moved = true;
+      if (scale > 1.01) mode = 'pan';
+      else if (e.pointerType === 'mouse') mode = 'none';
+      else if (Math.abs(dx) > Math.abs(dy)) { mode = items.length > 1 ? 'swipe' : 'none'; if (mode === 'swipe') makeGhosts(); }
+      else mode = 'dismiss';
+    }
+    if (mode === 'pan') {
+      const L = limits();
+      tx += ddx * (Math.abs(tx) > L.x && Math.sign(ddx) === Math.sign(tx) ? 0.35 : 1);
+      ty += ddy * (Math.abs(ty) > L.y && Math.sign(ddy) === Math.sign(ty) ? 0.35 : 1);
       apply();
+    } else if (mode === 'swipe') {
+      const edge = (dx > 0 && index === 0) || (dx < 0 && index >= items.length - 1);
+      const x = edge ? dx * 0.3 : dx;
+      img.style.transform = `translate(${x}px, 0)`;
+      placeGhosts(x);
+    } else if (mode === 'dismiss') {
+      const H = box().height;
+      img.style.transform = `translate(${dx * 0.6}px, ${dy}px) scale(${1 - Math.min(Math.abs(dy) / H, 0.5) * 0.2})`;
+      dim(dimOf(dy, H));
     }
   });
-  const up = (e) => {
-    pointers.delete(e.pointerId);
-    if (swipeX !== null && scale <= 1.01 && pointers.size === 0 && e.pointerType === 'touch') {
-      const dx = e.clientX - swipeX;
-      if (Math.abs(dx) > 70) show(index + (dx < 0 ? 1 : -1));
+  function finishSwipe(dx, vx) {
+    const W = box().width + GAP;
+    const dir = dx < 0 ? 1 : -1;
+    const to = index + dir;
+    if (to >= 0 && to < items.length && shouldSwitch(dx, vx, W - GAP)) {
+      locked = true;
+      img.style.transition = tr(dur);
+      img.style.transform = `translate(${-dir * W}px, 0)`;
+      placeGhosts(-dir * W, dur);
+      setTimeout(() => { ghosts = []; show(to); }, dur + 10);
+    } else {
+      img.style.transition = tr(dur);
+      img.style.transform = 'translate(0px, 0px)';
+      placeGhosts(0, dur);
+      setTimeout(() => { ghosts.forEach((x) => x.node?.remove()); ghosts = []; if (img) { img.style.transition = ''; apply(); } }, dur + 30);
     }
-    swipeX = null;
+  }
+  function finishDismiss(dy, vy) {
+    if (shouldDismiss(dy, vy, box().height)) { exit(dy); return; }
+    img.style.transition = tr(dur);
+    el.style.transition = `background ${dur}ms linear`;
+    bar.style.transition = `opacity ${dur}ms`;
+    dim(1);
+    apply();
+    setTimeout(() => { if (img) img.style.transition = ''; el.style.transition = ''; bar.style.transition = ''; }, dur + 30);
+  }
+  const up = (e) => {
+    if (!pts.has(e.pointerId)) return;
+    pts.delete(e.pointerId);
+    if (mode === 'pinch') {
+      if (pts.size < 2) {
+        settleView();
+        const r = [...pts.values()][0];
+        if (r) { g = { x0: r.x, y0: r.y, px: r.x, py: r.y, pt: performance.now(), vx: 0, vy: 0, moved: true }; mode = 'press'; } else { mode = null; g = null; }
+      }
+      return;
+    }
+    if (!g || pts.size) return;
+    const dx = e.clientX - g.x0; const dy = e.clientY - g.y0;
+    if (mode === 'press' && !g.moved && e.type === 'pointerup' && e.pointerType !== 'mouse') {
+      const now = performance.now();
+      if (isDoubleTap(lastTap, now, e.clientX, e.clientY)) { clearTimeout(tapTimer); lastTap = null; toggleZoom(rel(e)); }
+      else {
+        lastTap = { t: now, x: e.clientX, y: e.clientY };
+        clearTimeout(tapTimer);
+        tapTimer = setTimeout(() => { lastTap = null; el.classList.toggle('chrome-off'); }, 280);
+      }
+    } else if (mode === 'pan') settleView();
+    else if (mode === 'swipe') finishSwipe(dx, g.vx);
+    else if (mode === 'dismiss') finishDismiss(dy, g.vy);
+    mode = null; g = null;
   };
   stage.addEventListener('pointerup', up);
   stage.addEventListener('pointercancel', up);
-  stage.addEventListener('click', (e) => { if (e.target === stage && !el.classList.contains('zoomed')) closeViewer(true); });
+  stage.addEventListener('click', (e) => { if (e.target === stage && !el.classList.contains('zoomed') && lastType === 'mouse') exit(); });
+
+  /** closes with a flight: back into the picture of the chat when it is still in sight, else the picture is pulled away and fades */
+  function exit(dragDy = 0) {
+    if (leaving) return;
+    leaving = true;
+    clearTimeout(tapTimer);
+    if (!dur || !img) { closeViewer(true); return; }
+    const o = origin?.isConnected && items[index]?.id === first.id && !rot ? origin.getBoundingClientRect() : null;
+    const seen = o && o.width > 0 && o.height > 0 && o.bottom > 0 && o.top < innerHeight && o.right > 0 && o.left < innerWidth;
+    el.style.transition = `background ${dur}ms linear`;
+    el.style.background = 'rgba(8, 6, 24, 0)';
+    bar.style.transition = 'opacity .15s'; bar.style.opacity = '0';
+    img.style.transition = `transform ${dur}ms ${EASE}, clip-path ${dur}ms ${EASE}, opacity ${dur}ms linear`;
+    if (seen && scale <= 1.01) {
+      const fl = flight(o, restRect());
+      img.style.clipPath = 'inset(0px)';
+      void img.offsetWidth;
+      img.style.transform = `translate(${fl.dx}px, ${fl.dy}px) scale(${fl.s})`;
+      img.style.clipPath = `inset(${fl.cropY}px ${fl.cropX}px)`;
+    } else {
+      img.style.transform = `translate(${tx}px, ${dragDy ? Math.sign(dragDy) * box().height * 0.5 : ty}px) scale(${dragDy ? 0.8 : 0.94})`;
+      img.style.opacity = '0';
+    }
+    setTimeout(() => closeViewer(true), dur + 20);
+  }
+
+  /** the opening flight: the picture grows out of the tapped one (cropped like the chat shows it) to its place in the viewer */
+  function enter() {
+    const f0 = first.file;
+    // the server may not know the size of a picture: the thumbnail of the chat has the same proportions
+    const nw = f0.width || origin?.naturalWidth; const nh = f0.height || origin?.naturalHeight;
+    if (!dur || !origin?.isConnected || !img || !isImage(f0) || !(nw > 0 && nh > 0)) return;
+    const o = origin.getBoundingClientRect();
+    if (!(o.width > 0 && o.height > 0)) return;
+    const b = box();
+    const d = fitSize(nw, nh, b.width, b.height);
+    const fl = flight(o, { x: b.left + (b.width - d.w) / 2, y: b.top + (b.height - d.h) / 2, w: d.w, h: d.h });
+    el.style.animation = 'none';
+    el.style.background = 'rgba(8, 6, 24, 0)';
+    bar.style.opacity = '0';
+    img.classList.remove('loading');
+    img.style.width = `${d.w}px`; img.style.height = `${d.h}px`;
+    img.style.transition = 'none';
+    img.style.transform = `translate(${fl.dx}px, ${fl.dy}px) scale(${fl.s})`;
+    img.style.clipPath = `inset(${fl.cropY}px ${fl.cropX}px)`;
+    origin.style.visibility = 'hidden';
+    void img.offsetWidth;
+    el.style.transition = `background ${dur}ms linear`;
+    el.style.background = '';
+    bar.style.transition = `opacity ${dur}ms`;
+    bar.style.opacity = '';
+    img.style.transition = `transform ${dur}ms ${EASE}, clip-path ${dur}ms ${EASE}`;
+    img.style.transform = 'translate(0px, 0px) rotate(0deg) scale(1)';
+    img.style.clipPath = 'inset(0px)';
+    setTimeout(() => {
+      el.style.transition = ''; el.style.animation = ''; bar.style.transition = '';
+      if (img) { img.style.transition = ''; img.style.clipPath = ''; img.style.width = ''; img.style.height = ''; }
+    }, dur + 40);
+  }
 
   prev.onclick = () => show(index - 1);
   next.onclick = () => show(index + 1);
   const onKey = (e) => {
-    if (e.key === 'Escape') { e.stopPropagation(); if (el.classList.contains('immersive')) el.classList.remove('immersive'); else closeViewer(true); }
+    if (e.key === 'Escape') { e.stopPropagation(); if (el.classList.contains('immersive')) el.classList.remove('immersive'); else exit(); }
     else if (e.key === 'ArrowLeft') show(index - 1);
     else if (e.key === 'ArrowRight') show(index + 1);
     else if (e.key === '+' || e.key === '=') zoomBy(1.4);
     else if (e.key === '-') zoomBy(1 / 1.4);
-    else if (e.key === '0') { scale = 1; tx = 0; ty = 0; apply(); }
+    else if (e.key === '0') { scale = 1; tx = 0; ty = 0; if (img) img.style.transition = ''; apply(); }
     else if (e.key.toLowerCase() === 'f') toggleFullscreen();
   };
   document.addEventListener('keydown', onKey, true);
@@ -341,12 +541,16 @@ export async function openViewer(chatId, messageId, single = null) {
       closeLayer(layer);
       if (document.fullscreenElement) document.exitFullscreen?.();
       blobs.forEach((u) => URL.revokeObjectURL(u));
+      clearTimeout(tapTimer);
+      if (origin) origin.style.visibility = '';
       el.remove();
       document.body.classList.remove('viewer-open');
     },
   };
 
-  await show(0);
+  const first_ = show(0);
+  enter();
+  await first_;
   if (mediaKind) {
     items = await loadItems(chatId, first.id);
     const i = items.findIndex((x) => x.id === first.id);

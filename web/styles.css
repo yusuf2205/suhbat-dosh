@@ -2408,3 +2408,11 @@ html.shot-hidden body { filter: blur(24px) brightness(.6); pointer-events: none;
 .geo-card.geo-map { display: grid; gap: 4px; padding: 0; background: none; cursor: default; }
 .geo-cap { font-size: .78rem; }
 .abub-geo { display: grid; gap: 4px; max-width: 480px; }
+
+/* ---- photo viewer, as in Telegram: the neighbours follow the finger, a tap hides the buttons */
+.viewer-ghost { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; will-change: transform; }
+.viewer-img { will-change: transform; -webkit-touch-callout: none; }
+.viewer-bar, .viewer-status { transition: opacity .2s; }
+.viewer-nav { transition: background .2s, opacity .2s; }
+.viewer.chrome-off .viewer-bar, .viewer.chrome-off .viewer-nav, .viewer.chrome-off .viewer-status { opacity: 0; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .viewer-img, .viewer-ghost { transition: none !important; } }

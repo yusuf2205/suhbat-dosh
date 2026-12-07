@@ -1714,7 +1714,7 @@ function albumNode(host) {
       blurUnder(img, f);
       body = img;
     }
-    return h('button', { class: `malb-t${real ? '' : ' pend'}`, type: 'button', 'aria-label': f.name, disabled: !real, onclick: () => openViewer(x.chat_id, x.id) },
+    return h('button', { class: `malb-t${real ? '' : ' pend'}`, type: 'button', 'aria-label': f.name, disabled: !real, onclick: (e) => openViewer(x.chat_id, x.id, null, e.currentTarget.querySelector('img')) },
       body, i === shown.length - 1 && more > 0 ? h('span', { class: 'malb-more' }, `+${more}`) : null);
   });
   return h('div', { class: `malb malb-n${shown.length}`, role: 'group', 'aria-label': t('album.title', { n: all.length }) }, tiles);
@@ -1746,7 +1746,7 @@ function blurUnder(el, f) {
 function buildFileInner(m) {
   if (m.upload) return uploadCard(m);
   const f = m.file;
-  const open = () => openViewer(m.chat_id, m.id);
+  const open = (e) => openViewer(m.chat_id, m.id, null, e?.currentTarget?.querySelector?.('img') || null);
   const ratio = f.width && f.height ? `${f.width} / ${f.height}` : null;
   if (m.kind === 'image') {
     const img = h('img', { src: f.thumb || f.url, alt: f.name, loading: 'lazy', draggable: false });
