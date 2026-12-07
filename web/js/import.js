@@ -158,7 +158,7 @@ export function openImport() {
     try {
       for (const p of picks) {
         if (ctl.stop) break;
-        last = await importChat(p.c, { meName: p.me, withMedia, files: fileIndex.files, maxBytes: S.cfg?.max_upload_bytes || 2048 * 1024 * 1024 }, ui, ctl) || last;
+        last = await importChat(p.c, { meName: p.me, withMedia, files: fileIndex.files, maxBytes: S.cfg?.max_upload_bytes || 5120 * 1024 * 1024 }, ui, ctl) || last;
       }
     } catch (e) {
       toast(errText(e.code));

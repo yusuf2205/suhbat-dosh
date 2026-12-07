@@ -1,4 +1,4 @@
-// The limit of one file is 2 GB (parts are resumable, so big files are fine): an upload of 1.5 GB is accepted, 3 GB is refused, and the config tells the clients.
+// The limit of one file is 5 GB (parts are resumable, so big files are fine): an upload of 4 GB is accepted, 6 GB is refused, and the config tells the clients.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -23,15 +23,15 @@ async function call(cookie, method, url, body) {
   return { status: r.status, data: await r.json().catch(() => ({})), cookie: (r.headers.get('set-cookie') || '').split(';')[0] };
 }
 
-test('2 GB per file', async () => {
+test('5 GB per file', async () => {
   const a = await call('', 'POST', '/api/auth/register', { name: 'big_a', username: 'big_a', password: 'longenough1' });
   const b = await call('', 'POST', '/api/auth/register', { name: 'big_b', username: 'big_b', password: 'longenough1' });
   const chat = (await call(a.cookie, 'POST', '/api/chats/direct', { user_id: b.data.user.id })).data.chat;
-  assert.equal((await call(a.cookie, 'GET', '/api/config')).data.max_upload_bytes, 2048 * 1024 * 1024);
-  const ok = await call(a.cookie, 'POST', `/api/chats/${chat.id}/uploads`, { name: 'film.mp4', size: 1536 * 1024 * 1024, client_id: 'big-upload-0001' });
+  assert.equal((await call(a.cookie, 'GET', '/api/config')).data.max_upload_bytes, 5120 * 1024 * 1024);
+  const ok = await call(a.cookie, 'POST', `/api/chats/${chat.id}/uploads`, { name: 'film.mp4', size: 4 * 1024 * 1024 * 1024, client_id: 'big-upload-0001' });
   assert.equal(ok.status, 201);
   assert.equal(ok.data.received, 0);
-  const tooBig = await call(a.cookie, 'POST', `/api/chats/${chat.id}/uploads`, { name: 'huge.mkv', size: 3 * 1024 * 1024 * 1024, client_id: 'big-upload-0002' });
+  const tooBig = await call(a.cookie, 'POST', `/api/chats/${chat.id}/uploads`, { name: 'huge.mkv', size: 6 * 1024 * 1024 * 1024, client_id: 'big-upload-0002' });
   assert.equal(tooBig.status, 400);
   await call(a.cookie, 'DELETE', `/api/uploads/${ok.data.upload_id}`);
 });

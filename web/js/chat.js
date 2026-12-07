@@ -63,7 +63,7 @@ import {
 
 let root; // .main element
 let view = null; // refs to the persistent chat DOM
-let cfg = { max_upload_bytes: 2048 * 1024 * 1024 };
+let cfg = { max_upload_bytes: 5120 * 1024 * 1024 };
 /** The size limit of a file as a person reads it: "2 GB", "500 MB". */
 const limitText = () => {
   const mb = Math.round(cfg.max_upload_bytes / 1048576);

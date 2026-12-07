@@ -56,7 +56,7 @@ export const config = {
   otpTtlMs: 5 * 60 * 1000,
   otpMaxAttempts: 5,
   registrationOpen: bool(env.REGISTRATION_OPEN, true),
-  maxUploadBytes: (Number(env.MAX_UPLOAD_MB) || 2048) * 1024 * 1024,
+  maxUploadBytes: (Number(env.MAX_UPLOAD_MB) || 5120) * 1024 * 1024,
   cookieSecure: bool(env.COOKIE_SECURE, production),
   trustProxy: bool(env.TRUST_PROXY, false),
   sessionTtlMs: 365 * 24 * 3600 * 1000,
