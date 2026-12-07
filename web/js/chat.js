@@ -406,6 +406,7 @@ function buildView() {
     rows: 1, placeholder: t('chat.placeholder'), 'aria-label': t('chat.placeholder'), maxLength: LIMITS.TEXT_MAX,
     enterKeyHint: 'send',
   });
+  ta.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.code === 'KeyP') { e.preventDefault(); wrapSpoiler(); } });
   const fileInput = h('input', { type: 'file', multiple: true, class: 'sr', tabIndex: -1, onchange: () => {
     attachFiles(S.active, [...fileInput.files]);
     fileInput.value = '';
@@ -699,6 +700,7 @@ function renderComposer() {
       { label: t('sc.title'), onClick: async () => { const chatId = S.active; const f = await scanDocument(); if (f) attachFiles(chatId, [f]); } },
       { label: t('attach.contact'), onClick: () => openContactShare(S.active, (m) => upsert(S.active, m)) },
       ...(featureOn('stickers') ? [{ label: t('stk.title'), onClick: () => openStickerPicker(S.active, (m) => upsert(S.active, m), (txt) => insertAtCursor(txt)) }] : []),
+      { label: t('fmt.spoiler'), onClick: wrapSpoiler },
       { label: t('poll.new'), onClick: () => openPollCreate(S.active) },
       ...(featureOn('events') ? [{ label: t('ev.new'), onClick: () => openEventCreate(S.active) }] : []),
       ...(featureOn('mini') ? [{ label: t('mini.new'), onClick: () => openMiniCreate(S.active) }] : []),
@@ -2048,6 +2050,26 @@ function emojiPicker(anchor) {
   }
   popMenu(anchor, rows);
 }
+
+/** The selected words (or the whole text) become a spoiler: ||like this||. */
+function wrapSpoiler() {
+  const ta = view?.ta;
+  if (!ta) return;
+  let s = ta.selectionStart ?? 0;
+  let e = ta.selectionEnd ?? s;
+  if (s === e) { s = 0; e = ta.value.length; }
+  const inner = ta.value.slice(s, e);
+  if (!inner.trim()) return;
+  const wrapped = /^\|\|[\s\S]*\|\|$/.test(inner) ? inner.slice(2, -2) : `||${inner}||`;
+  ta.value = ta.value.slice(0, s) + wrapped + ta.value.slice(e);
+  ta.selectionStart = s;
+  ta.selectionEnd = s + wrapped.length;
+  ta.dispatchEvent(new Event('input', { bubbles: true }));
+  ta.focus();
+}
+
+// a tapped #hashtag searches this chat for it
+document.addEventListener('suhbat:hashtag', (e) => { if (S.active) openChatSearch(S.active, e.detail.tag); });
 
 function insertAtCursor(text) {
   const ta = view?.ta;

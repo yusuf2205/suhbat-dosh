@@ -2416,3 +2416,10 @@ html.shot-hidden body { filter: blur(24px) brightness(.6); pointer-events: none;
 .viewer-nav { transition: background .2s, opacity .2s; }
 .viewer.chrome-off .viewer-bar, .viewer.chrome-off .viewer-nav, .viewer.chrome-off .viewer-status { opacity: 0; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .viewer-img, .viewer-ghost { transition: none !important; } }
+
+/* spoiler: hidden until tapped; hashtag */
+.spoiler { border-radius: 4px; cursor: pointer; background: color-mix(in srgb, currentColor 22%, transparent); color: transparent; user-select: none; transition: background .25s, color .25s; }
+.spoiler * { color: transparent !important; pointer-events: none; }
+.spoiler.open { background: transparent; color: inherit; cursor: auto; user-select: text; }
+.spoiler.open * { color: inherit !important; pointer-events: auto; }
+.text a.hashtag { font-weight: 600; text-decoration: none; }

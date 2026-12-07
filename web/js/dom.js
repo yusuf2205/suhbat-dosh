@@ -69,7 +69,7 @@ export function clear(el) {
   return el;
 }
 
-const TOKEN_RE = /\b(?:https?:\/\/|www\.)[^\s<>"']+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+|\B@[A-Za-z]\w{3,31}\b|\+?\d[\d\s().-]{7,18}\d/gi;
+const TOKEN_RE = /\b(?:https?:\/\/|www\.)[^\s<>"']+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+|\B@[A-Za-z]\w{3,31}\b|\+?\d[\d\s().-]{7,18}\d|(?<![\w#&/])#[\p{L}\p{N}_]{2,64}/giu;
 const rel = 'noopener noreferrer nofollow';
 const viaShell = (href) => (e) => {
   const n = window.SuhbatNative;
@@ -96,8 +96,25 @@ function expandEmoji(parts) {
 
 /** Turn plain text into nodes: links, e-mail addresses and phone numbers become tappable. */
 export function linkify(text) {
-  return expandEmoji(linkifyRaw(text));
+  // ||hidden text||: a spoiler, shown when tapped
+  if (!text.includes('||')) return expandEmoji(linkifyRaw(text));
+  const out = [];
+  let last = 0;
+  for (const m of text.matchAll(/\|\|(?=\S)([\s\S]*?\S)\|\|/g)) {
+    if (m.index > last) out.push(...expandEmoji(linkifyRaw(text.slice(last, m.index))));
+    const sp = h('span', { class: 'spoiler', role: 'button', tabindex: 0, 'aria-label': 'spoiler' }, ...expandEmoji(linkifyRaw(m[1])));
+    const open = (e) => { if (!sp.classList.contains('open')) { e.preventDefault(); e.stopPropagation(); sp.classList.add('open'); sp.removeAttribute('role'); } };
+    sp.addEventListener('click', open, true);
+    sp.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') open(e); });
+    out.push(sp);
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) out.push(...expandEmoji(linkifyRaw(text.slice(last))));
+  return out;
 }
+
+/** A text for places that cannot hide anything (list previews, notifications): the spoiler becomes blocks. */
+export const hideSpoilers = (text) => String(text || '').replace(/\|\|(?=\S)([\s\S]*?\S)\|\|/g, (_, s) => '\u2588'.repeat(Math.min(6, s.length)));
 
 function linkifyRaw(text) {
   const out = [];
@@ -111,6 +128,11 @@ function linkifyRaw(text) {
     if (/^(https?:\/\/|www\.)/i.test(tok)) {
       const href = /^www\./i.test(tok) ? `https://${tok}` : tok;
       node = h('a', { href, target: '_blank', rel, onclick: viaShell(href) }, tok);
+    } else if (tok.startsWith('#')) {
+      node = h('a', { href: '#', class: 'hashtag', onclick: (e) => {
+        e.preventDefault();
+        document.dispatchEvent(new CustomEvent('suhbat:hashtag', { detail: { tag: tok } }));
+      } }, tok);
     } else if (tok.startsWith('@')) {
       // @username: a person here, or else a profile in Telegram (share.js decides)
       node = h('a', { href: `https://t.me/${tok.slice(1)}`, class: 'mention', rel, target: '_blank', onclick: (e) => {

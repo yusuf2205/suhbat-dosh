@@ -293,7 +293,7 @@ function editChat(chat, redraw) {
 }
 
 // ---------------------------------------------------------------- in-chat search / forward / join
-export function openChatSearch(chatId) {
+export function openChatSearch(chatId, preset = '') {
   const results = h('div', { role: 'list' });
   const input = h('input', { class: 'input', type: 'search', placeholder: t('chat.search_ph'), 'aria-label': t('chat.search_ph') });
   const m = modal({ title: t('chat.search'), body: [input, results] });
@@ -316,6 +316,7 @@ export function openChatSearch(chatId) {
     if (term.length < 2) return;
     try { await page(term, 0); } catch (e) { fail(e); }
   }, 250));
+  if (preset) { input.value = preset; input.dispatchEvent(new Event('input')); }
   input.focus();
 }
 

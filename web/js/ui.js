@@ -1,6 +1,6 @@
 import { icon } from './icons.js';
 import { closeLayer, openLayer } from './backnav.js';
-import { h, clear, stripCustomEmoji } from './dom.js';
+import { h, clear, stripCustomEmoji, hideSpoilers } from './dom.js';
 import { t, locale } from './i18n.js';
 import { S } from './state.js';
 
@@ -220,7 +220,7 @@ export function previewText(m) {
   if (m.kind === 'note') return `📝 ${m.text}`;
   if (m.kind === 'location') return `📍 ${t('msg.location')}`;
   if (m.kind === 'contact') { try { return `👤 ${JSON.parse(m.text).name}`; } catch { return `👤 ${t('msg.contact')}`; } }
-  if (m.text) return stripCustomEmoji(m.text);
+  if (m.text) return hideSpoilers(stripCustomEmoji(m.text));
   const map = { image: `🖼 ${t('msg.photo')}`, video: `🎬 ${t('msg.video')}`, audio: `🎵 ${t('msg.audio')}`, voice: `🎤 ${t('msg.voice')}`, file: `${m.file?.name || t('msg.file')}` };
   return map[m.kind] || '';
 }
