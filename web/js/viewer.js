@@ -7,7 +7,7 @@ import { S } from './state.js';
 import { api } from './net.js';
 import { icon } from './icons.js';
 import { confirmDialog, fmtDay, fmtTime, modal, popMenu, toast } from './ui.js';
-import { cachedBlobUrl, clearAll, usage } from './mediacache.js';
+import { cachedBlobUrl, clearAll, prefetch, usage } from './mediacache.js';
 import { pdfNode } from './pdfview.js';
 import { fileIcon } from './fileicons.js';
 import { clamp, dimOf, fitSize, flight, isDoubleTap, panLimits, pinch, shouldDismiss, shouldSwitch, zoomAt } from './viewermath.js';
@@ -246,12 +246,10 @@ export async function openViewer(chatId, messageId, single = null, origin = null
         const blobUrl = await cachedBlobUrl(f.url).catch(() => null);
         const src = blobUrl || f.url;
         if (blobUrl) blobs.push(blobUrl);
-        await new Promise((res, rej) => {
-          const pre = new Image();
-          pre.onload = res;
-          pre.onerror = rej;
-          pre.src = src;
-        });
+        // decode off-screen first, so the swap is one frame with no flash
+        const pre = new Image();
+        pre.src = src;
+        await pre.decode();
         if (my !== token) return;
         im.src = src;
         im.classList.remove('loading');
@@ -260,7 +258,11 @@ export async function openViewer(chatId, messageId, single = null, origin = null
         if (my === token) fail(m);
       }
       // warm the neighbours' previews
-      for (const n of [items[index - 1], items[index + 1]]) if (n?.file.thumb) new Image().src = n.file.thumb;
+      for (const n of [items[index + 1], items[index - 1], items[index + 2]]) {
+        if (!n || !isImage(n.file)) continue;
+        if (n.file.thumb) new Image().src = n.file.thumb;
+        prefetch(n.file.url);   // the next picture is already on the device when it is swiped to
+      }
       apply();
       return;
     }

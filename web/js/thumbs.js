@@ -1,8 +1,8 @@
 // Thumbnails / video posters are produced on the sender's device and uploaded next to the file.
-const MAX = 360;
+const MAX = 640;
 
 function toBlob(canvas) {
-  return new Promise((res) => canvas.toBlob((b) => res(b), 'image/jpeg', 0.72));
+  return new Promise((res) => canvas.toBlob((b) => res(b), 'image/jpeg', 0.8));
 }
 
 function draw(source, w, h, max = MAX) {

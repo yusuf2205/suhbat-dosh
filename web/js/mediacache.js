@@ -38,6 +38,27 @@ export async function cachedBlobUrl(url, { signal } = {}) {
   return URL.createObjectURL(await res.blob());
 }
 
+/** Fetch a file into the device cache ahead of time (nothing is shown); resolves when it is there. */
+const warming = new Map();
+export function prefetch(url) {
+  if (!supported() || !url) return Promise.resolve();
+  if (warming.has(url)) return warming.get(url);
+  const p = (async () => {
+    const c = await caches.open(NAME);
+    if (await c.match(url)) return;
+    const net = await fetch(url, { credentials: 'same-origin' });
+    if (!net.ok) return;
+    const len = Number(net.headers.get('content-length') || 0);
+    if (len && len > MAX_ITEM) { net.body?.cancel?.(); return; }
+    await c.put(url, net.clone());
+    const idx = readIndex();
+    idx[url] = [Date.now(), len || 0];
+    writeIndex(idx);
+  })().catch(() => {}).finally(() => setTimeout(() => warming.delete(url), 60_000));
+  warming.set(url, p);
+  return p;
+}
+
 /** Drop old entries, then least-recently-used ones until under the size limit. */
 export async function prune() {
   if (!supported()) return;
