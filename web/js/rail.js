@@ -80,6 +80,17 @@ function tools() {
   ].filter((x) => featureOn(x.id));
 }
 
+/** Every place that can stand in the bottom bar of the phone (and in the rail): the four main ones and all the tools. */
+export function barCatalog() {
+  return [
+    { id: 'messages', ico: 'chat', label: t('nav.messages'), view: 'chats', onclick: () => setView('chats') },
+    { id: 'calls', ico: 'phone', label: t('nav.calls'), view: 'calls', onclick: () => setView('calls') },
+    { id: 'contacts', ico: 'users', label: t('nav.contacts'), view: 'contacts', onclick: () => setView('contacts') },
+    { id: 'saved', ico: 'bookmark', label: t('nav.saved'), onclick: openSaved },
+    ...tools().map((x) => (x.id === 'archive' ? { ...x, view: 'archive' } : x)),
+  ];
+}
+
 function togglePin(id) {
   const cur = pins().slice();
   const i = cur.indexOf(id);

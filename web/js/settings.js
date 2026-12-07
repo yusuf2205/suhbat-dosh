@@ -32,6 +32,7 @@ import { focusSummary, openFocus } from './focus.js';
 import { openDigestAll } from './digest.js';
 import { openImport } from './import.js';
 import { openStorage } from './storage.js';
+import { openBarEditor } from './navbar.js';
 import { openQuickManager } from './quick.js';
 import { openDirectory } from './directory.js';
 import { openAccounts } from './accounts.js';
@@ -702,6 +703,7 @@ export function openSettings() {
             ),
           heading(t('st.sec_data')),
           group(
+            row('apps', t('navbar.title'), { onclick: () => { m.close(); openBarEditor(); } }),
             featureOn('storage') && row('disk', t('st.storage'), { onclick: () => { m.close(); openStorage(); } }),
             row('mic', t('mc.title'), { hint: t('mc.row_hint'), onclick: () => { m.close(); openMediaCheck(); } }),
             row('download', t('dl.title'), { onclick: () => go(pages.transfers) }),

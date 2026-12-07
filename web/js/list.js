@@ -12,7 +12,8 @@ import { icon } from './icons.js';
 import { openInfo, openNewChat, openNewGroup, openSettings } from './dialogs.js';
 import { openNearby } from './nearby.js';
 import { openScanner } from './scanner.js';
-import { openSaved, setView } from './rail.js';
+import { openSaved, setView, barCatalog } from './rail.js';
+import { barIds, openBarEditor } from './navbar.js';
 import { folderPicker, openFolders, openGlobalSearch } from './extras.js';
 import { groupCallOf } from './gcall.js';
 import { openSecretByDefault } from './secret.js';
@@ -116,12 +117,10 @@ export function mount(sidebar) {
   listEl.addEventListener('keydown', listKeys);
   listEl.addEventListener('scroll', onListScroll, { passive: true });
 
-  const nav = h('nav', { class: 'bottomnav', 'aria-label': t('app.name') },
-    navBtn('chat', t('nav.messages'), () => setView('chats'), 'chats'),
-    navBtn('phone', t('nav.calls'), () => setView('calls'), 'calls'),
-    navBtn('users', t('nav.contacts'), () => setView('contacts'), 'contacts'),
-    navBtn('wifi', t('nb.title'), () => openNearby()),
-    navBtn('settings', t('nav.settings'), openSettings));
+  const nav = h('nav', { class: 'bottomnav', 'aria-label': t('app.name') });
+  navEl = nav;
+  drawNav();
+  holdToEdit(nav);
 
   greetEl = h('div', { class: 'greet' }, h('span', { class: 'greet-hi' }), h('b', { class: 'greet-main' }), h('span', { class: 'greet-sub' }));
   const searchBox = h('div', { class: 'search' }, icon('search', 18), searchInput);
@@ -136,6 +135,7 @@ export function mount(sidebar) {
     wired = true;
     swipeTabs(listEl);
     on('chats', render);
+    on('navbar', () => { drawNav(); render(); });
     on('tasks', render);
     on('folders', () => { drawTabs(); render(); });
     on('gcalls', render);
@@ -150,6 +150,36 @@ export function mount(sidebar) {
   }
   renderNet();
   render();
+}
+
+let navEl = null;
+/** The bottom bar: the places the person has chosen (a long press on it opens the editor). */
+export function drawNav() {
+  if (!navEl) return;
+  const cat = new Map(barCatalog().map((x) => [x.id, x]));
+  const ids = barIds().filter((id) => cat.has(id));
+  navEl.style.setProperty('--nb-n', String(ids.length));
+  clear(navEl).append(...ids.map((id) => {
+    const x = cat.get(id);
+    const b = navBtn(x.ico, x.label, x.onclick, x.view);
+    b.dataset.id = id;
+    if (x.dot) b.classList.add('has-dot');
+    return b;
+  }));
+  navEl.dataset.count = String(ids.length);
+  navEl.querySelectorAll('button').forEach((b) => b.setAttribute('aria-current', String(b.dataset.view === S.view)));
+}
+function holdToEdit(nav) {
+  let timer = 0; let sx = 0; let sy = 0;
+  const stop = () => { clearTimeout(timer); timer = 0; };
+  nav.addEventListener('pointerdown', (e) => {
+    sx = e.clientX; sy = e.clientY; stop();
+    timer = setTimeout(() => { timer = 0; nav.dataset.held = '1'; setTimeout(() => delete nav.dataset.held, 400); try { navigator.vibrate?.(15); } catch { /* none */ } openBarEditor(); }, 550);
+  });
+  nav.addEventListener('pointermove', (e) => { if (timer && Math.hypot(e.clientX - sx, e.clientY - sy) > 10) stop(); });
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) nav.addEventListener(ev, stop);
+  nav.addEventListener('click', (e) => { if (nav.dataset.held) { e.preventDefault(); e.stopPropagation(); } }, true);
+  nav.addEventListener('contextmenu', (e) => e.preventDefault());
 }
 
 function navBtn(ico, label, onclick, view) {

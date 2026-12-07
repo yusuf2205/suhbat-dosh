@@ -360,3 +360,25 @@ html.compact-ui .app .bottomnav button[aria-current='true'] .nb-label { display:
 /* a row of chips / tabs under a search field keeps clear of the field and its focus ring (the catalog of channels, stickers, tasks, ...) */
 :is(.input, .search, .search-box) + :is(.poll-tabs, .chips, .tabs, .doc-tabs, .stk-tabs, .task-tabs, .gs-filters, .stabs, .fwd-chips, .sel-chips) { margin-top: 12px; }
 :is(.poll-tabs, .chips, .tabs, .doc-tabs, .stk-tabs, .task-tabs, .gs-filters, .stabs, .fwd-chips, .sel-chips) + :is(.dir-list, .list, .grid) { margin-top: 12px; }
+
+/* ---- the bottom bar editor: a live preview of the dock, rows with switches that click and pop */
+.navbar-edit .nbe-preview { display: flex; justify-content: space-around; align-items: center; gap: 4px; background: var(--ink, #2b2b2e); border-radius: 30px; padding: 10px 12px; margin: 4px 0 10px; min-height: 56px; }
+.navbar-edit .nbe-pi { width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; color: var(--ink-muted, #b9b9bd); }
+.navbar-edit .nbe-pi.on { background: var(--yel, #fbc700); color: var(--ink, #2b2b2e); }
+.navbar-edit .nbe-pi.pop, .navbar-edit .nbe-row.pop { animation: nbe-pop .5s cubic-bezier(.3, 1.6, .5, 1) both; }
+.navbar-edit .nbe-preview.shake { animation: nbe-shake .4s; }
+.navbar-edit .nbe-list { display: grid; gap: 4px; margin-bottom: 12px; }
+.navbar-edit .nbe-sep { margin: 8px 2px 0; }
+.navbar-edit .nbe-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 14px; background: var(--surface-2); transition: background-color .2s, transform .15s; }
+.navbar-edit .nbe-row.on { background: var(--brand-soft); }
+.navbar-edit .nbe-ico { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; background: var(--surface); }
+.navbar-edit .nbe-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.navbar-edit .nbe-move { display: flex; gap: 2px; }
+.navbar-edit .nbe-move .icon-btn { width: 34px; height: 34px; }
+.navbar-edit .nbe-sw { flex: none; width: 46px; height: 28px; border: 0; border-radius: 14px; background: var(--line); position: relative; transition: background-color .2s; padding: 0; }
+.navbar-edit .nbe-sw i { position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .3); transition: transform .25s cubic-bezier(.3, 1.6, .5, 1); }
+.navbar-edit .nbe-sw.on { background: var(--brand); }
+.navbar-edit .nbe-sw.on i { transform: translateX(18px); }
+@keyframes nbe-pop { 0% { transform: scale(.4); opacity: 0; } 60% { transform: scale(1.12); opacity: 1; } 100% { transform: none; } }
+@keyframes nbe-shake { 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
+@media (prefers-reduced-motion: reduce) { .navbar-edit * { animation: none !important; transition: none !important; } }
