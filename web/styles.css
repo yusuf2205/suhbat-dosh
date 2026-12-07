@@ -157,7 +157,7 @@ textarea.input { resize: vertical; min-height: 80px; }
 .messages > :first-child { margin-top: auto; }
 .day { align-self: center; background: var(--surface); color: var(--muted); font-size: .78rem; padding: 3px 12px; border-radius: 12px; margin: 10px 0; border: 1px solid var(--line); }
 .unread-div { align-self: stretch; text-align: center; color: var(--brand); font-size: .8rem; font-weight: 700; padding: 6px; margin: 6px 0; background: var(--brand-soft); border-radius: 8px; }
-.msg { display: flex; margin: 2px 0; max-width: 100%; }
+.msg { display: flex; margin: 2px 0; max-width: 100%; content-visibility: auto; contain-intrinsic-size: auto 64px; }   /* rows far off screen are not laid out or painted: long chats scroll smoothly */
 .msg.out { justify-content: flex-end; }
 .bubble {
   max-width: min(560px, 82%); background: var(--bubble-in); border-radius: var(--radius); padding: 7px 10px 5px;
