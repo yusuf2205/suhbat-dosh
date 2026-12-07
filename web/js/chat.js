@@ -62,7 +62,13 @@ import {
 
 let root; // .main element
 let view = null; // refs to the persistent chat DOM
-let cfg = { max_upload_bytes: 50 * 1024 * 1024 };
+let cfg = { max_upload_bytes: 2048 * 1024 * 1024 };
+/** The size limit of a file as a person reads it: "2 GB", "500 MB". */
+const limitText = () => {
+  const mb = Math.round(cfg.max_upload_bytes / 1048576);
+  const uz = document.documentElement.lang === "uz";
+  return mb >= 1024 ? `${+(mb / 1024).toFixed(1)} ${uz ? "GB" : "ГБ"}` : `${mb} ${uz ? "MB" : "МБ"}`;
+};
 const nodeCache = new Map(); // key -> { el, sig, status }
 let replyTo = null;
 let editing = null;
@@ -1021,7 +1027,7 @@ export async function restorePendingUploads() {
 async function uploadFile(chatId, blob, name, { voice = false, duration = null, caption = '', waveform = null, once = false, album = null } = {}) {
   const c = S.chats.get(chatId);
   if (blob.size > cfg.max_upload_bytes) {
-    return toast(t('upload.too_large', { mb: Math.round(cfg.max_upload_bytes / 1048576) }));
+    return toast(t('upload.too_large', { mb: limitText() }));
   }
   const opts = { voice, duration, caption, waveform, replyTo: replyTo?.id ?? null, once: !!once, topic: c.forum ? currentTopic(c.id) || 0 : 0, ...(album ? { album } : {}) };
   const secret = isSecret(c);
@@ -1057,7 +1063,7 @@ function attachFile(file0, onDone) {
   const c = activeChat();
   if (!c?.can_post) { toast(t('drop.cannot_post')); onDone?.(); return; }
   if (file.size > cfg.max_upload_bytes) {
-    toast(t('upload.too_large', { mb: Math.round(cfg.max_upload_bytes / 1048576) }));
+    toast(t('upload.too_large', { mb: limitText() }));
     onDone?.();
     return;
   }
@@ -1141,7 +1147,7 @@ function attachAlbum(chatId, files, onDone) {
   const urls = files.map((f) => (/^image\//.test(f.type) ? URL.createObjectURL(f) : null));
   const total = files.reduce((n, f) => n + f.size, 0);
   const big = files.find((f) => f.size > cfg.max_upload_bytes);
-  if (big) { toast(t('upload.too_large', { mb: Math.round(cfg.max_upload_bytes / 1048576) })); onDone?.(); return; }
+  if (big) { toast(t('upload.too_large', { mb: limitText() })); onDone?.(); return; }
   const cap = h('input', { class: 'input', placeholder: t('chat.placeholder'), maxLength: 1000, 'aria-label': t('chat.placeholder') });
   const anyImage = files.some((f) => canCompress(f));
   const squeeze = anyImage ? h('input', { type: 'checkbox', checked: S.prefs.compress !== false }) : null;
