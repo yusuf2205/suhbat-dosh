@@ -349,7 +349,7 @@ document.addEventListener('visibilitychange', () => {
 
 // ---------------------------------------------------------------- session lifecycle
 function handleHash() {
-  const m = /^#\/(chat|join|stickers|qr)\/([\w-]+)/.exec(location.hash);
+  const m = /^#\/(chat|join|stickers|qr|folder)\/([\w-]+)/.exec(location.hash);
   if (!m || !S.me) return;
   if (m[1] === 'qr') {
     history.replaceState(null, '', '#/');
@@ -357,6 +357,9 @@ function handleHash() {
   } else if (m[1] === 'stickers') {
     history.replaceState(null, '', '#/');
     import('./stickers.js').then((x) => x.openSetByLink(m[2]));
+  } else if (m[1] === 'folder') {
+    history.replaceState(null, '', '#/');
+    import('./extras.js').then((x) => x.openFolderInvite(m[2]));
   } else if (m[1] === 'chat') {
     const id = Number(m[2]);
     if (S.chats.has(id) && S.active !== id) openChat(id);

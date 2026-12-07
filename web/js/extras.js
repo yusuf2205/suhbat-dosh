@@ -91,6 +91,44 @@ export function folderPicker(anchor, chat) {
   ]);
 }
 
+/** A link that gives the folder (the chats you run, and the open ones) to somebody else. */
+async function shareFolder(f) {
+  try {
+    const r = await api('POST', `/api/folders/${f.id}/share`);
+    const url = `${location.origin}/#/folder/${r.code}`;
+    const input = h('input', { class: 'input', readonly: true, value: url, 'aria-label': t('folders.share') });
+    const m = modal({ title: t('folders.share'), body: [
+      h('p', { class: 'muted' }, t('folders.share_hint', { n: r.chats })), input,
+      h('div', { class: 'row' },
+        h('button', { class: 'btn', type: 'button', onclick: async () => { try { await navigator.clipboard.writeText(url); toast(t('info.copied')); } catch { input.select(); } } }, t('info.copy')),
+        h('button', { class: 'btn link', type: 'button', onclick: async () => { await api('DELETE', `/api/folders/${f.id}/share`).catch(() => {}); toast(t('folders.share_off')); m.close(); } }, t('folders.share_stop'))),
+    ] });
+  } catch (e) { toast(errText(e.code === 'nothing_to_share' ? 'nothing_to_share' : e.code)); }
+}
+
+/** Somebody sent a folder link: show what is in it and join. */
+export async function openFolderInvite(code) {
+  try {
+    const r = await api('GET', `/api/folder-invite/${encodeURIComponent(code)}`);
+    const chosen = new Set(r.chats.filter((c) => !c.banned).map((c) => c.id));
+    const rows = r.chats.map((c) => {
+      const cb = h('input', { type: 'checkbox', checked: chosen.has(c.id), disabled: c.banned, onchange: () => (cb.checked ? chosen.add(c.id) : chosen.delete(c.id)) });
+      return h('label', { class: 'row folder-chat' }, cb, avatar({ id: c.id, name: c.title }, 'sm'), h('span', { class: 'grow ellipsis' }, c.title), h('small', { class: 'muted' }, c.member ? t('join.already') : t('common.members_n', { n: c.members_count })));
+    });
+    const m = modal({ title: `${r.folder.emoji ? `${r.folder.emoji} ` : ''}${r.folder.name}`, body: [
+      h('p', { class: 'muted' }, t('folders.invite_hint')), h('div', { class: 'folder-chats' }, rows),
+      h('button', { class: 'btn', type: 'button', onclick: async () => {
+        try {
+          const j = await api('POST', `/api/folder-invite/${encodeURIComponent(code)}/join`, { chat_ids: [...chosen] });
+          setFolders(j.folders);
+          m.close();
+          toast(t('folders.joined', { n: j.joined }));
+        } catch (e) { toast(errText(e.code)); }
+      } }, t('folders.add')),
+    ] });
+  } catch { toast(t('join.invalid')); }
+}
+
 export function openFolders() {
   const box = h('div');
   const m = modal({ title: t('folders.title'), body: [box] });
@@ -104,6 +142,7 @@ export function openFolders() {
           h('button', { class: 'icon-btn sm', type: 'button', disabled: i === list.length - 1, 'aria-label': t('folders.down'), onclick: () => moveFolder(i, 1) }, '↓')),
         h('span', { class: 'grow' }, h('b', null, `${f.emoji ? `${f.emoji} ` : ''}${f.name}`), h('span', { class: 'muted' }, ` · ${f.chat_ids.length}${f.rules?.include?.length ? ` + ${t('folders.auto')}` : ''}`)),
         h('button', { class: 'btn secondary', type: 'button', onclick: () => edit(f) }, t('bots.edit')),
+        h('button', { class: 'btn secondary', type: 'button', onclick: () => shareFolder(f) }, t('folders.share')),
         h('button', { class: 'btn link', type: 'button', onclick: async () => {
           if (!(await confirmDialog(t('folders.delete_confirm'), { okLabel: t('common.delete'), danger: true }))) return;
           try { setFolders((await api('DELETE', `/api/folders/${f.id}`)).folders); draw(); } catch (e) { toast(errText(e.code)); }

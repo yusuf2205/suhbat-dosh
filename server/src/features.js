@@ -5,7 +5,7 @@ import { config } from './config.js';
 import { q, tx } from './db.js';
 import { EVENTS, LIMITS } from '../../shared/contracts.js';
 import {
-  HttpError, escapeLike, int, log, now, rateLimit, str,
+  HttpError, escapeLike, int, log, now, rateLimit, rid, str,
 } from './util.js';
 import { emit, isOnline } from './realtime.js';
 import {
@@ -429,4 +429,75 @@ features.get('/export', (req, res) => {
     res.write(`${i ? ',' : ''}${JSON.stringify({ id: c.id, type: c.type, title, messages })}`);
   });
   res.end(']}');
+});
+
+// ------------------------------------------------------------------ sharing a folder by a link
+// Only chats the owner of the folder runs (admin) or that are open to everybody travel with the link; nobody gets in past an approval.
+function shareableChats(uid, folderId) {
+  return q.all('SELECT chat_id FROM folder_chats WHERE folder_id = ?', folderId)
+    .map((r) => q.get('SELECT * FROM chats WHERE id = ?', r.chat_id))
+    .filter((c) => c && c.type !== 'direct' && !c.e2e && !c.imported_from && !c.join_approval
+      && (c.is_public || ['owner', 'admin'].includes(membership(c.id, uid)?.role)));
+}
+
+features.post('/folders/:id/share', (req, res) => {
+  const f = q.get('SELECT * FROM folders WHERE id = ? AND user_id = ?', int(req.params.id, 'id'), req.user.id);
+  if (!f) throw new HttpError(404, 'not_found');
+  const chats = shareableChats(req.user.id, f.id);
+  if (!chats.length) throw new HttpError(400, 'nothing_to_share');
+  let l = q.get('SELECT code FROM folder_links WHERE folder_id = ?', f.id);
+  if (!l) {
+    l = { code: rid(9) };
+    q.run('INSERT INTO folder_links (code, folder_id, created_at) VALUES (?,?,?)', l.code, f.id, now());
+  }
+  res.json({ code: l.code, chats: chats.length });
+});
+
+features.delete('/folders/:id/share', (req, res) => {
+  const f = q.get('SELECT id FROM folders WHERE id = ? AND user_id = ?', int(req.params.id, 'id'), req.user.id);
+  if (!f) throw new HttpError(404, 'not_found');
+  q.run('DELETE FROM folder_links WHERE folder_id = ?', f.id);
+  res.json({ ok: true });
+});
+
+function folderByCode(code) {
+  const l = q.get('SELECT * FROM folder_links WHERE code = ?', code);
+  const f = l && q.get('SELECT * FROM folders WHERE id = ?', l.folder_id);
+  return f ? { folder: f, chats: shareableChats(f.user_id, f.id) } : null;
+}
+
+features.get('/folder-invite/:code', (req, res) => {
+  const x = folderByCode(str(req.params.code, 'code', { min: 4, max: 40 }));
+  if (!x) throw new HttpError(404, 'not_found');
+  res.json({
+    folder: { name: x.folder.name, emoji: x.folder.emoji },
+    chats: x.chats.map((c) => ({ id: c.id, type: c.type, title: c.title, members_count: q.get('SELECT COUNT(*) AS n FROM members WHERE chat_id = ? AND banned = 0', c.id).n, member: !!membership(c.id, req.user.id), banned: !!q.get('SELECT 1 AS x FROM members WHERE chat_id = ? AND user_id = ? AND banned = 1', c.id, req.user.id) })),
+  });
+});
+
+/** { chat_ids } joins the picked chats of the folder (all by default) and makes the same folder for the person. */
+features.post('/folder-invite/:code/join', (req, res) => {
+  const x = folderByCode(str(req.params.code, 'code', { min: 4, max: 40 }));
+  if (!x) throw new HttpError(404, 'not_found');
+  if (!rateLimit(`folderjoin:${req.user.id}`, 20, 3600_000)) throw new HttpError(429, 'slow_down');
+  if (q.get('SELECT COUNT(*) AS n FROM folders WHERE user_id = ?', req.user.id).n >= 20) throw new HttpError(400, 'too_many_folders');
+  const want = Array.isArray(req.body?.chat_ids) ? new Set(req.body.chat_ids.map(Number)) : null;
+  const ids = [];
+  for (const c of x.chats) {
+    if (want && !want.has(c.id)) continue;
+    const mem = membership(c.id, req.user.id);
+    if (!mem) {
+      if (q.get('SELECT 1 AS x FROM members WHERE chat_id = ? AND user_id = ? AND banned = 1', c.id, req.user.id)) continue;
+      if (q.get('SELECT COUNT(*) AS n FROM members WHERE chat_id = ? AND banned = 0', c.id).n >= LIMITS.GROUP_MAX_MEMBERS) continue;
+      q.run("INSERT OR IGNORE INTO members (chat_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)", c.id, req.user.id, now());
+      for (const uid of memberIds(c.id)) emit([uid], { type: EVENTS.CHAT_UPDATE, chat: chatOut(c.id, uid) });
+    }
+    ids.push(c.id);
+  }
+  if (!ids.length) throw new HttpError(400, 'nothing_to_share');
+  const pos = q.get('SELECT COALESCE(MAX(position), 0) + 1 AS n FROM folders WHERE user_id = ?', req.user.id).n;
+  const r = q.run('INSERT INTO folders (user_id, name, emoji, position, rules, created_at) VALUES (?,?,?,?,?,?)', req.user.id, x.folder.name, x.folder.emoji, pos, '', now());
+  for (const cid of ids) q.run('INSERT OR IGNORE INTO folder_chats (folder_id, chat_id) VALUES (?,?)', Number(r.lastInsertRowid), cid);
+  pushFolders(req.user.id);
+  res.status(201).json({ folders: foldersOf(req.user.id), joined: ids.length });
 });

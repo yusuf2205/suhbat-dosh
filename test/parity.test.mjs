@@ -121,3 +121,28 @@ test('Saved messages: the #tags of my notes are listed with counts, only mine', 
   const r = (await call(a.cookie, 'GET', '/api/saved/tags')).data;
   assert.deepEqual(r.tags, [{ tag: '#дом', n: 2 }, { tag: '#работа', n: 1 }]);
 });
+
+test('a folder travels by a link: chats the owner runs are joined, private ones and direct chats are not', async () => {
+  const boss = await login('+998902220051', 'Хозяин');
+  const guest = await login('+998902220052', 'Новичок');
+  const mine = (await call(boss.cookie, 'POST', '/api/chats', { type: 'group', title: 'Моя группа', member_ids: [] })).data.chat;
+  const other = await login('+998902220053', 'Другой');
+  const theirs = (await call(other.cookie, 'POST', '/api/chats', { type: 'group', title: 'Чужая группа', member_ids: [boss.data.user.id] })).data.chat;
+  const direct = (await call(boss.cookie, 'POST', '/api/chats/direct', { user_id: other.data.user.id })).data.chat;
+  const folders = (await call(boss.cookie, 'POST', '/api/folders', { name: 'Работа', emoji: '\u{1F4BC}', chat_ids: [mine.id, theirs.id, direct.id] })).data.folders;
+  const fid = folders[0].id;
+  assert.equal((await call(guest.cookie, 'POST', `/api/folders/${fid}/share`)).status, 404, 'not somebody else\'s folder');
+  const link = (await call(boss.cookie, 'POST', `/api/folders/${fid}/share`)).data;
+  assert.equal(link.chats, 1, 'only the chat the owner runs');
+  const peek = (await call(guest.cookie, 'GET', `/api/folder-invite/${link.code}`)).data;
+  assert.deepEqual(peek.chats.map((c) => c.id), [mine.id]);
+  const j = await call(guest.cookie, 'POST', `/api/folder-invite/${link.code}/join`, {});
+  assert.equal(j.status, 201);
+  assert.equal(j.data.joined, 1);
+  assert.equal(j.data.folders[0].name, 'Работа');
+  assert.deepEqual(j.data.folders[0].chat_ids, [mine.id]);
+  assert.ok((await call(guest.cookie, 'GET', '/api/chats')).data.chats.some((c) => c.id === mine.id));
+  assert.ok((await call(guest.cookie, 'GET', `/api/chats/${theirs.id}`)).status >= 400, 'the other group stays closed');
+  await call(boss.cookie, 'DELETE', `/api/folders/${fid}/share`);
+  assert.equal((await call(guest.cookie, 'GET', `/api/folder-invite/${link.code}`)).status, 404);
+});
