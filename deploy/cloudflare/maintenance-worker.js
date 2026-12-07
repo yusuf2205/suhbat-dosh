@@ -10,20 +10,21 @@
 const CONTACT = '';
 
 const PAGE = `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Suhbat-dosh</title><meta name="theme-color" content="#2f6bff">
+<title>Suhbat-dosh</title><meta name="theme-color" content="#fbc700">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Luckiest+Guy&display=swap">
 <style>
-:root{color-scheme:light dark;--bg1:#eef3ff;--bg2:#f8f9fc;--card:#fff;--ink:#16202f;--mute:#5d6b82;--line:#e3e8f2;--brand:#2f6bff;--soft:#e4edff;--ok:#1f9d55}
-@media(prefers-color-scheme:dark){:root{--bg1:#0f1830;--bg2:#0b0f17;--card:#141b29;--ink:#e8edf6;--mute:#93a1ba;--line:#243049;--brand:#5b8cff;--soft:#1b2a52}}
+:root{color-scheme:light dark;--bg1:#fff3b8;--bg2:#fffaea;--card:#fff;--ink:#2b2b2e;--mute:#6b6670;--line:#f0e3b0;--brand:#fbc700;--brand-ink:#2b2b2e;--gold:#8a5a00;--soft:#fff3b8;--ok:#1f9d55;--warn:#d98a00;--bad:#d64545}
+@media(prefers-color-scheme:dark){:root{--bg1:#2a2410;--bg2:#141416;--card:#1c1c20;--ink:#f5f5f6;--mute:#a6a6b0;--line:#2e2e36;--brand:#fbc700;--brand-ink:#2b2b2e;--gold:#fbc700;--soft:#3a3210;--ok:#3fbf7a;--warn:#f0b13b;--bad:#ef6a6a}}
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px 16px;font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:radial-gradient(900px 500px at 50% -10%,var(--bg1),transparent 70%),var(--bg2)}
 main{width:100%;max-width:560px;text-align:center}
-.logo{width:84px;height:84px;margin:0 auto 18px;border-radius:26px;background:linear-gradient(135deg,#5b8cff,#2f6bff);display:grid;place-items:center;box-shadow:0 14px 34px -10px rgba(47,107,255,.6);animation:fl 3.2s ease-in-out infinite}
-.logo svg{width:44px;height:44px}
+.logo{width:104px;height:104px;margin:0 auto 6px;animation:fl 3.2s ease-in-out infinite;filter:drop-shadow(0 12px 18px rgba(233,169,0,.45))}
+.logo svg{width:100%;height:100%;display:block}
 @keyframes fl{50%{transform:translateY(-6px)}}
-.brand{font-weight:700;letter-spacing:.2px;color:var(--mute);font-size:14px;margin-bottom:18px}
+.brand{font:400 38px/1 "Luckiest Guy","Arial Black",Impact,system-ui,sans-serif;letter-spacing:.03em;color:#fff;-webkit-text-stroke:3px #17171a;paint-order:stroke fill;text-shadow:2px 2px 0 #17171a,3px 3px 0 #17171a,4px 4px 0 #17171a;transform:rotate(-3deg);margin:6px 0 24px;display:inline-block}
 .cards{display:grid;gap:14px;text-align:left}
 .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px 22px;box-shadow:0 8px 28px -18px rgba(20,40,90,.35)}
-.card .tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.8px;color:var(--brand);background:var(--soft);border-radius:999px;padding:2px 10px;margin-bottom:8px}
+.card .tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.8px;color:var(--gold);background:var(--soft);border-radius:999px;padding:2px 10px;margin-bottom:8px}
 h1{font-size:23px;line-height:1.25;margin:0 0 6px}
 p{margin:0;color:var(--mute)}
 .safe{display:flex;gap:8px;align-items:center;justify-content:center;margin:20px 0 6px;font-size:14px;color:var(--ok);font-weight:600}
@@ -32,12 +33,12 @@ p{margin:0;color:var(--mute)}
 .bar i{display:block;height:100%;width:40%;border-radius:99px;background:var(--brand);animation:sl 1.6s ease-in-out infinite}
 @keyframes sl{0%{margin-left:-40%}100%{margin-left:100%}}
 .foot{font-size:13px;color:var(--mute)}
-button{margin-top:14px;font:inherit;font-weight:600;font-size:15px;color:#fff;background:var(--brand);border:0;border-radius:12px;padding:11px 22px;cursor:pointer;box-shadow:0 8px 18px -8px var(--brand)}
+button{margin-top:14px;font:inherit;font-weight:700;font-size:15px;color:var(--brand-ink);background:var(--brand);border:0;border-radius:12px;padding:11px 24px;cursor:pointer;box-shadow:0 8px 18px -8px #e9a900}
 button:active{transform:scale(.97)}
-a.contact{display:inline-block;margin-top:14px;color:var(--brand);font-weight:600;font-size:15px;text-decoration:none;border:1.5px solid var(--brand);border-radius:12px;padding:9px 20px}
+a.contact{display:inline-block;margin-top:14px;color:var(--gold);font-weight:700;font-size:15px;text-decoration:none;border:2px solid var(--brand);border-radius:12px;padding:9px 20px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important}}
 </style></head><body><main>
-<div class="logo"><svg viewBox="0 0 24 24" fill="#fff"><path d="M4 4h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9.5L5 21v-4H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/></svg></div>
+<div class="logo"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 781 781" aria-hidden="true"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffdf0b"/><stop offset="1" stop-color="#fbc700"/></linearGradient></defs><circle cx="390.5" cy="390.5" r="390.5" fill="url(#bg)"/><g fill="#e9a900" opacity=".75" transform="translate(5 7)"><circle cx="288" cy="305" r="45"/><circle cx="475" cy="291" r="59"/><path d="M270 392H577V537H334L270 569Z" opacity="0"/></g><circle cx="288" cy="305" r="45" fill="#2b2b2e"/><circle cx="475" cy="291" r="59" fill="#2b2b2e"/><path d="M271 392H505a72.5 72.5 0 0 1 0 145H334L272 569V537a72.5 72.5 0 0 1-1-145z" fill="#2b2b2e"/><rect x="198" y="392" width="379" height="145" rx="72.5" fill="#2b2b2e"/><path d="M272 520 272 569 336 537Z" fill="#2b2b2e"/><g fill="#0c0c0e" opacity=".55" transform="translate(3 6)"><circle cx="289" cy="465" r="30"/><circle cx="388" cy="465" r="30"/><circle cx="488" cy="465" r="30"/></g><g fill="#f7f9ff"><circle cx="289" cy="465" r="30"/><circle cx="388" cy="465" r="30"/><circle cx="488" cy="465" r="30"/></g></svg></div>
 <div class="brand">Suhbat-dosh</div>
 <div class="cards">
 <section class="card"><span class="tag">RU</span><h1>Мы скоро вернёмся</h1><p>Сервер временно недоступен. Мы уже знаем об этом и работаем над восстановлением.</p></section>

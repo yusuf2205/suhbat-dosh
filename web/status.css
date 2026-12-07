@@ -1,11 +1,12 @@
-:root{color-scheme:light dark;--bg1:#eef3ff;--bg2:#f8f9fc;--card:#fff;--ink:#16202f;--mute:#5d6b82;--line:#e3e8f2;--brand:#2f6bff;--ok:#1f9d55;--warn:#d98a00;--bad:#d64545}
-@media(prefers-color-scheme:dark){:root{--bg1:#0f1830;--bg2:#0b0f17;--card:#141b29;--ink:#e8edf6;--mute:#93a1ba;--line:#243049;--brand:#5b8cff;--ok:#3fbf7a;--warn:#f0b13b;--bad:#ef6a6a}}
+@font-face{font-family:"Luckiest Guy";src:url("/fonts/LuckiestGuy.ttf") format("truetype");font-display:swap}
+:root{color-scheme:light dark;--bg1:#fff3b8;--bg2:#fffaea;--card:#fff;--ink:#2b2b2e;--mute:#6b6670;--line:#f0e3b0;--brand:#fbc700;--brand-ink:#2b2b2e;--gold:#8a5a00;--soft:#fff3b8;--ok:#1f9d55;--warn:#d98a00;--bad:#d64545}
+@media(prefers-color-scheme:dark){:root{--bg1:#2a2410;--bg2:#141416;--card:#1c1c20;--ink:#f5f5f6;--mute:#a6a6b0;--line:#2e2e36;--brand:#fbc700;--brand-ink:#2b2b2e;--gold:#fbc700;--soft:#3a3210;--ok:#3fbf7a;--warn:#f0b13b;--bad:#ef6a6a}}
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;padding:28px 16px 40px;font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:radial-gradient(900px 500px at 50% -10%,var(--bg1),transparent 70%),var(--bg2)}
 main{max-width:620px;margin:0 auto;text-align:center}
-.logo{width:64px;height:64px;margin:0 auto 10px;border-radius:20px;background:linear-gradient(135deg,#5b8cff,#2f6bff);display:grid;place-items:center;box-shadow:0 12px 28px -10px rgba(47,107,255,.6)}
-.logo svg{width:34px;height:34px}
-.brand{font-weight:700;color:var(--mute);font-size:14px;margin-bottom:16px}
+.logo{width:104px;height:104px;margin:0 auto 6px;filter:drop-shadow(0 12px 18px rgba(233,169,0,.45))}
+.logo svg{width:100%;height:100%;display:block}
+.brand{font:400 38px/1 "Luckiest Guy","Arial Black",Impact,system-ui,sans-serif;letter-spacing:.03em;color:#fff;-webkit-text-stroke:3px #17171a;paint-order:stroke fill;text-shadow:2px 2px 0 #17171a,3px 3px 0 #17171a,4px 4px 0 #17171a;transform:rotate(-3deg);margin:6px 0 24px;display:inline-block}
 .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px 20px;margin-bottom:14px;text-align:left;box-shadow:0 8px 28px -18px rgba(20,40,90,.35)}
 .hero{text-align:center;padding:24px 20px}
 .pulse{width:14px;height:14px;border-radius:50%;background:var(--mute);margin:0 auto 10px}
@@ -25,4 +26,4 @@ p{margin:0;color:var(--mute)}
 .inc li{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid var(--line);font-size:14px}
 .inc li:first-child{border-top:0}
 .inc span:last-child{color:var(--mute);white-space:nowrap}
-.foot{margin-top:18px;font-size:14px}.foot a{color:var(--brand);text-decoration:none}
+.foot{margin-top:18px;font-size:14px}.foot a{color:var(--gold);font-weight:600;text-decoration:none}
