@@ -39,6 +39,7 @@ import { resumeLives } from './share.js';
 import './topics.js';
 import './comments.js';
 import { focusMutes } from './focus.js';
+import { applyRemotePrefs, syncPrefs } from './prefsync.js';
 import './nearby.js'; // receives "nearby" messages even when its screen is closed
 
 const root = document.getElementById('root');
@@ -156,6 +157,7 @@ async function loadChats() {
   if (Date.now() - extrasAt < 10_000) return;
   extrasAt = Date.now();
   loadFolders();
+  syncPrefs();
   refreshGroupCalls();
   startE2e();
   startScreenGuard();
@@ -329,6 +331,9 @@ async function onWs(ev) {
       fire('chats');
       break;
     }
+    case EVENTS.PREFS_UPDATE:
+      applyRemotePrefs(ev.prefs);
+      break;
     case EVENTS.ME_UPDATE:
       S.me = ev.user;
       S.users.set(ev.user.id, ev.user);

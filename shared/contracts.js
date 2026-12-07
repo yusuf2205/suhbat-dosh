@@ -35,6 +35,7 @@ export const EVENTS = {
   TYPING: 'typing',
   PRESENCE: 'presence',
   ME_UPDATE: 'me.update',
+  PREFS_UPDATE: 'prefs.update',
   SESSION_REVOKED: 'session.revoked',
   CALL_INCOMING: 'call.incoming',
   CALL_RINGING: 'call.ringing',

@@ -52,6 +52,7 @@ import { makePasskeys } from './passkeys.js';
 import { makeGifs } from './gifs.js';
 import { phonebook } from './phonebook.js';
 import { aifix } from './aifix.js';
+import { prefsRouter } from './prefs.js';
 import { personal } from './personal.js';
 import { bridge, bridgeConfigured, bridgeDelete, bridgeDeleteChat, bridgeEdit, bridgeIn, bridgeLocked, bridgeMayDelete, bridgeOut, bridgeTwoWay } from './bridge.js';
 import { forum, wireForum } from './forum.js';
@@ -508,6 +509,7 @@ api.use(passkeys.authed);
 api.use(makeGifs({ postMessage, assertCanPost }));
 api.use(phonebook);
 api.use(aifix);
+api.use(prefsRouter);
 
 // How long people wait, measured on their devices (only durations; see timing.js).
 api.post('/metrics', (req, res) => {

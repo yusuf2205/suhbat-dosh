@@ -26,8 +26,16 @@ function load(key, fallback) {
   }
 }
 
-export function savePrefs() {
+let prefsHook = null;
+/** The settings sync registers here: it hears about every save and sends the changes to the server. */
+export function onPrefsSaved(fn) { prefsHook = fn; }
+/** Writes the settings to this device only (what came from another device). */
+export function savePrefsLocal() {
   try { localStorage.setItem('suhbat.prefs', JSON.stringify(S.prefs)); } catch { /* private mode */ }
+}
+export function savePrefs() {
+  savePrefsLocal();
+  try { prefsHook?.(); } catch { /* sync must never break a save */ }
 }
 
 const listeners = new Map();
