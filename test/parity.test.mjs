@@ -108,3 +108,16 @@ test('an admin may write in the name of the chat; a member cannot', async () => 
   assert.equal(sneaky.as_chat, undefined);
   assert.equal((await say(boss, g.id, 'обычное')).data.message.as_chat, undefined);
 });
+
+test('Saved messages: the #tags of my notes are listed with counts, only mine', async () => {
+  const a = await login('+998902220041', 'Ильяс');
+  const b = await login('+998902220042', 'Жасур');
+  const mine = (await call(a.cookie, 'POST', '/api/chats/saved')).data.chat;
+  await say(a, mine.id, 'купить хлеб #дом');
+  await say(a, mine.id, 'позвонить #работа #дом');
+  await say(a, mine.id, 'ссылка https://x.y/a#frag');
+  const other = (await call(b.cookie, 'POST', '/api/chats/saved')).data.chat;
+  await say(b, other.id, 'чужое #секрет');
+  const r = (await call(a.cookie, 'GET', '/api/saved/tags')).data;
+  assert.deepEqual(r.tags, [{ tag: '#дом', n: 2 }, { tag: '#работа', n: 1 }]);
+});

@@ -440,7 +440,7 @@ function buildView() {
       h('button', { class: 'icon-btn call-start', type: 'button', 'aria-label': t('chat.call'), onclick: () => (activeChat()?.type === 'group' ? joinGroupCall(S.active, false) : startCall(S.active, false)) }, icon('phone', 22)),
       h('button', { class: 'icon-btn call-start video', type: 'button', 'aria-label': t('chat.video'), onclick: () => (activeChat()?.type === 'group' ? joinGroupCall(S.active, true) : startCall(S.active, true)) }, icon('video', 22)),
       (view.moreBtn = h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('chat.more'), 'aria-haspopup': 'menu', onclick: () => chatMoreMenu(view.moreBtn) }, icon('more', 22)))),
-    view.pin, view.topics, (view.gbar = h('div', { class: 'gc-bar', hidden: true })), view.dg, (view.trs = h('div', { class: 'tr-suggest', hidden: true })), view.list, view.jump, view.wrap, fileInput,
+    view.pin, (view.tagbar = h('div', { class: 'tag-bar', hidden: true })), view.topics, (view.gbar = h('div', { class: 'gc-bar', hidden: true })), view.dg, (view.trs = h('div', { class: 'tr-suggest', hidden: true })), view.list, view.jump, view.wrap, fileInput,
   );
   view.list.addEventListener('scroll', onScroll, { passive: true });
   const typingPing = () => {
@@ -539,9 +539,25 @@ function suggestTranslate(c, list) {
   bar.hidden = false;
 }
 
+let tagsAt = 0;
+/** The #tags of Saved messages as chips: a tap shows the notes that carry the tag. */
+function refreshTags(c, force = false) {
+  if (!view?.tagbar) return;
+  view.tagbar.hidden = true;
+  if (!c.saved) return;
+  if (!force && Date.now() - tagsAt < 4000) { if (view.tagbar.childElementCount) view.tagbar.hidden = false; return; }
+  tagsAt = Date.now();
+  api('GET', '/api/saved/tags').then((r) => {
+    if (!view?.tagbar || S.active !== c.id) return;
+    clear(view.tagbar).append(...r.tags.map(({ tag, n }) => h('button', { class: 'chip', type: 'button', onclick: () => openChatSearch(c.id, tag) }, `${tag} `, h('small', null, String(n)))));
+    view.tagbar.hidden = !r.tags.length;
+  }).catch(() => {});
+}
+
 export function renderHeader() {
   const c = activeChat();
   if (!c || !view) return;
+  refreshTags(c);
   const peer = c.peer;
   const ent = c.type === 'direct' ? peer : { id: c.id, name: c.title, avatar: c.avatar, online: tgOnline(c) };
   if (view.trBtn) {
@@ -1818,6 +1834,25 @@ function retryFailed(m) {
 /** A copy of a Telegram chat: an ordinary person cannot delete, clear, leave or edit in it (it is kept in step with Telegram). */
 const lockedChat = (c) => c?.imported === 'tgbridge' && !S.me.is_admin;
 
+async function addTag(c, m) {
+  const body = h('input', { class: 'input', placeholder: t('tag.ph'), maxLength: 40, 'aria-label': t('tag.add') });
+  const done = h('button', { class: 'btn', type: 'button' }, t('settings.save'));
+  const dlg = modal({ title: t('tag.add'), body: [body, done] });
+  const go = async () => {
+    const tag = '#' + String(body.value).trim().replace(/^#+/, '').replace(/\s+/g, '_').replace(/[^\p{L}\p{N}_]/gu, '');
+    if (tag.length < 3) return;
+    dlg.close();
+    try {
+      const r = await api('PATCH', `/api/messages/${m.id}`, { text: `${m.text ? `${m.text} ` : ''}${tag}` });
+      upsert(c.id, r.message);
+      refreshTags(c, true);
+    } catch (e) { toast(errText(e.code)); }
+  };
+  done.onclick = go;
+  body.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+  body.focus();
+}
+
 function messageMenu(anchor, m) {
   const c = activeChat();
   const mine = m.sender_id === S.me.id;
@@ -1831,6 +1866,9 @@ function messageMenu(anchor, m) {
       },
     });
     return popMenu(anchor, items);
+  }
+  if (c.saved && mine && typeof m.id === 'number' && ['text', 'image', 'video', 'file', 'audio'].includes(m.kind)) {
+    more.push({ label: t('tag.add'), onClick: () => addTag(c, m) });
   }
   items.push({ emojis: REACTIONS, onPick: (emoji) => api('POST', `/api/messages/${m.id}/reactions`, { emoji }).catch((e) => toast(errText(e.code))) });
   if (c.can_post) {

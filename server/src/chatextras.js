@@ -318,3 +318,16 @@ extras.post('/chats/:id/slow', (req, res) => {
   for (const uid of memberIds(id)) emit([uid], { type: EVENTS.CHAT_UPDATE, chat: chatOut(id, uid) });
   res.json({ chat: chatOut(id, req.user.id) });
 });
+
+// ------------------------------------------------------------------ tags in Saved messages: the #words of one's own notes
+extras.get('/saved/tags', (req, res) => {
+  const chat = q.get('SELECT id FROM chats WHERE direct_key = ?', `${req.user.id}:${req.user.id}`);
+  const counts = new Map();
+  if (chat) {
+    for (const r of q.all("SELECT text FROM messages WHERE chat_id = ? AND text LIKE '%#%' AND kind IN ('text','image','video','file','audio') ORDER BY id DESC LIMIT 3000", chat.id)) {
+      for (const m of r.text.matchAll(/(?<![\w#&/])#[\p{L}\p{N}_]{2,64}/gu)) counts.set(m[0].toLowerCase(), (counts.get(m[0].toLowerCase()) || 0) + 1);
+    }
+  }
+  const tags = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 60).map(([tag, n]) => ({ tag, n }));
+  res.json({ tags, chat_id: chat?.id ?? null });
+});
