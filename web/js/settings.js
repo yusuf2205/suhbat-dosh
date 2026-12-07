@@ -296,6 +296,9 @@ export function openSettings() {
       const username = h('input', { class: 'input', value: me.username ?? '', maxLength: LIMITS.USERNAME_MAX, autocapitalize: 'none', spellcheck: false, 'aria-label': t('settings.username') });
       const bio = h('textarea', { class: 'input', rows: 3, maxLength: LIMITS.BIO_MAX, 'aria-label': t('settings.bio') }, me.bio ?? '');
       const status = h('input', { class: 'input', value: me.status ?? '', maxLength: LIMITS.STATUS_MAX, 'aria-label': t('settings.status') });
+      const emo = h('input', { class: 'input', value: me.emoji_status ?? '', maxLength: 16, 'aria-label': t('emo.title'), placeholder: '\u{1F642}', style: 'max-width:5rem;text-align:center;font-size:1.3rem' });
+      const emoRow = h('div', { class: 'row', style: 'flex-wrap:wrap;gap:.35rem' }, emo,
+        ...['\u{1F3E0}', '\u{1F4BC}', '\u{1F697}', '\u2708\uFE0F', '\u{1F634}', '\u{1F4DA}', '\u{1F3AF}', '\u{1F37D}\uFE0F', '\u{1F3C3}', '\u{1F389}', '\u274C'].map((e) => h('button', { class: 'btn secondary small', type: 'button', onclick: () => { emo.value = e === '\u274C' ? '' : e; } }, e)));
       const noYear = /^--/.test(me.birthday || '');
       const bday = h('input', { class: 'input', type: 'date', max: new Date().toISOString().slice(0, 10), 'aria-label': t('st.birthday'),
         value: me.birthday ? (noYear ? `2000${me.birthday.slice(1)}` : me.birthday) : '' });
@@ -306,7 +309,7 @@ export function openSettings() {
         err.textContent = '';
         try {
           const bd = bday.value ? (hideYear.checked ? `--${bday.value.slice(5)}` : bday.value) : '';
-          const r = await api('PATCH', '/api/me', { name: name.value, username: username.value, status: status.value, bio: bio.value, birthday: bd });
+          const r = await api('PATCH', '/api/me', { name: name.value, username: username.value, status: status.value, emoji_status: emo.value, bio: bio.value, birthday: bd });
           S.me = r.user;
           fire('me');
           toast(t('settings.saved'));
@@ -322,6 +325,7 @@ export function openSettings() {
             h('div', { class: 'sfield' }, h('span', null, t('settings.username')), username),
             h('div', { class: 'sfield' }, h('span', null, t('settings.bio')), bio),
             h('div', { class: 'sfield' }, h('span', null, t('settings.status')), status),
+            h('div', { class: 'sfield' }, h('span', null, t('emo.title')), emoRow),
             h('div', { class: 'sfield' }, h('span', null, t('st.birthday')), bday, h('label', { class: 'row', for: 'bday-noyear' }, hideYear, t('st.hide_year'))),
             err, h('div', { class: 'sfield' }, save)),
           group(info(me.phone || '—', t('st.phone'))),

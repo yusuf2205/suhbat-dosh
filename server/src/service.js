@@ -47,6 +47,7 @@ export function publicUser(u, viewerId) {
     bio: u.bio,
     status: statusOk ? u.status : '',
     presence: u.presence || '',
+    ...(u.emoji_status ? { emoji_status: u.emoji_status } : {}),
     avatar: photoOk && u.avatar_file ? `/api/users/${u.id}/avatar?v=${u.avatar_file.slice(0, 8)}` : null,
     online: seenOk ? isOnline(u.id) : false,
     last_seen: seenOk ? u.last_seen : null,
@@ -258,6 +259,7 @@ export function messageOut(row) {
     ...(row.need_ack ? { ack: ackOut(row) } : {}),
     note: row.kind === 'note' ? noteOut(row) : null,
     ...(row.urgent ? { urgent: true } : {}),
+    ...(row.as_chat ? { as_chat: true } : {}),
     ...(row.once ? { once: { views: q.all('SELECT user_id FROM once_views WHERE message_id = ?', row.id).map((r) => r.user_id) } } : {}),
     ...(row.live_until ? { live_until: row.live_until } : {}),
     ...(row.topic_id ? { topic_id: row.topic_id } : {}),
@@ -318,6 +320,19 @@ export function chatOut(chatId, viewerId) {
       'SELECT COUNT(*) AS n FROM messages WHERE chat_id = ? AND id > ? AND thread_of IS NULL AND (sender_id IS NULL OR sender_id != ?)',
       chatId, Math.max(m.last_read_id, m.cleared_before || 0), viewerId,
     ).n;
+  // unread "@me" and answers to my messages; unread reactions on my messages
+  const uname = getUser(viewerId)?.username;
+  const mentions = c.type === 'direct' ? 0 : q.get(
+    `SELECT COUNT(*) AS n FROM messages x LEFT JOIN messages r ON r.id = x.reply_to
+     WHERE x.chat_id = ? AND x.id > ? AND x.thread_of IS NULL AND (x.sender_id IS NULL OR x.sender_id != ?)
+       AND ((? != '' AND x.kind = 'text' AND instr(lower(x.text), '@' || lower(?)) > 0) OR r.sender_id = ?)`,
+    chatId, Math.max(m.last_read_id, m.cleared_before || 0), viewerId, uname || '', uname || '', viewerId,
+  ).n;
+  const reactionsUnread = q.get(
+    `SELECT COUNT(*) AS n FROM reactions r JOIN messages x ON x.id = r.message_id
+     WHERE x.chat_id = ? AND x.sender_id = ? AND r.user_id != ? AND r.rowid > ?`,
+    chatId, viewerId, viewerId, m.react_seen || 0,
+  ).n;
   const others = q.get(
     `SELECT COALESCE(MAX(last_read_id),0) AS r, COALESCE(MAX(last_delivered_id),0) AS d
      FROM members WHERE chat_id = ? AND user_id != ? AND banned = 0`,
@@ -367,6 +382,9 @@ export function chatOut(chatId, viewerId) {
     muted_until: (m.muted_until || 0) > now() ? m.muted_until : 0,
     archived: !!m.archived,
     ttl: c.ttl_seconds || 0,
+    ...(c.slow_seconds ? { slow: c.slow_seconds } : {}),
+    ...(mentions && unread ? { mentions: Math.min(mentions, unread) } : {}),
+    ...(reactionsUnread ? { reactions_unread: reactionsUnread } : {}),
     pinned_at: m.pinned_at || null,
     sound: m.sound || null,
     saved: c.type === 'direct' && /^(\d+):\1$/.test(c.direct_key || ''),

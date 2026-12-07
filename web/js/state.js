@@ -58,5 +58,5 @@ export function isMuted(c) {
 export function chatTitle(c) {
   if (c.saved) return t('saved.title');
   if (c.secret) return c.secret.group ? `🔒 ${c.title}` : `🔒 ${c.peer?.name ?? '…'}`;
-  return c.type === 'direct' ? c.peer?.name ?? '…' : c.title;
+  return c.type === 'direct' ? `${c.peer?.name ?? '…'}${c.peer?.emoji_status ? ` ${c.peer.emoji_status}` : ''}` : c.title;
 }

@@ -323,6 +323,10 @@ function entityOf(c) {
 
 function item(c) {
   const badge = c.unread > 0 ? h('span', { class: `badge ${isMuted(c) ? 'muted' : ''}`, 'aria-label': `${c.unread}` }, c.unread > 99 ? '99+' : c.unread) : null;
+  const flags = [
+    c.mentions > 0 ? h('span', { class: 'badge flag', title: t('mention.title'), 'aria-label': t('mention.title') }, '@') : null,
+    c.reactions_unread > 0 ? h('span', { class: 'badge flag react', title: t('react.unread'), 'aria-label': t('react.unread') }, '\u2764') : null,
+  ];
   const btn = h('button', {
     class: 'ci', type: 'button', role: 'listitem', 'aria-current': String(S.active === c.id), dataset: { chatId: c.id },
     onclick: () => { if (!justSwiped()) { if (searchOn || S.query) rememberSearch({ chat: c.id }); fire('open-chat', c.id); } },
@@ -332,7 +336,7 @@ function item(c) {
   h('span', { class: 'ci-main' },
     h('span', { class: 'ci-top' }, h('span', { class: 'ci-title ellipsis' }, chatTitle(c), isMuted(c) ? h('span', { class: 'mute-ico', title: t('info.mute') }, ' 🔕') : null, c.pinned_at ? h('span', { class: 'pin-ico', title: t('ctx.pin') }, icon('pin', 14)) : null, groupCallOf(c.id) ? h('span', { class: 'live-call', title: t('gcall.in_progress') }, icon('phone', 14)) : null),
       h('span', { class: `ci-time${c.unread > 0 ? ' hot' : ''}` }, fmtListTime(c.last_message?.created_at ?? c.last_message_at))),
-    h('span', { class: 'ci-bot' }, h('span', { class: 'ci-last ellipsis' }, lastLine(c)), badge)));
+    h('span', { class: 'ci-bot' }, h('span', { class: 'ci-last ellipsis' }, lastLine(c)), ...flags, badge)));
   // a swipe now changes the category of the list (like Telegram); the menu of a chat opens on a long press
   longPress(btn, () => chatMenu(btn, c), { skip: null });
   return btn;

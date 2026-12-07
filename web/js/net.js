@@ -157,7 +157,7 @@ export async function flushOutbox() {
       try {
         const t0 = performance.now();
         const r = await api('POST', `/api/chats/${item.chat_id}/messages`, {
-          text: item.text, client_id: item.client_id, reply_to: item.reply_to ?? undefined, kind: item.kind ?? undefined, silent: item.silent || undefined, urgent: item.urgent || undefined,
+          text: item.text, client_id: item.client_id, reply_to: item.reply_to ?? undefined, kind: item.kind ?? undefined, silent: item.silent || undefined, urgent: item.urgent || undefined, as_chat: item.as_chat || undefined,
         }, item.topic !== undefined ? { headers: { 'x-topic': String(item.topic || 0) } } : {});
         measure('send_net', performance.now() - t0);
         // from the press (or the end of the "take it back" pause) to the tick; an hour spent offline is left out by the server

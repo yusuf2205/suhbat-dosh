@@ -608,6 +608,11 @@ api.patch('/me', (req, res) => {
   if (b.name !== undefined) put('name', str(b.name, 'name', { min: 1, max: LIMITS.NAME_MAX }));
   if (b.bio !== undefined) put('bio', str(b.bio, 'bio', { max: LIMITS.BIO_MAX }));
   if (b.status !== undefined) put('status', str(b.status, 'status', { max: LIMITS.STATUS_MAX }));
+  if (b.emoji_status !== undefined) {
+    const e = String(b.emoji_status || '').trim();
+    if (e && (e.length > 16 || !/\p{Extended_Pictographic}/u.test(e))) throw new HttpError(400, 'invalid_input');
+    put('emoji_status', e);
+  }
   if (b.presence !== undefined) {
     if (!['', 'busy', 'away'].includes(b.presence)) throw new HttpError(400, 'invalid_input');
     put('presence', b.presence);
@@ -1210,11 +1215,21 @@ function maybeAutoReply(chat, sender, kind) {
 /** The key that ties the pictures of one album together: made by the sender (or by the copy from Telegram), only letters, digits, : _ - */
 export const albumOf = (v) => (typeof v === 'string' && /^[A-Za-z0-9:_-]{6,64}$/.test(v) ? v : null);
 
-export function postMessage({ chat, user, text = '', kind = 'text', fileId = null, duration = null, replyTo = null, forwardFrom = null, forwardNote = null, forwardHops = null, clientId = null, waveform = null, markup = null, silent = false, auto = false, urgent = false, once = false, liveUntil = null, topicId = null, threadOf = null, albumId = null }) {
+export function postMessage({ chat, user, text = '', kind = 'text', fileId = null, duration = null, replyTo = null, forwardFrom = null, forwardNote = null, forwardHops = null, clientId = null, waveform = null, markup = null, silent = false, auto = false, urgent = false, once = false, liveUntil = null, topicId = null, threadOf = null, albumId = null, asChat = false }) {
   if (clientId) {
     const dup = q.get('SELECT * FROM messages WHERE chat_id = ? AND sender_id = ? AND client_id = ?', chat.id, user.id, clientId);
     if (dup) return { message: messageOut(dup), duplicate: true };
   }
+  // slow mode: an ordinary member writes once per N seconds (a retry of the same message passes)
+  if (chat.slow_seconds > 0 && !auto && chat.type === 'group' && !threadOf) {
+    const mem = membership(chat.id, user.id);
+    if (mem && mem.role === 'member') {
+      const last = q.get('SELECT MAX(created_at) AS t FROM messages WHERE chat_id = ? AND sender_id = ? AND thread_of IS NULL', chat.id, user.id)?.t || 0;
+      const wait = Math.ceil((last + chat.slow_seconds * 1000 - now()) / 1000);
+      if (wait > 0) throw new HttpError(429, 'slow_mode', String(wait));
+    }
+  }
+  if (!['group', 'channel'].includes(chat.type) || membership(chat.id, user.id)?.role === 'member') asChat = false;
   if (replyTo && !q.get('SELECT 1 AS x FROM messages WHERE id = ? AND chat_id = ?', replyTo, chat.id)) replyTo = null;
   if (chat.imported_from === 'tgbridge' && !['text', 'image', 'video', 'voice', 'audio', 'file'].includes(kind)) throw new HttpError(400, 'bridge_text_only');
   if (topicId === null && chat.forum && !threadOf) {
@@ -1223,9 +1238,9 @@ export function postMessage({ chat, user, text = '', kind = 'text', fileId = nul
   }
   const t = now();
   const r = q.run(
-    `INSERT INTO messages (chat_id, sender_id, client_id, kind, text, reply_to, forward_from, forward_note, forward_hops, file_id, duration, waveform, markup, urgent, once, live_until, topic_id, thread_of, album_id, created_at)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-    chat.id, user.id, clientId, kind, text, replyTo, forwardFrom, forwardNote, forwardHops, fileId, duration, waveform, markup, urgent ? 1 : 0, once ? 1 : 0, liveUntil, topicId, threadOf, albumId, t,
+    `INSERT INTO messages (chat_id, sender_id, client_id, kind, text, reply_to, forward_from, forward_note, forward_hops, file_id, duration, waveform, markup, urgent, once, live_until, topic_id, thread_of, album_id, as_chat, created_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    chat.id, user.id, clientId, kind, text, replyTo, forwardFrom, forwardNote, forwardHops, fileId, duration, waveform, markup, urgent ? 1 : 0, once ? 1 : 0, liveUntil, topicId, threadOf, albumId, asChat ? 1 : 0, t,
   );
   const id = Number(r.lastInsertRowid);
   if (chat.imported_from === 'tgbridge') {
@@ -1355,7 +1370,7 @@ api.post('/chats/:id/messages', (req, res) => {
       kind = 'contact';
     }
   }
-  const out = postMessage({ chat, user: req.user, text, kind, fileId, duration, replyTo, forwardFrom, forwardNote, forwardHops, clientId, silent: b.silent === true, urgent: b.urgent === true && chat.type !== 'channel', liveUntil, topicId: topicFor(req, chat, me, replyTo), albumId: albumOf(b.album) });
+  const out = postMessage({ chat, user: req.user, text, kind, fileId, duration, replyTo, forwardFrom, forwardNote, forwardHops, clientId, silent: b.silent === true, urgent: b.urgent === true && chat.type !== 'channel', liveUntil, topicId: topicFor(req, chat, me, replyTo), albumId: albumOf(b.album), asChat: b.as_chat === true });
   res.status(out.duplicate ? 200 : 201).json({ message: out.message, duplicate: out.duplicate });
 });
 
@@ -1900,6 +1915,7 @@ api.post('/messages/:id/reactions', (req, res) => {
   else q.run('INSERT INTO reactions (message_id, user_id, emoji) VALUES (?,?,?)', m.id, req.user.id, emoji);
   const message = messageOut(getMessage(m.id));
   emit(memberIds(m.chat_id), { type: EVENTS.MESSAGE_UPDATE, message });
+  if (m.sender_id && m.sender_id !== req.user.id) emit([m.sender_id], { type: EVENTS.CHAT_UPDATE, chat: chatOut(m.chat_id, m.sender_id) });
   res.json({ message });
 });
 

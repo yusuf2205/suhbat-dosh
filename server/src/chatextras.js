@@ -51,6 +51,11 @@ extras.post('/chats/:id/read', (req, res) => {
      WHERE chat_id = ? AND user_id = ?`, upTo, upTo, id, req.user.id,
   );
   const m = membership(id, req.user.id);
+  const reactTop = q.get('SELECT COALESCE(MAX(r.rowid), 0) AS n FROM reactions r JOIN messages x ON x.id = r.message_id WHERE x.chat_id = ? AND x.sender_id = ?', id, req.user.id).n;
+  if (reactTop > (m.react_seen || 0)) {
+    q.run('UPDATE members SET react_seen = ? WHERE chat_id = ? AND user_id = ?', reactTop, id, req.user.id);
+    emit([req.user.id], { type: EVENTS.CHAT_UPDATE, chat: chatOut(id, req.user.id) });
+  }
   // a group with topics keeps a position per topic: reading the whole chat moves all of them (this is what "mark as read" in the list and in a notification means)
   const forumChat = q.get('SELECT forum FROM chats WHERE id = ?', id)?.forum;
   if (forumChat) {
@@ -296,5 +301,20 @@ extras.post('/chats/:id/slug', (req, res) => {
   }
   audit(req.user.id, 'chat.slug', { chat_id: id, target_type: 'chat', target_id: id, details: { slug: raw } });
   pushChat(id);
+  res.json({ chat: chatOut(id, req.user.id) });
+});
+
+// ------------------------------------------------------------------ slow mode
+const SLOWS = [0, 10, 30, 60, 300, 900, 3600];
+extras.post('/chats/:id/slow', (req, res) => {
+  const id = int(req.params.id, 'id');
+  const me = requireMember(id, req.user.id);
+  const chat = q.get('SELECT * FROM chats WHERE id = ?', id);
+  if (chat.type !== 'group' || !isAdmin(me)) throw new HttpError(403, 'forbidden');
+  const sec = Number(req.body?.seconds);
+  if (!SLOWS.includes(sec)) throw new HttpError(400, 'invalid_input');
+  q.run('UPDATE chats SET slow_seconds = ? WHERE id = ?', sec, id);
+  audit(req.user.id, 'chat.slow', { chat_id: id, target_type: 'chat', target_id: id, details: { seconds: sec } });
+  for (const uid of memberIds(id)) emit([uid], { type: EVENTS.CHAT_UPDATE, chat: chatOut(id, uid) });
   res.json({ chat: chatOut(id, req.user.id) });
 });

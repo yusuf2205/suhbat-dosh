@@ -2423,3 +2423,6 @@ html.shot-hidden body { filter: blur(24px) brightness(.6); pointer-events: none;
 .spoiler.open { background: transparent; color: inherit; cursor: auto; user-select: text; }
 .spoiler.open * { color: inherit !important; pointer-events: auto; }
 .text a.hashtag { font-weight: 600; text-decoration: none; }
+
+.badge.flag { background: var(--accent, #fbc700); color: #2b2b2e; min-width: 1.35rem; padding: 0 .3rem; margin-right: .25rem; }
+.badge.flag.react { background: #e5484d; color: #fff; }

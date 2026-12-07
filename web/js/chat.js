@@ -214,6 +214,14 @@ export async function openChat(id) {
   if (c.secret?.group) syncGroup(c);
 }
 
+const SLOWS = [0, 10, 30, 60, 300, 900, 3600];
+function slowMenu(anchor, c) {
+  popMenu(anchor, SLOWS.map((s) => ({
+    label: `${(c.slow || 0) === s ? '\u2713 ' : ''}${t(`slow.${s}`)}`,
+    onClick: () => api('POST', `/api/chats/${c.id}/slow`, { seconds: s }).then(() => toast(s ? t('slow.on', { v: t(`slow.${s}`) }) : t('slow.off'))).catch((e) => toast(errText(e.code))),
+  })));
+}
+
 /** Another topic of the group: the list of messages starts over for it. */
 export async function switchTopic(topicId) {
   const id = S.active;
@@ -546,7 +554,7 @@ export function renderHeader() {
   }
   clear(view.who).append(
     avatar(ent, 'sm'),
-    h('span', { class: 'grow' }, h('b', { class: 'ellipsis' }, chatTitle(c), c.ttl ? h('span', { class: 'ttl-chip', title: t('ttl.title') }, ` \u23F1 ${ttlLabel(c.ttl)}`) : null), h('span', { class: `sub ${subtitleLive(c) ? 'live' : ''}` }, subtitle(c))),
+    h('span', { class: 'grow' }, h('b', { class: 'ellipsis' }, chatTitle(c), c.ttl ? h('span', { class: 'ttl-chip', title: t('ttl.title') }, ` \u23F1 ${ttlLabel(c.ttl)}`) : null, c.slow ? h('span', { class: 'ttl-chip', title: t('slow.title') }, ` \u{1F422} ${t(`slow.${c.slow}`)}`) : null), h('span', { class: `sub ${subtitleLive(c) ? 'live' : ''}` }, subtitle(c))),
   );
   // pinned bar
   const pins = c.pins?.length ? c.pins : (c.pinned ? [c.pinned] : []);
@@ -827,6 +835,12 @@ async function sendText({ silent = false, urgent = false } = {}) {
     autoGrow();
     return;
   }
+  // slow mode: the server holds an ordinary member back, so say it at once and keep the words in the field
+  if (c.slow && c.my_role === 'member') {
+    const mine = [...(bucket(c.id).list || [])].reverse().find((x) => x.sender_id === S.me.id && !x.thread_of);
+    const wait = mine ? Math.ceil((mine.created_at + c.slow * 1000 - Date.now()) / 1000) : 0;
+    if (wait > 0) { toast(t('slow.wait', { n: wait })); return; }
+  }
   lastTyping = 0;
   const secret = isSecret(c);
   const warn = secret ? '' : sendWarning(c, text);
@@ -843,7 +857,7 @@ async function sendText({ silent = false, urgent = false } = {}) {
     reply_to: replyTo ? { id: replyTo.id, text: previewText(replyTo).slice(0, 120), kind: replyTo.kind, sender_id: replyTo.sender_id, sender_name: senderName(replyTo) } : null,
     reactions: {}, file: null, created_at: Date.now(), ...(c.forum && currentTopic(c.id) ? { topic_id: currentTopic(c.id) } : {}),
   };
-  outbox.add({ ...(c.forum ? { topic: currentTopic(c.id) || 0 } : {}), chat_id: c.id, text: envelope ?? text, kind: secret ? 'secret' : undefined, client_id: clientId, reply_to: replyTo?.id ?? null, silent: silent || undefined, urgent: urgent || undefined, hold, at: local.created_at });
+  outbox.add({ ...(c.forum ? { topic: currentTopic(c.id) || 0 } : {}), chat_id: c.id, text: envelope ?? text, kind: secret ? 'secret' : undefined, client_id: clientId, reply_to: replyTo?.id ?? null, silent: silent || undefined, urgent: urgent || undefined, as_chat: asChatOn.has(c.id) && c.my_role !== 'member' ? true : undefined, hold, at: local.created_at });
   bucket(c.id).list.push(local);
   c.last_message = local;
   c.last_message_at = local.created_at;
@@ -860,6 +874,9 @@ async function sendText({ silent = false, urgent = false } = {}) {
   if (S.net === 'online') flushOutbox();
   else fire('outbox');
 }
+
+/** Chats where an admin writes in the name of the chat itself. */
+const asChatOn = new Set();
 
 const ATTACH_RE = /(во\s?вложени|вложени[ея]|прикрепил|прикрепляю|прикреплён|прикреплен|прилагаю|attached|attachment|ilovada|ilova qildim|biriktirdim|biriktirilgan)/i;
 
@@ -1338,6 +1355,8 @@ const markReadDebounced = debounce(async () => {
   if (last.id <= c.last_read_id) return;
   c.last_read_id = last.id;
   c.unread = 0;
+  c.mentions = 0;
+  c.reactions_unread = 0;
   fire('chats');
   api('POST', `/api/chats/${id}/read`, { message_id: last.id }).catch(() => {});
 }, 250);
@@ -1407,7 +1426,7 @@ function renderMessages() {
       want.push(keyed('unread', () => h('div', { class: 'unread-div', role: 'separator' }, t('chat.new_messages'))));
       dividerDone = true;
     }
-    const sig = JSON.stringify([m.text, m.edited_at, m.tg_deleted, m.tg_prev?.length, m.deal && JSON.stringify(m.deal), m.forward_note, m.forward_path?.length, m.reactions, m.pending, m.upload?.state, m.failed, m.reply_to?.text, m.forward_from,
+    const sig = JSON.stringify([m.text, m.edited_at, m.tg_deleted, m.tg_prev?.length, m.deal && JSON.stringify(m.deal), m.forward_note, m.forward_path?.length, m.reactions, m.as_chat, m.pending, m.upload?.state, m.failed, m.reply_to?.text, m.forward_from,
       m.file?.id, m.file?.thumb, grp && grp.map((x) => [x.id, x.file?.id, x.file?.thumb, x.pending, x.upload?.state, Math.round(((x.upload?.loaded || 0) / (x.file?.size || 1)) * 20), selected.has(x.id)]), m.markup, m.poll, m.event, m.mini, m.task, m.note, m.approval, m.ack, c.my_role, S.awaits.get(m.id), m.urgent, autoOn(c.id), m.once, m.live_until, m.comments, c.comments, m.topic_id, m.import_author, m.transcript, m.replies, cfg.transcribe, m.access_until, S.users.get(m.sender_id)?.name, aliasSig(c, m.sender_id), c.type, highlightId === m.id, S.me.id, selectMode, selected.has(m.id)]);
     const entry = cached(`m:${m.id}`, sig, () => buildMessage(m, c));
     entry.status && updateStatus(entry, m, c);
@@ -1474,7 +1493,9 @@ function buildMessage(m, c) {
   const mine = c.imported ? m.import_author === c.import_me : m.sender_id === S.me.id;
   const bigEmoji = m.kind === 'text' && !m.file && /^(?:\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}])*){1,3}$/u.test((m.text || '').trim());
   const bubble = h('div', { class: `bubble${bigEmoji ? ' big-emoji' : ''}${m.kind === 'sticker' ? ' sticker-bubble' : ''}${m.forward_from ? ' forwarded' : ''}` });
-  if (!mine && c.type !== 'direct') {
+  if (m.as_chat) {
+    bubble.append(h('div', { class: 'sender persona' }, '\u{1F4E3} ', chatTitle(c)));
+  } else if (!mine && c.type !== 'direct') {
     const al = aliasOf(c, m.sender_id);
     bubble.append(h('div', { class: `sender${al ? ' persona' : ''}` }, al ? animalAvatar(al.a, 'xs') : null,
       m.import_author || (al ? al.n : (S.users.get(m.sender_id)?.name ?? '…')), al?.real ? h('small', { class: 'muted' }, ` · ${al.real}`) : null));
@@ -2109,6 +2130,12 @@ function chatMoreMenu(anchor) {
     ...(!isSecret(c) && !c.saved ? [{ icon: 'globe', label: `${t('atr.title')}: ${autoOn(c.id) ? t('st.on') : t('st.off')}`, onClick: () => {
       if (!autoOn(c.id) && !autoAvailable()) { toast(t('atr.unavailable'), 6000); return; }
       setAuto(c.id, !autoOn(c.id)); nodeCache.clear(); renderMessages(); renderHeader();
+    } }] : []),
+    ...(c.type === 'group' && c.my_role !== 'member' ? [{ label: `${t('slow.title')}: ${t(`slow.${c.slow || 0}`)}`, onClick: () => slowMenu(anchor, c) }] : []),
+    ...((c.type === 'group' || c.type === 'channel') && c.my_role !== 'member' && !isSecret(c) ? [{ label: `${asChatOn.has(c.id) ? '\u2713 ' : ''}${t('aschat.title')}`, onClick: () => {
+      if (asChatOn.has(c.id)) asChatOn.delete(c.id); else asChatOn.add(c.id);
+      if (view?.ta) view.ta.placeholder = asChatOn.has(c.id) ? t('aschat.ph', { name: chatTitle(c) }) : t('chat.placeholder');
+      toast(asChatOn.has(c.id) ? t('aschat.on', { name: chatTitle(c) }) : t('aschat.off'));
     } }] : []),
     ...(featureOn('autodelete') && (c.type === 'direct' || c.my_role !== 'member') ? [{ label: `${t('ttl.title')}: ${ttlLabel(c.ttl)}`, onClick: () => ttlMenu(anchor, c) }] : []),
     ...(featureOn('chatsound') ? [{ label: `${t('ctx.sound')}: ${t(`sound.${c.sound || 'default'}`)}`, onClick: () => soundMenu(anchor, c) }] : []),
