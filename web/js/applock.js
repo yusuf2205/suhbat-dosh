@@ -19,6 +19,8 @@ async function hashPin(pin, salt) {
 }
 
 export const lockEnabled = () => !!read()?.hash;
+/** How many digits the code has (the screen shows exactly that many dots); 0 = unknown for a code set long ago. */
+const pinLen = () => read()?.len || 0;
 export const lockTimeout = () => read()?.timeout ?? 60;
 
 export async function bioAvailable() {
@@ -30,7 +32,7 @@ export async function bioAvailable() {
 export async function setPin(pin, timeout = 60) {
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const prev = read();
-  write({ salt: b64(salt), hash: await hashPin(pin, salt), timeout, bio: prev?.bio || null });
+  write({ salt: b64(salt), hash: await hashPin(pin, salt), timeout, bio: prev?.bio || null, len: pin.length });
 }
 export const setTimeoutSec = (s) => { const v = read(); if (v) write({ ...v, timeout: s }); };
 export const disableLock = () => write(null);
@@ -107,10 +109,15 @@ export function showLock() {
       done();
     },
   }, t('lock.forgot'));
-  const paint = () => clear(dots).append(...Array.from({ length: 6 }, (_, i) => h('i', { class: i < pin.length ? 'on' : '' })));
+  const paint = () => clear(dots).append(...Array.from({ length: pinLen() || 6 }, (_, i) => h('i', { class: i < pin.length ? 'on' : '' })));
   const attempt = async () => {
     if (Date.now() < until) { msg.textContent = t('lock.wait', { s: Math.ceil((until - Date.now()) / 1000) }); pin = ''; paint(); return; }
-    if (await checkPin(pin)) { done(); return; }
+    if (await checkPin(pin)) {
+      const v = read();
+      if (v && !v.len) write({ ...v, len: pin.length });   // remembered, so next time the dots match the code
+      done();
+      return;
+    }
     fails += 1;
     pin = '';
     paint();
@@ -121,12 +128,12 @@ export function showLock() {
     if (fails >= 8) forgot.hidden = false;
   };
   const press = (d) => {
-    if (pin.length >= 6) return;
+    if (pin.length >= (pinLen() || 6)) return;
     pin += d;
     paint();
     msg.textContent = '';
     clearTimeout(timer);
-    if (pin.length >= 4) timer = setTimeout(() => { if (pin.length >= 4) attempt(); }, pin.length === 6 ? 0 : 450);
+    if (pinLen()) { if (pin.length === pinLen()) attempt(); } else if (pin.length >= 4) timer = setTimeout(() => { if (pin.length >= 4) attempt(); }, pin.length === 6 ? 0 : 450);
   };
   const key = (label, fn) => h('button', { class: 'lock-key', type: 'button', onclick: fn }, label);
   const pad = h('div', { class: 'lock-pad' },

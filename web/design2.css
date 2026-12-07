@@ -356,3 +356,7 @@ html.compact-ui .app .bottomnav button[aria-current='true'] .nb-label { display:
 .pal-tile .pal-dot { width: 40px; height: 40px; border-radius: 50%; box-shadow: inset 0 0 0 3px rgba(255, 255, 255, .55), 0 2px 8px rgba(0, 0, 0, .2); }
 .pal-tile.on { border-color: var(--brand); }
 .pal-tile span:last-child { font-size: .82rem; font-weight: 600; }
+
+/* a row of chips / tabs under a search field keeps clear of the field and its focus ring (the catalog of channels, stickers, tasks, ...) */
+:is(.input, .search, .search-box) + :is(.poll-tabs, .chips, .tabs, .doc-tabs, .stk-tabs, .task-tabs, .gs-filters, .stabs, .fwd-chips, .sel-chips) { margin-top: 12px; }
+:is(.poll-tabs, .chips, .tabs, .doc-tabs, .stk-tabs, .task-tabs, .gs-filters, .stabs, .fwd-chips, .sel-chips) + :is(.dir-list, .list, .grid) { margin-top: 12px; }
