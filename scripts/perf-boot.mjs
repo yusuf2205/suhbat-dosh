@@ -1,0 +1,26 @@
+import { spawn } from 'node:child_process';
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+import { chromium } from 'playwright-core';
+const PORT=21996,BASE=`http://127.0.0.1:${PORT}`;
+const env={...process.env,PORT:String(PORT),HOST:'127.0.0.1',NODE_ENV:'development',OTP_MODE:'dev',LOG_LEVEL:'error',OTP_REQUESTS_PER_IP:'300',DATA_DIR:fs.mkdtempSync(path.join(os.tmpdir(),'suhbat-bt-'))};
+delete env.NODE_OPTIONS;delete env.NODE_TEST_CONTEXT;
+const s=spawn(process.execPath,['server/src/index.js'],{env,stdio:'inherit'});
+for(let i=0;i<200;i++){try{if((await fetch(BASE+'/healthz')).ok)break}catch{}await new Promise(r=>setTimeout(r,100))}
+const call=async(c,m,u,b)=>{const r=await fetch(BASE+u,{method:m,headers:{...(c?{cookie:c}:{}),...(b?{'content-type':'application/json'}:{})},body:b?JSON.stringify(b):undefined});return {data:await r.json().catch(()=>({})),cookie:(r.headers.getSetCookie?.()||[]).map(x=>x.split(';')[0]).join('; ')}};
+const login=async(ph,n)=>{const a=await call('','POST','/api/auth/request',{phone:ph});return call('','POST','/api/auth/verify',{phone:ph,code:a.data.dev_code,name:n})};
+const a=await login('+998900093001','A'),bb=await login('+998900093002','B');
+const idB=(await call(bb.cookie,'GET','/api/me')).data.user.id;
+const chat=(await call(a.cookie,'POST','/api/chats/direct',{user_id:idB})).data.chat;
+for(let i=0;i<30;i++)await call(a.cookie,'POST',`/api/chats/${chat.id}/messages`,{text:'hi '+i,client_id:crypto.randomUUID()});
+const b=await chromium.launch({executablePath:'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'});
+const ctx=await b.newContext({viewport:{width:420,height:860}});
+await ctx.addCookies(a.cookie.split('; ').filter(Boolean).map(p=>{const i=p.indexOf('=');return {name:p.slice(0,i),value:p.slice(i+1),domain:'127.0.0.1',path:'/'}}));
+await ctx.addInitScript(()=>{window.__t={};const mo=new MutationObserver(()=>{if(!window.__t.ci&&document.querySelector('.ci'))window.__t.ci=Math.round(performance.now());if(!window.__t.any&&document.body&&document.body.children.length>2)window.__t.body=Math.round(performance.now())});document.addEventListener('DOMContentLoaded',()=>mo.observe(document.documentElement,{childList:true,subtree:true}))});
+const p=await ctx.newPage();
+await p.goto(BASE+'/',{waitUntil:'networkidle'});await p.waitForTimeout(2500);
+const cdp=await ctx.newCDPSession(p);await cdp.send('Emulation.setCPUThrottlingRate',{rate:4});
+const apis=[];p.on('requestfinished',async r=>{if(r.url().includes('/api/'))apis.push(r.url().replace(BASE,'')+' @'+Math.round(Date.now()-t0))});
+let t0=Date.now();
+await p.reload({waitUntil:'load'});await p.waitForFunction(()=>!document.getElementById('splash')||document.getElementById('splash').classList.contains('out'),null,{timeout:15000}).then(async()=>console.log('splash gone at',await p.evaluate(()=>Math.round(performance.now())))).catch(()=>console.log('splash still there'));await p.waitForSelector('.ci',{timeout:30000}).catch(()=>console.log('no .ci'));await p.waitForTimeout(1500);console.log(p.url());
+console.log(JSON.stringify(await p.evaluate(()=>({t:window.__t,paint:performance.getEntriesByType('paint').map(x=>x.name+'='+Math.round(x.startTime)),res:performance.getEntriesByType('resource').filter(x=>x.name.includes('/api/')).map(x=>x.name.split('/api')[1]+' '+Math.round(x.startTime)+'-'+Math.round(x.responseEnd))}))));
+await b.close();s.kill();

@@ -3,7 +3,10 @@
   var el = document.getElementById('splash');
   if (!el) return;
   var started = Date.now();
-  var MIN = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 300 : 3000;
+  // The full animation only plays on the very first launch of this device; afterwards the app appears as soon as it has drawn (like Telegram).
+  var seen = false;
+  try { seen = localStorage.getItem('suhbat.splash') === '1'; localStorage.setItem('suhbat.splash', '1'); } catch (e) { /* storage blocked */ }
+  var MIN = seen || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) ? 250 : 3000;
   var done = false;
   function hide() {
     if (done) return; done = true;
