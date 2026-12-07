@@ -436,6 +436,7 @@ function buildView() {
   view.wrap = h('div', { class: 'composer-wrap' }, view.ctx, view.composer, view.state);
   clear(root).append(
     h('div', { class: 'chat-head' }, view.back, view.who,
+      (view.tagBtn = h('button', { class: 'icon-btn tag-toggle', type: 'button', hidden: true, onclick: () => { S.prefs.showTags = !S.prefs.showTags; savePrefs(); paintTags(); } }, '#')),
       (view.trBtn = h('button', { class: 'icon-btn tr-toggle', type: 'button', hidden: true, onclick: toggleTranslate }, icon('globe', 22))),
       h('button', { class: 'icon-btn hide-narrow', type: 'button', 'aria-label': t('chat.search'), onclick: () => openChatSearch(S.active) }, icon('search', 22)),
       (view.callBtns = [h('button', { class: 'icon-btn call-start', type: 'button', 'aria-label': t('chat.call'), onclick: () => (['group', 'channel'].includes(activeChat()?.type) ? joinGroupCall(S.active, false) : startCall(S.active, false)) }, icon('phone', 22)),
@@ -547,7 +548,16 @@ function paintTags() {
   const c = activeChat();
   const bar = view?.tagbar;
   if (!bar) return;
-  if (!c?.saved || !tagsList.length) { bar.hidden = true; return; }
+  const has = !!c?.saved && tagsList.length > 0;
+  const open = has && !!S.prefs.showTags;   // the tags stay folded until the person asks: a bar of chips is in the way of the notes
+  if (view.tagBtn) {
+    view.tagBtn.hidden = !has;
+    view.tagBtn.classList.toggle('on', open);
+    view.tagBtn.setAttribute('aria-pressed', String(open));
+    const label = t(open ? 'tag.hide' : 'tag.show');
+    view.tagBtn.title = label; view.tagBtn.setAttribute('aria-label', label);
+  }
+  if (!open) { bar.hidden = true; return; }
   clear(bar).append(...tagsList.map(({ tag, n }, i) => {
     const chip = h('button', { class: 'chip', type: 'button', onclick: () => openChatSearch(c.id, tag) }, `${tag} `, h('small', null, String(n)));
     chip.style.setProperty('--i', String(Math.min(i, 12)));
@@ -559,7 +569,7 @@ function paintTags() {
 /** The #tags of Saved messages as chips: a tap shows the notes that carry the tag. */
 function refreshTags(c, force = false) {
   if (!view?.tagbar) return;
-  if (!c.saved) { view.tagbar.hidden = true; return; }
+  if (!c.saved) { view.tagbar.hidden = true; if (view.tagBtn) view.tagBtn.hidden = true; return; }
   if (!view.tagbar.childElementCount) paintTags();
   if (!force && Date.now() - tagsAt < 4000) return;
   tagsAt = Date.now();

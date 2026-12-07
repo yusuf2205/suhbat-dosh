@@ -62,6 +62,10 @@ test('the storage screen shows traffic and the choices; the tags bar has real ta
   page.on('pageerror', (e) => errors.push(String(e)));
   await page.goto(`${BASE}/#/chat/${me.saved}`);
   await page.waitForTimeout(500);
+  // folded by default: only the # button is in the header; the chips appear when it is pressed
+  await page.waitForSelector('.tag-toggle:not([hidden])', { timeout: 20000 });
+  assert.equal(await page.$$eval('.tag-bar .chip', (l) => l.length), 0);
+  await page.locator('.tag-toggle').click();
   await page.waitForSelector('.tag-bar .chip', { timeout: 20000 });
   const tags = await page.$$eval('.tag-bar .chip', (l) => l.map((c) => c.textContent.trim()));
   assert.deepEqual(tags.map((x) => x.split(' ')[0]), ['#дом', '#работа']);

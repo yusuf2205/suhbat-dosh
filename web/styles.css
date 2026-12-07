@@ -2482,3 +2482,5 @@ button, .btn, .chip, .icon-btn, .bottomnav button, .rail-item, .tab { -webkit-us
 .aifix-orig { border-left: 3px solid var(--line); padding-left: 8px; margin: 0 0 8px; }
 .ailab-list { display: grid; gap: 4px; margin: 6px 0 10px; }
 .ailab-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-radius: 12px; background: var(--surface-2); }
+.tag-toggle { font-weight: 800; font-size: 1.25rem; }
+.tag-toggle.on { background: var(--brand-soft, #fff4c2); }
