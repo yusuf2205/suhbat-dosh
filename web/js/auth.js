@@ -1,6 +1,7 @@
 import { h, clear } from './dom.js';
 import { icon } from './icons.js';
 import { t, errText, LANGS, getLang } from './i18n.js';
+import { passkeyButton } from './passkeys.js';
 import { S, fire, savePrefs } from './state.js';
 import { api } from './net.js';
 import { qrLoginPanel } from './qrlogin.js';
@@ -66,7 +67,7 @@ export async function showLogin(root, { onLoggedIn }) {
       } },
       h('p', { class: 'muted' }, t('login.sub_pw')),
       field('lg', t('login.login'), user), field('pw', t('login.password'), pass),
-      err, btn),
+      err, btn, passkeyButton(onLoggedIn, err)),
       ...(wideScreen() ? [(() => { card.classList.add('wide'); return h('div', { class: 'qrlogin-side' }, h('b', null, t('qrl.signin')), (qrPanel = qrLoginPanel(onLoggedIn)).node); })()] : [h('button', { class: 'btn secondary qr-signin', type: 'button', style: { width: '100%', marginTop: '10px' }, onclick: () => { step = 'qr'; draw(); } }, icon('qr', 20), h('span', null, t('qrl.signin')))]),
       h('button', { class: 'btn secondary', type: 'button', style: { width: '100%', marginTop: '10px' }, onclick: () => { step = 'register'; draw(); } }, t('login.signup')),
       link(t('login.forgot'), providers.email ? 'email' : 'forgot'));

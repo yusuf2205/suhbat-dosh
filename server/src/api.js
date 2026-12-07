@@ -48,6 +48,7 @@ import { nearby } from './nearby.js';
 import { translate, translatorReady } from './translate.js';
 import { accountsRouter } from './accounts.js';
 import { extras, wireExtras } from './chatextras.js';
+import { makePasskeys } from './passkeys.js';
 import { personal } from './personal.js';
 import { bridge, bridgeConfigured, bridgeDelete, bridgeDeleteChat, bridgeEdit, bridgeIn, bridgeLocked, bridgeMayDelete, bridgeOut, bridgeTwoWay } from './bridge.js';
 import { forum, wireForum } from './forum.js';
@@ -497,7 +498,10 @@ api.get('/auth/qr/poll', (req, res) => {
 });
 
 api.use(bridgeIn); // the bridge container's own door: shared secret, no session
+const passkeys = makePasskeys({ startSession, selfUser, getUser });
+api.use(passkeys.pub);   // signing in with a key of the device: before the session check
 api.use(requireAuth);
+api.use(passkeys.authed);
 
 // How long people wait, measured on their devices (only durations; see timing.js).
 api.post('/metrics', (req, res) => {

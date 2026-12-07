@@ -33,6 +33,7 @@ import { openDigestAll } from './digest.js';
 import { openImport } from './import.js';
 import { openStorage } from './storage.js';
 import { openBarEditor } from './navbar.js';
+import { addPasskey, listPasskeys, passkeysSupported, removePasskey } from './passkeys.js';
 import { openQuickManager } from './quick.js';
 import { openDirectory } from './directory.js';
 import { openAccounts } from './accounts.js';
@@ -477,6 +478,7 @@ export function openSettings() {
             row('lock', t('lock.title'), { value: lockEnabled() ? t('lock.on') : t('lock.off'), onclick: () => go(pages.applock) }),
             row('user', t('md.title'), { onclick: () => go(pages.mydata) }),
             row('block', t('settings.blocked'), { value: blockN, onclick: () => go(pages.blocked) }),
+            passkeysSupported() && row('key', t('pk.title'), { onclick: () => go(pages.passkeys) }),
             row('devices', t('settings.sessions'), { value: sessN, onclick: () => go(pages.sessions) }),
             row('mail', t('settings.email'), { value: S.me.email || t('settings.email_none'), onclick: () => go(pages.account) })),
           note(t('st.sessions_hint')),
@@ -599,6 +601,34 @@ export function openSettings() {
         } catch { /* offline */ }
       };
       return { nodes: [box], after: load };
+    },
+  };
+
+  pages.passkeys = {
+    title: () => t('pk.title'),
+    render() {
+      const box = h('div');
+      const load = async () => {
+        try {
+          const r = await listPasskeys();
+          clear(box).append(
+            r.keys.length ? group(...r.keys.map((k) => h('div', { class: 'srow static' }, h('span', { class: 'srow-ico' }, icon('key', 22)),
+              h('span', { class: 'srow-label' }, k.name || '—', h('small', null, k.last_used ? t('pk.last', { d: new Date(k.last_used).toLocaleString() }) : t('pk.never'))),
+              h('button', { class: 'btn secondary', type: 'button', onclick: async () => { if (!confirm(t('pk.confirm', { n: k.name }))) return; await removePasskey(k.id).catch(fail); load(); } }, t('pk.remove')))))
+              : h('p', { class: 'muted' }, t('pk.empty')));
+        } catch { /* offline */ }
+      };
+      const add = h('button', { class: 'btn', type: 'button', style: { width: '100%' } }, `🔑 ${t('pk.add')}`);
+      add.addEventListener('click', async () => {
+        add.disabled = true;
+        try {
+          await addPasskey(shortUA(navigator.userAgent) || t('pk.default_name'));
+          toast(t('pk.added'));
+          load();
+        } catch (ex) { if (ex?.name !== 'NotAllowedError' && ex?.name !== 'AbortError') toast(ex?.code ? errText(ex.code) : t('pk.failed')); }
+        add.disabled = false;
+      });
+      return { nodes: [note(t('pk.hint')), box, add], after: load };
     },
   };
 
