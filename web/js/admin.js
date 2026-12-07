@@ -80,6 +80,7 @@ async function send(method, url, body) {
   });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.error || r.status);
+  dirCache.at = 0;   // something may have changed: the lists of people and chats are fetched again next time
   return data;
 }
 const ERR = {
@@ -214,7 +215,15 @@ function setView(...nodes) {
   window.scrollTo(0, 0);
 }
 
+// the lists of all people and all chats are big and every section wants them: they are fetched once and kept for half a minute (and not twice at the same time)
+const dirCache = { at: 0, data: null, pending: null };
 async function loadDirectories() {
+  if (dirCache.data && Date.now() - dirCache.at < 30_000) return dirCache.data;
+  if (dirCache.pending) return dirCache.pending;
+  dirCache.pending = fetchDirectories().then((d) => { dirCache.data = d; dirCache.at = Date.now(); return d; }).finally(() => { dirCache.pending = null; });
+  return dirCache.pending;
+}
+async function fetchDirectories() {
   // names and titles for the whole console; somebody without the right simply sees numbers
   const [u, c] = await Promise.all([may('users_view') ? get('/api/admin/users') : { users: [] }, may('chats_read') ? get('/api/admin/chats') : { chats: [] }]);
   state.users = new Map(u.users.map((x) => [x.id, x]));
@@ -2569,6 +2578,7 @@ function showLogin(note = '') {
 
 async function boot() {
   let me;
+  const rightsReq = get('/api/admin/me').catch(() => null);   // asked together with who is signed in: one round trip less before the page appears
   try { me = (await get('/api/me')).user; } catch { me = null; }
   if (!me) { showLogin(); return; }
   if (!me.is_admin) {
@@ -2576,7 +2586,8 @@ async function boot() {
     return;
   }
   try {
-    const rights = await get('/api/admin/me');
+    const rights = await rightsReq;
+    if (!rights) throw new Error('older server');
     state.owner = rights.owner;
     state.meId = me.id;
     state.perms = new Set(rights.perms);
