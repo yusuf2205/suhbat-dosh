@@ -437,8 +437,8 @@ function buildView() {
     h('div', { class: 'chat-head' }, view.back, view.who,
       (view.trBtn = h('button', { class: 'icon-btn tr-toggle', type: 'button', hidden: true, onclick: toggleTranslate }, icon('globe', 22))),
       h('button', { class: 'icon-btn hide-narrow', type: 'button', 'aria-label': t('chat.search'), onclick: () => openChatSearch(S.active) }, icon('search', 22)),
-      h('button', { class: 'icon-btn call-start', type: 'button', 'aria-label': t('chat.call'), onclick: () => (activeChat()?.type === 'group' ? joinGroupCall(S.active, false) : startCall(S.active, false)) }, icon('phone', 22)),
-      h('button', { class: 'icon-btn call-start video', type: 'button', 'aria-label': t('chat.video'), onclick: () => (activeChat()?.type === 'group' ? joinGroupCall(S.active, true) : startCall(S.active, true)) }, icon('video', 22)),
+      (view.callBtns = [h('button', { class: 'icon-btn call-start', type: 'button', 'aria-label': t('chat.call'), onclick: () => (['group', 'channel'].includes(activeChat()?.type) ? joinGroupCall(S.active, false) : startCall(S.active, false)) }, icon('phone', 22)),
+      h('button', { class: 'icon-btn call-start video', type: 'button', 'aria-label': t('chat.video'), onclick: () => (['group', 'channel'].includes(activeChat()?.type) ? joinGroupCall(S.active, true) : startCall(S.active, true)) }, icon('video', 22))]),
       (view.moreBtn = h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('chat.more'), 'aria-haspopup': 'menu', onclick: () => chatMoreMenu(view.moreBtn) }, icon('more', 22)))),
     view.pin, (view.tagbar = h('div', { class: 'tag-bar', hidden: true })), view.topics, (view.gbar = h('div', { class: 'gc-bar', hidden: true })), view.dg, (view.trs = h('div', { class: 'tr-suggest', hidden: true })), view.list, view.jump, view.wrap, fileInput,
   );
@@ -568,6 +568,8 @@ export function renderHeader() {
     view.trBtn.setAttribute('aria-label', `${t('atr.title')}: ${autoOn(c.id) ? t('st.on') : t('st.off')}`);
     view.trBtn.title = view.trBtn.getAttribute('aria-label');
   }
+  // in a channel only an administrator opens a live broadcast
+  for (const b of view.callBtns || []) b.hidden = c.type === 'channel' && c.my_role === 'member';
   clear(view.who).append(
     avatar(ent, 'sm'),
     h('span', { class: 'grow' }, h('b', { class: 'ellipsis' }, chatTitle(c), c.ttl ? h('span', { class: 'ttl-chip', title: t('ttl.title') }, ` \u23F1 ${ttlLabel(c.ttl)}`) : null, c.slow ? h('span', { class: 'ttl-chip', title: t('slow.title') }, ` \u{1F422} ${t(`slow.${c.slow}`)}`) : null), h('span', { class: `sub ${subtitleLive(c) ? 'live' : ''}` }, subtitle(c))),
@@ -593,13 +595,13 @@ export function renderHeader() {
 /** "A group call is in progress" bar under the header, with a join button. */
 export function renderGroupCallBar(c = activeChat()) {
   if (!view?.gbar || !c) return;
-  const room = c.type === 'group' ? groupCallOf(c.id) : null;
+  const room = c.type === 'group' || c.type === 'channel' ? groupCallOf(c.id) : null;
   view.gbar.hidden = !room;
   if (!room) return;
   const mine = groupCallChatId() === c.id;
   clear(view.gbar).append(
     icon('phone', 18),
-    h('span', { class: 'grow ellipsis' }, h('b', null, room.room ? t('room.title') : t('gcall.in_progress')), ` · ${room.participants.map((p) => p.name).slice(0, 3).join(', ')}${room.participants.length > 3 ? ` +${room.participants.length - 3}` : ''}`),
+    h('span', { class: 'grow ellipsis' }, h('b', null, room.live ? t('live.on') : room.room ? t('room.title') : t('gcall.in_progress')), ` · ${room.participants.map((p) => p.name).slice(0, 3).join(', ')}${room.participants.length > 3 ? ` +${room.participants.length - 3}` : ''}`),
     h('button', { class: 'btn', type: 'button', onclick: () => joinGroupCall(c.id, !!room.video, { room: !!room.room }) }, mine ? t('gcall.open') : t('gcall.join')));
 }
 

@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { WebSocket } from 'ws';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = 21990;
@@ -145,4 +146,46 @@ test('a folder travels by a link: chats the owner runs are joined, private ones 
   assert.ok((await call(guest.cookie, 'GET', `/api/chats/${theirs.id}`)).status >= 400, 'the other group stays closed');
   await call(boss.cookie, 'DELETE', `/api/folders/${fid}/share`);
   assert.equal((await call(guest.cookie, 'GET', `/api/folder-invite/${link.code}`)).status, 404);
+});
+
+const openWs = (cookie) => new Promise((resolve, reject) => {
+  const got = [];
+  const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`, { headers: { cookie } });
+  ws.on('message', (d) => got.push(JSON.parse(d.toString())));
+  ws.on('open', () => resolve({ ws, got, send: (o) => ws.send(JSON.stringify(o)) }));
+  ws.on('error', reject);
+});
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test('a live broadcast in a channel: only an administrator opens it, listeners see the speaker and not each other', async () => {
+  const boss = await login('+998902220061', 'Ведущий');
+  const l1 = await login('+998902220062', 'Слушатель1');
+  const l2 = await login('+998902220063', 'Слушатель2');
+  const ch = (await call(boss.cookie, 'POST', '/api/chats', { type: 'channel', title: 'Эфир', member_ids: [l1.data.user.id, l2.data.user.id] })).data.chat;
+  const [B, A1, A2] = [await openWs(boss.cookie), await openWs(l1.cookie), await openWs(l2.cookie)];
+  await sleep(150);
+  A1.send({ type: 'gcall.join', chat_id: ch.id });
+  await sleep(200);
+  assert.ok(A1.got.some((e) => e.type === 'gcall.rejected' && e.reason === 'not_started'), 'a listener cannot start it');
+  B.send({ type: 'gcall.join', chat_id: ch.id, video: false });
+  await sleep(200);
+  const bj = B.got.find((e) => e.type === 'gcall.joined');
+  assert.ok(bj && bj.live && bj.listener === false);
+  A1.send({ type: 'gcall.join', chat_id: ch.id });
+  await sleep(200);
+  const j1 = A1.got.find((e) => e.type === 'gcall.joined');
+  assert.equal(j1.listener, true);
+  assert.deepEqual(j1.peers.map((p) => p.id), [boss.data.user.id]);
+  A2.send({ type: 'gcall.join', chat_id: ch.id });
+  await sleep(200);
+  const j2 = A2.got.find((e) => e.type === 'gcall.joined');
+  assert.deepEqual(j2.peers.map((p) => p.id), [boss.data.user.id], 'the second listener sees the speaker only');
+  assert.ok(!A1.got.some((e) => e.type === 'gcall.peer_joined' && e.user.id === l2.data.user.id), 'the first listener is not told about the second');
+  assert.ok(B.got.filter((e) => e.type === 'gcall.peer_joined').length === 2, 'the speaker is told about both');
+  // a signal between two listeners goes nowhere
+  const before = A1.got.length;
+  A2.send({ type: 'gcall.signal', chat_id: ch.id, to: l1.data.user.id, data: { type: 'offer', sdp: 'v=0' } });
+  await sleep(200);
+  assert.equal(A1.got.length, before);
+  for (const x of [B, A1, A2]) x.ws.close();
 });

@@ -47,6 +47,7 @@ export function handleGroupCallEvent(ev) {
     case 'gcall.joined':
       if (cur?.chatId !== ev.chat_id) break;
       if (Array.isArray(ev.ice_servers) && ev.ice_servers.length) cur.ice = ev.ice_servers;
+      for (const id of ev.listeners || []) cur.quiet.add(id);
       for (const u of ev.peers) {
         S.users.set(u.id, u);
         makePeer(u, true).catch(() => {});
@@ -56,8 +57,9 @@ export function handleGroupCallEvent(ev) {
     case 'gcall.peer_joined':
       if (cur?.chatId !== ev.chat_id) break;
       S.users.set(ev.user.id, ev.user);
+      if (ev.listener) cur.quiet.add(ev.user.id);
       addRosterOnly(ev.user, ev.video);
-      beep();
+      if (!ev.listener) beep();
       break;
     case 'gcall.peer_left':
       if (cur?.chatId !== ev.chat_id) break;
@@ -180,14 +182,16 @@ function dropPeer(id) {
 // ---------------------------------------------------------------- local media + UI
 export async function joinGroupCall(chatId, video = false, { room = false } = {}) {
   const c = S.chats.get(chatId);
-  if (!c || c.type !== 'group') return;
+  if (!c || !['group', 'channel'].includes(c.type)) return;
+  const listener = c.type === 'channel' && c.my_role === 'member';
+  if (listener && !S.gcalls.has(chatId)) return toast(t('live.not_started'));
   if (cur) { if (cur.chatId === chatId) { cur.ui.classList.remove('min'); return; } return toast(t('gcall.err_busy')); }
   if (room) video = false;
   if (inCall()) return toast(t('gcall.err_busy'));
-  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) return toast(t('call.insecure'), 6000);
+  if (!window.isSecureContext || !window.RTCPeerConnection || (!listener && !navigator.mediaDevices?.getUserMedia)) return toast(t('call.insecure'), 6000);
   let local;
   try {
-    local = await fxUserMedia({
+    local = listener ? new MediaStream() : await fxUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       video: video ? { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 24 }, facingMode: 'user' } : false,
     });
@@ -196,7 +200,7 @@ export async function joinGroupCall(chatId, video = false, { room = false } = {}
   }
   cur = {
     chatId, local, video, peers: new Map(), ui: null, started: Date.now(), timer: null,
-    ice: [{ urls: ['stun:stun.l.google.com:19302'] }], audioOn: true, room,
+    ice: [{ urls: ['stun:stun.l.google.com:19302'] }], audioOn: !listener, room, listener, live: c.type === 'channel', quiet: new Set(),
   };
   buildUi(c);
   wsSend({ type: 'gcall.join', chat_id: chatId, video, room });
@@ -244,10 +248,10 @@ function buildUi(c) {
   if (spk && !spkOn) spk.classList.add('off');
   try { nat?.callAudio?.(true, spkOn); } catch { /* ignore */ }
   cur.ui = h('div', { class: 'gcall', role: 'dialog', 'aria-label': t('gcall.title') },
-    h('div', { class: 'gc-head' }, min, h('b', { class: 'ellipsis' }, `${cur.room ? t('room.title') : t('gcall.title')} · ${chatTitle(c)}`), time),
+    h('div', { class: 'gc-head' }, min, h('b', { class: 'ellipsis' }, `${cur.live ? t('live.title') : cur.room ? t('room.title') : t('gcall.title')} · ${chatTitle(c)}`), (cur.cnt = h('small', { class: 'muted' }, '')), time),
     (cur.dock = h('div', { class: 'gc-dock' })),
     grid,
-    h('div', { class: 'gc-controls' }, mic, cam, tog, recBtn, ...(spk ? [spk] : []), end));
+    h('div', { class: 'gc-controls' }, ...(cur.listener ? [...(spk ? [spk] : []), end] : [mic, cam, tog, recBtn, ...(spk ? [spk] : []), end])));
   cur.grid = grid;
   cur.cam = cam;
   cur.timeEl = time;
@@ -302,6 +306,7 @@ function measure() {
 
 function announce() {
   const v = cur.local.getVideoTracks().some((x) => x.readyState === 'live');
+  if (cur.listener) return;
   wsSend({ type: 'gcall.media', chat_id: cur.chatId, audio: cur.audioOn, video: v });
 }
 
@@ -356,17 +361,19 @@ function drawTiles() {
   const camOn = cur.local.getVideoTracks().some((x) => x.readyState === 'live');
   const mine = tileFor(S.me, true);
   paint(mine, S.me, { stream: cur.local, local: true, audio: cur.audioOn, video: camOn });
-  order.push(mine.el);
+  if (!cur.listener) order.push(mine.el);
   const live = new Set([S.me.id]);
+  if (cur.cnt) cur.cnt.textContent = cur.quiet.size || cur.listener ? ` \u{1F442} ${cur.quiet.size + (cur.listener ? 1 : 0)}` : '';
   for (const p of cur.peers.values()) {
     live.add(p.user.id);
+    if (cur.quiet.has(p.user.id)) continue;   // listeners are only counted
     const t0 = tileFor(p.user, false);
     paint(t0, p.user, { stream: p.stream, audio: p.audio, video: p.video, connecting: p.pc && p.pc.connectionState !== 'connected' });
     order.push(t0.el);
   }
   for (const id of [...cur.tiles.keys()]) if (!live.has(id)) cur.tiles.delete(id);
   if (cur.dock) {
-    clear(cur.dock).append(...[S.me, ...[...cur.peers.values()].map((p) => p.user)].map((u) => h('div', { class: `gc-dock-user${cur.speaking?.has(u.id) ? ' speaking' : ''}`, dataset: { uid: String(u.id) }, title: u.name }, avatar(u, 'sm'))));
+    clear(cur.dock).append(...[...(cur.listener ? [] : [S.me]), ...[...cur.peers.values()].filter((p) => !cur.quiet.has(p.user.id)).map((p) => p.user)].map((u) => h('div', { class: `gc-dock-user${cur.speaking?.has(u.id) ? ' speaking' : ''}`, dataset: { uid: String(u.id) }, title: u.name }, avatar(u, 'sm'))));
   }
   order.forEach((el, i) => { if (cur.grid.children[i] !== el) cur.grid.insertBefore(el, cur.grid.children[i] || null); });
   for (const ch of [...cur.grid.children]) if (!order.includes(ch)) ch.remove();

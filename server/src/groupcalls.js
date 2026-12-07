@@ -1,5 +1,6 @@
 // Group audio/video calls for group chats: a full mesh of WebRTC connections (every participant connects to every other).
 // The server only keeps who is in which room and relays signalling; media flows peer-to-peer (or via TURN).
+// In a channel it is a broadcast: the administrators speak, the other members only listen, and a listener connects to the speakers, never to other listeners.
 // Practical limit is ROOM_MAX participants because each one uploads its stream to every other.
 import { q } from './db.js';
 import { currentIceServers } from './turn.js';
@@ -19,8 +20,8 @@ export const roomMax = () => {
 const rooms = new Map(); // chatId -> { chatId, video, startedAt, startedBy, parts: Map<userId, { audio, video }> }
 
 const view = (r) => ({
-  chat_id: r.chatId, video: r.video, room: !!r.room, started_at: r.startedAt, started_by: r.startedBy,
-  participants: [...r.parts.entries()].map(([id, s]) => ({ id, name: getUser(id)?.name || '', audio: s.audio, video: s.video })),
+  chat_id: r.chatId, video: r.video, room: !!r.room, live: !!r.star, started_at: r.startedAt, started_by: r.startedBy,
+  participants: [...r.parts.entries()].map(([id, s]) => ({ id, name: getUser(id)?.name || '', audio: s.audio, video: s.video, ...(s.listener ? { listener: true } : {}) })),
 });
 
 function announce(r) {
@@ -59,22 +60,26 @@ export function handleGroupSignal(userId, m) {
       if (!Number.isInteger(chatId)) return;
       const chat = q.get('SELECT * FROM chats WHERE id = ?', chatId);
       const reject = (reason) => emit([userId], { type: 'gcall.rejected', chat_id: chatId, reason });
-      if (!chat || chat.type !== 'group' || !membership(chatId, userId)) return reject('forbidden');
+      const mem = chat && membership(chatId, userId);
+      if (!chat || !['group', 'channel'].includes(chat.type) || !mem) return reject('forbidden');
+      const listener = chat.type === 'channel' && mem.role === 'member';
       const other = inRoom(userId);
       if (other && other.chatId !== chatId) return reject('busy');
       let r = rooms.get(chatId);
       if (!r) {
-        r = { chatId, video: !!m.video, room: !!m.room && !m.video, startedAt: now(), startedBy: userId, parts: new Map() };
+        if (listener) return reject('not_started');   // in a channel only an administrator opens a broadcast
+        r = { chatId, video: !!m.video, room: !!m.room && !m.video && chat.type === 'group', star: chat.type === 'channel', startedAt: now(), startedBy: userId, parts: new Map() };
         rooms.set(chatId, r);
         audit(userId, 'gcall.start', { chat_id: chatId, details: { video: r.video, room: r.room } });
       }
       if (!r.parts.has(userId) && r.parts.size >= roomMax()) return reject('full');
-      const peers = [...r.parts.keys()].filter((id) => id !== userId);
-      r.parts.set(userId, { audio: true, video: !!m.video });
+      // a listener sees and connects to the speakers only; a speaker sees everybody
+      const peers = [...r.parts.keys()].filter((id) => id !== userId && (!listener || !r.parts.get(id).listener));
+      r.parts.set(userId, { audio: !listener, video: !listener && !!m.video, ...(listener ? { listener: true } : {}) });
       emit([userId], {
-        type: 'gcall.joined', chat_id: chatId, peers: peers.map((id) => publicUser(getUser(id), userId)), ice_servers: currentIceServers(), max: roomMax(),
+        type: 'gcall.joined', chat_id: chatId, peers: peers.map((id) => publicUser(getUser(id), userId)), listeners: peers.filter((id) => r.parts.get(id).listener), ice_servers: currentIceServers(), max: roomMax(), live: !!r.star, listener,
       });
-      for (const id of peers) emit([id], { type: 'gcall.peer_joined', chat_id: chatId, user: publicUser(getUser(userId), id), video: !!m.video });
+      for (const id of peers) emit([id], { type: 'gcall.peer_joined', chat_id: chatId, user: publicUser(getUser(userId), id), video: !listener && !!m.video, listener });
       announce(r);
       return;
     }
@@ -82,6 +87,7 @@ export function handleGroupSignal(userId, m) {
       const r = rooms.get(chatId);
       const to = Number(m.to);
       if (!r || !r.parts.has(userId) || !r.parts.has(to) || to === userId) return;
+      if (r.parts.get(userId).listener && r.parts.get(to).listener) return;   // listeners do not talk to each other
       const d = m.data;
       if (!d || typeof d !== 'object') return;
       const ok = (d.type === 'offer' || d.type === 'answer') ? typeof d.sdp === 'string' && d.sdp.length < 60_000
@@ -94,8 +100,8 @@ export function handleGroupSignal(userId, m) {
       const r = rooms.get(chatId);
       const s = r?.parts.get(userId);
       if (!s) return;
-      s.audio = m.audio !== false;
-      s.video = !!m.video;
+      s.audio = !s.listener && m.audio !== false;
+      s.video = !s.listener && !!m.video;
       for (const id of r.parts.keys()) if (id !== userId) emit([id], { type: 'gcall.peer_media', chat_id: chatId, user_id: userId, audio: s.audio, video: s.video });
       announce(r);
       return;
