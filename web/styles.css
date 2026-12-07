@@ -2471,3 +2471,8 @@ html.shot-hidden body { filter: blur(24px) brightness(.6); pointer-events: none;
 .pb-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 14px; background: var(--surface-2); animation: gif-in .35s cubic-bezier(.3, 1.4, .5, 1) both; }
 .pb-main { flex: 1; min-width: 0; display: grid; }
 @media (prefers-reduced-motion: reduce) { .pb-row { animation: none; } }
+
+/* the code pad and the buttons are not text: no zoom on a double tap, no selection and no "Copy" bubble on a long press */
+.lock-screen, .lock-screen * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+button, .btn, .chip, .icon-btn, .bottomnav, .rail, .tab, [role='tab'], [role='button'] { touch-action: manipulation; -webkit-touch-callout: none; }
+button, .btn, .chip, .icon-btn, .bottomnav button, .rail-item, .tab { -webkit-user-select: none; user-select: none; }
