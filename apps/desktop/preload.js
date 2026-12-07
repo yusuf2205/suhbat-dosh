@@ -3,6 +3,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('suhbatShell', {
   getDefaultServer: () => ipcRenderer.invoke('suhbat:get-default'),
   setServer: (url) => ipcRenderer.invoke('suhbat:set-server', url),
+  getProxy: () => ipcRenderer.invoke('suhbat:get-proxy'),
+  setProxy: (p) => ipcRenderer.invoke('suhbat:set-proxy', p),
   checkUpdate: () => ipcRenderer.invoke('suhbat:update-check'),
   installUpdate: () => ipcRenderer.invoke('suhbat:update-install'),
   version: () => ipcRenderer.invoke('suhbat:version'),

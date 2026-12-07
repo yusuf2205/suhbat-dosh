@@ -387,6 +387,7 @@ export function openSettings() {
             })),
           bgBox,
           ...(window.suhbatShell?.getNotifPrefs ? [heading(t('st.notif_where')), notifPlacement()] : []),
+          ...(window.suhbatShell?.setProxy ? [heading(t('proxy.title')), proxyBox()] : []),
           heading(t('dnd.title')),
           group(...dndRows(row, draw)),
           heading(t('quiet.title')),
@@ -846,6 +847,20 @@ function notifPlacement() {
   };
   window.suhbatShell.getNotifPrefs().then(paint).catch(() => {});
   return box;
+}
+
+/** The desktop app only: connect through a proxy (SOCKS5 or HTTP). */
+function proxyBox() {
+  const input = h('input', { class: 'input', placeholder: 'socks5://host:1080', spellcheck: false, autocomplete: 'off', 'aria-label': t('proxy.title') });
+  window.suhbatShell.getProxy().then((p) => { input.value = p || ''; }).catch(() => {});
+  const save = h('button', { class: 'btn', type: 'button', onclick: async () => {
+    try {
+      const p = await window.suhbatShell.setProxy(input.value);
+      toast(p ? t('proxy.on', { p }) : t('proxy.off'));
+      setTimeout(() => location.reload(), 600);
+    } catch { toast(t('proxy.bad')); }
+  } }, t('settings.save'));
+  return group(h('div', { class: 'sfield' }, h('p', { class: 'muted' }, t('proxy.hint')), input, save));
 }
 
 /** "Used X of Y" for the storage quota the administrator set (hidden when unlimited). */

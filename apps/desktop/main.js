@@ -17,6 +17,19 @@ function writeConfig(c) {
   fs.writeFileSync(configFile(), JSON.stringify(c, null, 2));
 }
 
+/** A proxy for the connection ("socks5://host:1080", "http://host:3128"); empty = connect directly. */
+function normalizeProxy(input) {
+  const s = String(input || '').trim();
+  if (!s) return '';
+  const u = new URL(/^[a-z0-9]+:\/\//i.test(s) ? s : `http://${s}`);
+  if (!['http:', 'https:', 'socks4:', 'socks5:'].includes(u.protocol) || !u.hostname || !u.port) throw new Error('proxy');
+  return `${u.protocol}//${u.hostname}:${u.port}`;
+}
+async function applyProxy() {
+  const p = readConfig().proxy || '';
+  try { await session.defaultSession.setProxy(p ? { mode: 'fixed_servers', proxyRules: p } : { mode: 'system' }); } catch { /* the next start tries again */ }
+}
+
 function normalizeServer(input) {
   let s = String(input || '').trim();
   if (!s) throw new Error('empty');
@@ -319,6 +332,13 @@ ipcMain.handle('suhbat:open-file', async (_e, url, name) => {
   return true;
 });
 
+ipcMain.handle('suhbat:get-proxy', () => readConfig().proxy || '');
+ipcMain.handle('suhbat:set-proxy', async (_e, input) => {
+  const proxy = normalizeProxy(input);
+  writeConfig({ ...readConfig(), proxy });
+  await applyProxy();
+  return proxy;
+});
 ipcMain.handle('suhbat:get-default', () => serverOrigin || DEFAULT_SERVER);
 ipcMain.handle('suhbat:set-server', async (_e, input) => {
   const origin = normalizeServer(input);
@@ -370,6 +390,7 @@ if (!lock) {
       try { ok = ['media', 'notifications', 'clipboard-sanitized-write'].includes(permission) && new URL(wc.getURL()).origin === serverOrigin; } catch { /* file:// */ }
       cb(ok);
     });
+    applyProxy().catch(() => {});
     buildMenu();
     createTray();
     applyAutostart();
