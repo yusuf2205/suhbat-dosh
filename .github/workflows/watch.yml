@@ -5,7 +5,12 @@ name: watch-site
 on:
   schedule:
     - cron: '*/5 * * * *'
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      url:
+        description: "Address to look at (leave empty for the site; a wrong one tests the Telegram message)"
+        required: false
+        default: ""
 permissions:
   actions: read
   contents: read
@@ -19,10 +24,12 @@ jobs:
     steps:
       - name: Does the site answer
         id: look
+        env:
+          URL: ${{ inputs.url || 'https://suhbat-dosh.uz' }}
         run: |
           ok=0
           for i in 1 2 3; do
-            code=$(curl -s -o /dev/null -m 15 -w '%{http_code}' https://suhbat-dosh.uz/healthz || true)
+            code=$(curl -s -o /dev/null -m 15 -w '%{http_code}' "$URL/healthz" || true)
             if [ "$code" = 200 ]; then ok=1; break; fi
             echo "try $i: $code"; sleep 20
           done
