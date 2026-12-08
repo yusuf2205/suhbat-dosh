@@ -42,6 +42,7 @@ services:
       BACKUP: eth1
       NETBOT_DISKS: "/host/volume1=Основной том,/host/volume3=Том 3,/host/usb/sdd1=USB-зеркало"
       NETBOT_DISKS_SILENT: /host/usb/sdd1   # full on purpose: shown, never reported
+      NETBOT_DISK_WARN: "50"   # a warning when less than half of a disk is free (the red alert stays at 8%)
       NETBOT_DOMAINS: suhbat-dosh.uz
       NETBOT_BACKUP_DIR: /host/volume1/storage/suhbat/backups   # newest db-*.db must be recent
       # NETBOT_IGNORE: container names that are allowed to be unhealthy or stopped (comma separated)

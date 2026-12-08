@@ -42,13 +42,15 @@ export function createHealth({ CTL, alert, docker, readStatus, log, logAction = 
     });
   }
   const gb = (n) => (n / 1e9 >= 100 ? Math.round(n / 1e9) : Math.round(n / 1e8) / 10);
+  const WARN_PCT = Number(process.env.NETBOT_DISK_WARN) || 15;   // a warning below this share of free space
+  const CRIT_PCT = Number(process.env.NETBOT_DISK_CRIT) || 8;
   function checkDisks() {
     for (const d of disks()) {
       if (d.silent) continue;
       const k = `disk:${d.path}`;
-      if (d.pct_free < 8) raise(`${k}:crit`, 'crit', `💽 Место на диске «${d.label}» почти закончилось: свободно ${d.pct_free}% (${gb(d.free)} ГБ из ${gb(d.total)})`, 86400);
-      else if (d.pct_free < 15) { clear(`${k}:crit`); raise(`${k}:warn`, 'warn', `💽 На диске «${d.label}» остаётся мало места: ${d.pct_free}% (${gb(d.free)} ГБ из ${gb(d.total)})`, 86400 * 3); }
-      else if (d.pct_free > 18) { clear(`${k}:crit`); clear(`${k}:warn`); }
+      if (d.pct_free < CRIT_PCT) raise(`${k}:crit`, 'crit', `💽 Место на диске «${d.label}» почти закончилось: свободно ${d.pct_free}% (${gb(d.free)} ГБ из ${gb(d.total)})`, 86400);
+      else if (d.pct_free < WARN_PCT) { clear(`${k}:crit`); raise(`${k}:warn`, 'warn', `💽 На диске «${d.label}» остаётся мало места: ${d.pct_free}% (${gb(d.free)} ГБ из ${gb(d.total)})`, 86400 * 3); }
+      else if (d.pct_free > WARN_PCT + 3) { clear(`${k}:crit`); clear(`${k}:warn`); }
     }
   }
 
