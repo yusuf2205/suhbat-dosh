@@ -1,0 +1,48 @@
+# Looks at the site from outside the NAS every 5 minutes (GitHub's machines): the bot on the NAS cannot report that the NAS itself is off or has lost the internet.
+# Writes to Telegram once when the site stops answering and once when it is back, not every 5 minutes.
+# Needs two secrets of the repository: WATCH_TG_TOKEN (the notification bot) and WATCH_TG_CHAT (who gets the message).
+name: watch-site
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch: {}
+permissions:
+  actions: read
+  contents: read
+concurrency:
+  group: watch-site
+  cancel-in-progress: false
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Does the site answer
+        id: look
+        run: |
+          ok=0
+          for i in 1 2 3; do
+            code=$(curl -s -o /dev/null -m 15 -w '%{http_code}' https://suhbat-dosh.uz/healthz || true)
+            if [ "$code" = 200 ]; then ok=1; break; fi
+            echo "try $i: $code"; sleep 20
+          done
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          [ "$ok" = 1 ]
+      - name: Tell Telegram when the state changed
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TOKEN: ${{ secrets.WATCH_TG_TOKEN }}
+          CHAT: ${{ secrets.WATCH_TG_CHAT }}
+          NOW: ${{ steps.look.outcome }}
+          CODE: ${{ steps.look.outputs.code }}
+        run: |
+          [ -n "$TOKEN" ] && [ -n "$CHAT" ] || { echo "no Telegram secrets set"; exit 0; }
+          prev=$(gh api "repos/${{ github.repository }}/actions/workflows/watch.yml/runs?status=completed&per_page=1" --jq '.workflow_runs[0].conclusion' || echo success)
+          say() { curl -s -m 20 "https://api.telegram.org/bot$TOKEN/sendMessage" --data-urlencode "chat_id=$CHAT" --data-urlencode "text=$1" > /dev/null; }
+          if [ "$NOW" != success ] && [ "$prev" != failure ]; then
+            say "🚨 Сайт suhbat-dosh.uz не отвечает снаружи (ответ: ${CODE:-нет}). Проверка идёт с серверов GitHub: возможно, NAS выключен или пропал интернет."
+          elif [ "$NOW" = success ] && [ "$prev" = failure ]; then
+            say "✅ Сайт suhbat-dosh.uz снова отвечает."
+          fi
+          [ "$NOW" = success ]
