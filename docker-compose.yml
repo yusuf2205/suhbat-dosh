@@ -30,7 +30,7 @@ services:
     security_opt: ["no-new-privileges:true"]
 
   # Self-healing: every 30 seconds starts again any of these services that is not running (a bind mount that was not ready at boot, a crash,
-  # a failed update). Docker's own restart policy does not retry a container whose start failed. Switch on with COMPOSE_PROFILES=...,watchdog.
+  # a failed update), and restarts one that stays "unhealthy" for about two minutes. Docker's own restart policy does not retry a container whose start failed. Switch on with COMPOSE_PROFILES=...,watchdog.
   # To stop a service on purpose, stop the watchdog first:  docker compose stop watchdog
   watchdog:
     image: docker:cli
@@ -62,6 +62,20 @@ services:
                 docker network connect --alias "$$s" "$${PROJECT}_default" "$$c" 2>&1 | tail -1
               fi
             done
+            # running, but not answering (stuck): started again after four checks in a row that say so, about two minutes
+            hung=0
+            for c in $$(docker ps -q --filter "label=com.docker.compose.project=$$PROJECT" --filter "label=com.docker.compose.service=$$s" --filter health=unhealthy); do
+              hung=1
+              eval "k=\$$bad_$$s"
+              k=$$(( $${k:-0} + 1 ))
+              eval "bad_$$s=$$k"
+              if [ "$$k" -ge 4 ]; then
+                echo "$$(date -u +%FT%TZ) $$s is unhealthy, restarting it"
+                docker restart "$$c" 2>&1 | tail -1
+                eval "bad_$$s=0"
+              fi
+            done
+            [ "$$hung" = 0 ] && eval "bad_$$s=0"
           done
           sleep 30
         done

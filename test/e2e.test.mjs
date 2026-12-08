@@ -99,7 +99,7 @@ before(async () => {
   await startStub();
   server = spawn(process.execPath, ['server/src/index.js'], {
     cwd: root,
-    env: { ...process.env, PORT: String(PORT), DATA_DIR: dataDir, OTP_MODE: 'dev', NODE_ENV: 'test', LOG_LEVEL: 'error', SUPERADMIN_PHONES: '+998901110099', OTP_REQUESTS_PER_IP: '500', RESEND_API_KEY: 're_test_key', RESEND_API_BASE: 'http://127.0.0.1:' + stub.port, EMAIL_FROM: 'Test <no-reply@test.local>', TELEGRAM_BOT_TOKEN: '123:TEST', DOWNLOADS_DIR: dlDir, TELEGRAM_API_BASE: 'http://127.0.0.1:' + stub.port },
+    env: { ...process.env, PORT: String(PORT), DATA_DIR: dataDir, OTP_MODE: 'dev', NODE_ENV: 'test', LOG_LEVEL: 'error', MAX_UPLOAD_MB: '50', SUPERADMIN_PHONES: '+998901110099', OTP_REQUESTS_PER_IP: '500', RESEND_API_KEY: 're_test_key', RESEND_API_BASE: 'http://127.0.0.1:' + stub.port, EMAIL_FROM: 'Test <no-reply@test.local>', TELEGRAM_BOT_TOKEN: '123:TEST', DOWNLOADS_DIR: dlDir, TELEGRAM_API_BASE: 'http://127.0.0.1:' + stub.port },
     stdio: ['ignore', 'inherit', 'inherit'],
   });
   for (let i = 0; i < 300; i++) {

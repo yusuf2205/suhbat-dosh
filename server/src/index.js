@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { config } from './config.js';
-import { migrate, ping, closeDatabase, q } from './db.js';
+import { embInit, migrate, ping, closeDatabase, q } from './db.js';
 import { HttpError, log, now } from './util.js';
 import { api, authenticate, listDownloads } from './api.js';
 import { publicShare } from './drive.js';
@@ -12,6 +12,7 @@ import { publicPage } from './publicpage.js';
 import { exportsPublic } from './exports.js';
 import { resumeTranscriptions } from './transcribe.js';
 import { startIndexer } from './semantic.js';
+import { moveEmbeddings } from './embmove.js';
 import { startIntegrity } from './integrity.js';
 import { startBridge } from './bridge.js';
 import { startWatchman } from './watchman.js';
@@ -39,6 +40,7 @@ const webDir = path.resolve(here, '../../web');
 const sharedDir = path.resolve(here, '../../shared');
 
 migrate();
+embInit();
 ensureBotFather();
 
 // SUPERADMIN_PHONES (comma-separated, E.164) marks existing accounts as super admins at startup;
@@ -354,7 +356,7 @@ function sweep() {
   // never delete anything people uploaded: an unattached file is only reported
   if (orphans.length) log('info', 'unattached uploads kept', { count: orphans.length });
 }
-sweep();
+setTimeout(sweep, 2000).unref();   // after the start: its queries over all files must not delay it
 setInterval(sweep, 3600_000).unref();
 
 server.listen(config.port, config.host, () => {
@@ -372,16 +374,25 @@ server.listen(config.port, config.host, () => {
   startNetLog(); // switches of the NAS network in the journal of the administrators
   startNetWatch(); // a freeze of the event loop is reported to the NAS bot
   startTurn();
+  setTimeout(() => { moveEmbeddings(); }, 90_000).unref();   // the vectors of the search by meaning go to their own file (once)
 });
 
+let stopping = false;
 function shutdown() {
+  if (stopping) return;
+  stopping = true;
   log('info', 'shutting down');
   stopBot();
-  server.close(() => {
+  // A quick stop keeps the gap of a restart short: no new requests, the idle connections go at once, the running requests get a moment,
+  // the live sockets are simply cut (the clients reconnect by themselves), and the database is closed in order.
+  server.close();
+  server.closeIdleConnections?.();
+  const done = () => {
     try { closeDatabase(); } catch { /* ignore */ }
     process.exit(0);
-  });
-  setTimeout(() => process.exit(0), 5000).unref();
+  };
+  setTimeout(done, 1200);
+  setTimeout(() => process.exit(0), 6000).unref();
 }
 process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);

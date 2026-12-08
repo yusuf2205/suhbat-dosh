@@ -41,6 +41,11 @@ export async function api(method, url, body, opts = {}) {
       await new Promise((r) => setTimeout(r, 800));
       res = await go();
     }
+    // the server is being restarted (an update): the proxy in front answers 502/503/504/52x for a few seconds; a read waits for it quietly
+    for (let k = 0; method === 'GET' && k < 3 && [502, 503, 504, 520, 521, 522, 523, 524, 530].includes(res.status) && !(res.headers.get('content-type') || '').includes('json'); k += 1) {
+      await new Promise((r) => setTimeout(r, 1500 * (k + 1)));
+      res = await go();
+    }
     clearTimeout(timer);
     addTraffic('tx', opts.raw ? 'photos' : 'messages', opts.raw ? opts.raw.size || 0 : body !== undefined ? 300 + JSON.stringify(body).length : 300);
   } catch {

@@ -55,6 +55,17 @@ db.exec('PRAGMA foreign_keys = ON;');
 db.exec('PRAGMA busy_timeout = 5000;');
 db.exec('PRAGMA synchronous = NORMAL;');
 
+// The vectors of the search by meaning (several GB) are in a database of their own, attached as "emb". They can be calculated again,
+// so the copies of the main database do not carry them. Until they have been moved (see embmove.js) the table of the main database is used.
+db.exec(`ATTACH DATABASE '${config.embFile.replace(/'/g, "''")}' AS emb`);
+db.exec('PRAGMA emb.journal_mode = WAL;');
+db.exec('CREATE TABLE IF NOT EXISTS emb.embeddings (message_id INTEGER PRIMARY KEY, vec BLOB NOT NULL)');
+export const emb = { table: 'main.embeddings', frozen: false };
+const hasMainEmb = () => !!db.prepare("SELECT 1 FROM main.sqlite_master WHERE type = 'table' AND name = 'embeddings'").get();
+const movedFlag = () => { try { return db.prepare("SELECT value FROM settings WHERE key = 'emb_moved'").get()?.value === '1'; } catch { return false; } };
+export const embMoved = () => emb.table === 'emb.embeddings';
+export const setEmbMoved = () => { emb.table = 'emb.embeddings'; };
+
 export function migrate() {
   db.exec('CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)');
   const applied = new Set(db.prepare('SELECT name FROM schema_migrations').all().map((r) => r.name));
@@ -68,6 +79,11 @@ export function migrate() {
     });
     log('info', 'migration applied', { name: f });
   }
+}
+
+/** After the migrations: where the vectors are now. */
+export function embInit() {
+  if (movedFlag() || !hasMainEmb()) setEmbMoved();
 }
 
 export function tx(fn) {
@@ -123,6 +139,6 @@ export function snapshotTo(dest) {
 
 /** At shutdown: the write-ahead log is folded into the main file, then the file is closed. */
 export function closeDatabase() {
-  db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+  db.exec('PRAGMA wal_checkpoint(PASSIVE)');   // never waits for a reader: a stop must be quick
   db.close();
 }

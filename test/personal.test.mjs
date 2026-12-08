@@ -89,7 +89,7 @@ test('stories for chosen people: off by default, then restricts who sees a story
 });
 
 test('with the switch on, a story with an audience is seen only by those people', async () => {
-  const dbFile = fs.readdirSync(dataDir).find((f) => f.endsWith('.db') || f.endsWith('.sqlite'));
+  const dbFile = 'suhbat.db';
   const db = new DatabaseSync(path.join(dataDir, dbFile));
   db.exec("INSERT INTO settings (key, value) VALUES ('stories_audience', '1') ON CONFLICT(key) DO UPDATE SET value = '1'");
   db.close();

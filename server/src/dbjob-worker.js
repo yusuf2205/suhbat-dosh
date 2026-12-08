@@ -19,6 +19,40 @@ try {
     try { live.exec(`VACUUM INTO '${args.dest.replace(/'/g, "''")}'`); } finally { live.close(); }
     const t = new DatabaseSync(args.dest, { readOnly: true });
     try { out = { integrity: integrity(t) }; } finally { t.close(); }
+  } else if (op === 'embcopy') {
+    // main -> embeddings.db, in small steps so that the messenger's own writes are not held up
+    const w = new DatabaseSync(args.live);
+    try {
+      w.exec('PRAGMA busy_timeout = 30000');
+      w.exec(`ATTACH DATABASE '${args.emb.replace(/'/g, "''")}' AS emb`);
+      w.exec('PRAGMA emb.journal_mode = WAL');
+      w.exec('CREATE TABLE IF NOT EXISTS emb.embeddings (message_id INTEGER PRIMARY KEY, vec BLOB NOT NULL)');
+      if (args.catchup) {
+        w.exec('INSERT OR IGNORE INTO emb.embeddings SELECT message_id, vec FROM main.embeddings m WHERE NOT EXISTS (SELECT 1 FROM emb.embeddings e WHERE e.message_id = m.message_id)');
+      } else {
+        const sel = w.prepare('SELECT message_id, vec FROM main.embeddings WHERE message_id > ? ORDER BY message_id LIMIT 1500');
+        const ins = w.prepare('INSERT OR IGNORE INTO emb.embeddings (message_id, vec) VALUES (?, ?)');
+        let last = args.last || 0;
+        let moved = 0;
+        for (;;) {
+          const rows = sel.all(last);
+          if (!rows.length) break;
+          w.exec('BEGIN IMMEDIATE');
+          for (const r of rows) ins.run(r.message_id, r.vec);
+          w.exec('COMMIT');
+          last = rows[rows.length - 1].message_id;
+          moved += rows.length;
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15);   // a short breath between the steps
+        }
+        out = { moved };
+      }
+      out = out || {};
+      out.count = w.prepare('SELECT COUNT(*) AS n FROM emb.embeddings').get().n;
+    } finally { w.close(); }
+  } else if (op === 'embdrop') {
+    const w = new DatabaseSync(args.live);
+    try { w.exec('PRAGMA busy_timeout = 60000'); w.exec('DROP TABLE IF EXISTS main.embeddings'); } finally { w.close(); }
+    out = {};
   } else if (op === 'excluded') {
     const live = new DatabaseSync(args.live, { readOnly: true });
     try { out = live.prepare(EXCLUDED).all().map((r) => r.id); } finally { live.close(); }

@@ -46,6 +46,8 @@ export const config = {
   downloadsDir: path.resolve(env.DOWNLOADS_DIR || path.join(dataDir, '..', 'downloads')),
   // the database may live on a faster disk than the files (DB_DIR, e.g. an SSD volume)
   dbFile: path.join(path.resolve(env.DB_DIR || dataDir), 'suhbat.db'),
+  // the vectors of the search by meaning live in a file of their own: they can be made again, so they are left out of the copies of the database
+  embFile: path.join(path.resolve(env.DB_DIR || dataDir), 'embeddings.db'),
   backupHours: Math.max(1, Number(env.BACKUP_HOURS) || 6),
   // database snapshots made from the admin console (persistent volume on the NAS)
   backupDir: path.resolve(env.BACKUP_DIR || (fs.existsSync('/backups') ? '/backups' : path.join(dataDir, 'backups'))),
