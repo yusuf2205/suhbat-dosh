@@ -50,7 +50,9 @@ test('a phone approves a code and the other screen is signed in as the same acco
   assert.equal(ok.data.user.username, 'qr_user');
   assert.ok(ok.cookie.startsWith('sid='));
   assert.equal((await call(ok.cookie, 'GET', '/api/me')).status, 200);
-  assert.equal((await call('', 'GET', `/api/auth/qr/poll?token=${st.token}&secret=${st.secret}`)).data.status, 'expired');
+  // the answer may have been lost on the way: the same screen asking again still gets its sign-in; somebody without the secret gets nothing
+  assert.equal((await call('', 'GET', `/api/auth/qr/poll?token=${st.token}&secret=${st.secret}`)).data.status, 'approved');
+  assert.equal((await call('', 'GET', `/api/auth/qr/poll?token=${st.token}&secret=wrong`)).data.status, 'expired');
 });
 
 test('an unknown code cannot be approved', async () => {

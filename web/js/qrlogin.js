@@ -22,16 +22,26 @@ export function qrLoginPanel(onDone) {
   const status = h('p', { class: 'muted qrlogin-status', role: 'status' });
   let alive = true;
   let timer = 0;
-  let gen = 0;       // a newer code replaces the older one together with its waiting loop
+  let gen = 0;       // a newer code replaces the older one on the screen
   let until = 0;
+  let starting = false;
+  let ticks = 0;
+  // every code shown lately, the newest first: a phone may confirm one after the screen has already moved on to the next,
+  // so the older ones are still watched for a few minutes (the confirmation is not lost, the screen signs in all the same)
+  let live = [];
+
+  const stopLoop = () => { clearTimeout(timer); timer = 0; };
+  const loop = (ms) => { stopLoop(); if (alive) timer = setTimeout(tick, ms); };
 
   /** A new code. When the old one runs out this is called by itself: the person sees the bar run down and a fresh code appear, never an "expired" page. */
   async function fresh(auto = false) {
+    if (starting) return;
+    starting = true;
     const mine = ++gen;
-    clearTimeout(timer);
     if (!auto) { box.replaceChildren(h('div', { class: 'qrlogin-wait' }, t('viewer.loading'))); status.textContent = ''; }
     let s;
-    try { s = await api('POST', '/api/auth/qr/start'); } catch (e) { if (mine !== gen) return; status.textContent = e.status === 0 ? t('net.offline') : errText(e.code); box.replaceChildren(retry()); return; }
+    try { s = await api('POST', '/api/auth/qr/start'); } catch (e) { starting = false; if (mine !== gen || !alive) return; stopLoop(); status.textContent = e.status === 0 ? t('net.offline') : errText(e.code); box.replaceChildren(retry()); return; }
+    starting = false;
     if (!alive || mine !== gen) return;
     const total = Math.max(10_000, s.expires_in - 3000);
     const bar = h('i');
@@ -40,27 +50,38 @@ export function qrLoginPanel(onDone) {
       s.code ? h('div', { class: 'qrlogin-code', title: t('qrl.code_hint') }, h('small', { class: 'muted' }, t('qrl.code_label')), h('b', null, `${s.code.slice(0, 4)} ${s.code.slice(4)}`)) : null);
     status.textContent = t('qrl.waiting');
     until = Date.now() + total;
-    const tick = async () => {
-      if (!alive || mine !== gen) return;
-      if (Date.now() > until) { fresh(true); return; }
-      try {
-        const r = await api('GET', `/api/auth/qr/poll?token=${encodeURIComponent(s.token)}&secret=${encodeURIComponent(s.secret)}`);
-        if (mine !== gen) return;
-        if (r.status === 'approved') { alive = false; onDone(r.user); return; }
-        if (r.status === 'denied') { box.replaceChildren(retry()); status.textContent = errText(r.reason); return; }
-        if (r.status === 'expired') { fresh(true); return; }
-      } catch { /* a short network gap: the next tick tries again */ }
-      timer = setTimeout(tick, 2000);
-    };
-    timer = setTimeout(tick, 1500);
+    live.unshift({ token: s.token, secret: s.secret, born: Date.now() });
+    live = live.slice(0, 4);
+    loop(1500);
   }
-  // a tab that was in the background wakes up with an old code: replace it at once
-  const wake = () => { if (alive && document.visibilityState === 'visible' && until && Date.now() > until - 2000) fresh(true); };
+
+  async function check(c) {
+    try { return await api('GET', `/api/auth/qr/poll?token=${encodeURIComponent(c.token)}&secret=${encodeURIComponent(c.secret)}`); } catch { return null; } // a short network gap: the next round tries again
+  }
+  async function tick() {
+    if (!alive) return;
+    ticks++;
+    if (Date.now() > until) fresh(true);
+    // the newest code every round, the older ones every other round
+    live = live.filter((c) => Date.now() - c.born < 240_000);
+    const list = live.filter((c, i) => i === 0 || ticks % 2 === 0);
+    const results = await Promise.all(list.map(async (c) => [c, await check(c)]));
+    if (!alive) return;
+    for (const [c, r] of results) {
+      if (!r) continue;
+      if (r.status === 'approved') { alive = false; stopLoop(); onDone(r.user); return; }
+      if (r.status === 'denied') { alive = false; stopLoop(); box.replaceChildren(h('button', { class: 'btn secondary', type: 'button', onclick: () => { alive = true; live = []; fresh(); } }, t('qrl.refresh'))); status.textContent = errText(r.reason); return; }
+      if (r.status === 'expired') { live = live.filter((x) => x !== c); if (!live.length) fresh(true); }
+    }
+    loop(2000);
+  }
+  // a tab that was in the background wakes up with an old code and a sleeping timer: look at once and replace the code if it ran out
+  const wake = () => { if (alive && document.visibilityState === 'visible') { if (until && Date.now() > until - 2000) fresh(true); loop(0); } };
   document.addEventListener('visibilitychange', wake);
-  const retry = () => h('button', { class: 'btn secondary', type: 'button', onclick: () => fresh() }, t('qrl.refresh'));
+  const retry = () => h('button', { class: 'btn secondary', type: 'button', onclick: () => { live = []; fresh(); } }, t('qrl.refresh'));
 
   fresh();
-  return { node: h('div', { class: 'qrlogin' }, box, status, h('ol', { class: 'qrlogin-steps' }, h('li', null, t('qrl.step1')), h('li', null, t('qrl.step2')), h('li', null, t('qrl.step3')))), stop() { alive = false; clearTimeout(timer); document.removeEventListener('visibilitychange', wake); } };
+  return { node: h('div', { class: 'qrlogin' }, box, status, h('ol', { class: 'qrlogin-steps' }, h('li', null, t('qrl.step1')), h('li', null, t('qrl.step2')), h('li', null, t('qrl.step3')))), stop() { alive = false; stopLoop(); document.removeEventListener('visibilitychange', wake); } };
 }
 
 /** "Edge on Windows" out of a User-Agent string. */

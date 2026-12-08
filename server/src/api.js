@@ -484,17 +484,19 @@ api.post('/auth/qr/start', (req, res) => {
   let code;
   do { code = String(crypto.randomInt(10_000_000, 100_000_000)); } while (qrCodes.has(code));
   qrCodes.set(code, token);
-  qrLogins.set(token, { secret, code, exp: now() + QR_TTL, status: 'pending', userId: 0, ip: ip(req), device: String(req.headers['user-agent'] || '').slice(0, 160) });
+  qrLogins.set(token, { secret, code, exp: now() + QR_TTL, born: now(), status: 'pending', userId: 0, ip: ip(req), device: String(req.headers['user-agent'] || '').slice(0, 160) });
   res.json({ token, secret, code, expires_in: QR_TTL });
 });
 
 api.get('/auth/qr/poll', (req, res) => {
-  if (!rateLimit(`qrpoll:${ip(req)}`, 120, 60_000)) throw new HttpError(429, 'too_many_requests');
+  if (!rateLimit(`qrpoll:${ip(req)}`, 300, 60_000)) throw new HttpError(429, 'too_many_requests');
   const token = String(req.query.token ?? '');
   const e = qrLogins.get(token);
   if (!e || e.exp < now() || e.secret !== String(req.query.secret ?? '')) return res.json({ status: 'expired' });
-  if (e.status !== 'approved') return res.json({ status: 'pending' });
-  qrLogins.delete(token);
+  if (e.status !== 'approved' && e.status !== 'done') return res.json({ status: 'pending' });
+  // the entry stays a little after the first answer: when that answer is lost on the way (a weak network, a proxy that retries), the next poll still gets the sign-in instead of "expired"
+  e.status = 'done';
+  e.exp = Math.min(e.exp, now() + 20_000);
   const user = getUser(e.userId);
   if (!user) return res.json({ status: 'expired' });
   try { startSession(req, res, user, 'qr'); } catch (ex) { return res.json({ status: 'denied', reason: ex.code || 'generic' }); }
@@ -531,6 +533,7 @@ api.get('/auth/qr/info', (req, res) => {
   const token = qrTokenOf(req.query.token, req.query.code);
   const e = qrLogins.get(token);
   if (!e || e.exp < now() || e.status !== 'pending') throw new HttpError(404, 'qr_expired');
+  e.exp = Math.max(e.exp, Math.min(now() + 90_000, e.born + 600_000)); // the person is looking at the question on the phone: the code must not run out under their finger
   res.json({ device: e.device, ip: e.ip, token });
 });
 
@@ -542,7 +545,7 @@ api.post('/auth/qr/approve', (req, res) => {
   if (req.user.is_admin && req.user.admin_pass) throw new HttpError(403, 'admin_password_required');
   e.status = 'approved';
   e.userId = req.user.id;
-  e.exp = now() + 30_000;
+  e.exp = now() + 120_000; // the screen may be in a background tab that checks rarely
   aud(req, 'auth.qr_approve', { target_type: 'user', target_id: req.user.id, details: { device: e.device.slice(0, 120), ip: e.ip } });
   res.json({ ok: true });
 });
