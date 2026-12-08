@@ -190,6 +190,8 @@ async function resync() {
   }
 }
 on('resync', resync);
+let polling = false;
+on('poll', async () => { if (polling) return; polling = true; try { await resync(); } finally { polling = false; } });   // the live socket does not hold on this network: the news are fetched by asking
 on('resync', lanStart);
 on('ws', (ev) => { if (ev.type === EVENTS.READY && ev.build) checkForUpdate({ build: ev.build, silent: true }); });
 

@@ -24,15 +24,27 @@ export async function api(method, url, body, opts = {}) {
     const tp = currentTopic(Number(tm[1]));
     if (tp) headers['x-topic'] = String(tp);
   }
+  // a request on a dead or very slow link must not hang for ever: a plain call gives up after 45 s (an upload of a file has no limit),
+  // and a read is tried once more at once, so one lost packet does not show as an error
+  const ctl = !opts.raw && typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = ctl ? setTimeout(() => ctl.abort(), opts.timeout || 45000) : 0;
   try {
-    res = await fetch(url, {
+    const go = () => fetch(url, {
       method,
       credentials: 'same-origin',
       headers: Object.keys(headers).length ? headers : undefined,
       body: opts.raw ?? (body !== undefined ? JSON.stringify(body) : undefined),
+      signal: ctl?.signal,
     });
+    try { res = await go(); } catch (e) {
+      if (method !== 'GET' || ctl?.signal.aborted) throw e;
+      await new Promise((r) => setTimeout(r, 800));
+      res = await go();
+    }
+    clearTimeout(timer);
     addTraffic('tx', opts.raw ? 'photos' : 'messages', opts.raw ? opts.raw.size || 0 : body !== undefined ? 300 + JSON.stringify(body).length : 300);
   } catch {
+    clearTimeout(timer);
     throw new ApiError(0, 'network');
   }
   let data = null;
@@ -48,6 +60,16 @@ let retry = 0;
 let pingTimer = null;
 let pingAt = 0;
 let stopped = false;
+let fails = 0;        // connections in a row that closed before the server said "ready"
+let pollTimer = null;
+
+// Where a network lets plain requests through but breaks the live socket (some proxies, filters, mobile operators),
+// the app keeps current by asking for what is new every few seconds, and goes on trying the socket in between.
+function startPolling() {
+  if (pollTimer) return;
+  pollTimer = setInterval(() => { if (document.visibilityState === 'visible' && navigator.onLine !== false) fire('poll'); }, 5000);
+}
+function stopPolling() { clearInterval(pollTimer); pollTimer = null; }
 
 function setNet(v) {
   if (S.net !== v) {
@@ -73,6 +95,8 @@ export function connect() {
     }
     if (ev.type === EVENTS.READY) {
       retry = 0;
+      fails = 0;
+      stopPolling();
       setNet('online');
       fire('resync');
     }
@@ -81,6 +105,8 @@ export function connect() {
   ws.onclose = () => {
     clearInterval(pingTimer);
     if (stopped) return;
+    fails += 1;
+    if (fails >= 2 && navigator.onLine !== false) startPolling();
     setNet(navigator.onLine ? 'connecting' : 'offline');
     const delay = Math.min(15000, 500 * 2 ** retry++) + Math.random() * 300;
     setTimeout(connect, delay);
@@ -96,6 +122,8 @@ export function connect() {
 
 export function disconnect() {
   stopped = true;
+  stopPolling();
+  fails = 0;
   clearInterval(pingTimer);
   ws?.close();
   ws = null;
