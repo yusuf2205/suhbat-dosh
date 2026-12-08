@@ -49,6 +49,16 @@ function askConfirm(text, ok = 'Подтвердить', danger = true) {
   });
 }
 /** A short message at the bottom instead of alert(). */
+// Word and Excel on a phone in a browser (an iPhone offers Google Docs and Sheets nowhere in its share sheet): shown right here; "Save" hands the file to the system as before
+const viewable = (f) => /.(docx|xlsx)$/i.test(f?.name || '') && !!window.matchMedia?.('(pointer: coarse)').matches && !canOpenNative();
+function viewOffice(file) {
+  const url = `/api/admin/files/${file.id}`;
+  const share = (f) => openDocument({ url, name: f.name, mime: f.mime, id: f.id }, { toast: (x) => notify(x, 2500) });
+  import('./docviewer.js').then((x) => x.openDocument({ id: file.id, name: file.name, mime: file.mime, size: file.size, url }, {
+    onSave: share,
+    getBlob: async () => { const r = await fetch(url, { credentials: 'same-origin' }); if (!r.ok) throw Object.assign(new Error('http'), { code: r.status === 403 ? 'forbidden' : 'failed' }); return r.blob(); },
+  })).catch(() => share(file));
+}
 function notify(text, ms = 4500) {
   const t = h('div', { class: 'atoast', role: 'status' }, text);
   document.body.append(t);
@@ -1133,7 +1143,7 @@ function messageNode(m, ctx, prev) {
     m.file && (m.kind === 'voice' || m.kind === 'audio') ? voiceBubble(m) : '',
     m.file && m.kind === 'video' && isMotion(m.file) ? lazyVideo(h('video', { class: 'abub-vid abub-motion', autoplay: !nearScreen, muted: true, loop: true, playsinline: true, src: `/api/admin/files/${m.file.id}` })) : '',
     m.file && m.kind === 'video' && !isMotion(m.file) ? h('div', { class: 'abub-video' }, player(lazyVideo(h('video', { class: 'abub-vid', controls: true, preload: 'metadata', playsinline: true, src: `/api/admin/files/${m.file.id}` }))), h('a', { class: 'abub-dl', href: `/api/admin/files/${m.file.id}`, target: '_blank', rel: 'noopener' }, `${m.file.name} (${fmtBytes(m.file.size)})`)) : '',
-    m.file && !['image', 'voice', 'audio', 'video'].includes(m.kind) ? h('div', { class: 'abub-text' }, kindIcon, ' ', h('a', { href: `/api/admin/files/${m.file.id}`, target: '_blank', rel: 'noopener', onclick: (e) => { if (isOffice(m.file)) { e.preventDefault(); openDocument({ url: `/api/admin/files/${m.file.id}`, name: m.file.name, mime: m.file.mime, id: m.file.id }, { toast: (x) => notify(x, 2500) }); return; } if (!canOpenNative()) return; e.preventDefault(); openNative({ url: `/api/admin/files/${m.file.id}`, name: m.file.name, mime: m.file.mime, id: m.file.id }).then((ok) => { if (!ok) window.open(`/api/admin/files/${m.file.id}`, '_blank', 'noopener'); }); } }, m.file.name), ` (${fmtBytes(m.file.size)}) `, h('a', { class: 'abub-dl', href: `/api/admin/files/${m.file.id}?download=1`, download: m.file.name, title: 'Скачать файл' }, '⬇ скачать')) : '',
+    m.file && !['image', 'voice', 'audio', 'video'].includes(m.kind) ? h('div', { class: 'abub-text' }, kindIcon, ' ', h('a', { href: `/api/admin/files/${m.file.id}`, target: '_blank', rel: 'noopener', onclick: (e) => { if (viewable(m.file)) { e.preventDefault(); viewOffice(m.file); return; } if (isOffice(m.file)) { e.preventDefault(); openDocument({ url: `/api/admin/files/${m.file.id}`, name: m.file.name, mime: m.file.mime, id: m.file.id }, { toast: (x) => notify(x, 2500) }); return; } if (!canOpenNative()) return; e.preventDefault(); openNative({ url: `/api/admin/files/${m.file.id}`, name: m.file.name, mime: m.file.mime, id: m.file.id }).then((ok) => { if (!ok) window.open(`/api/admin/files/${m.file.id}`, '_blank', 'noopener'); }); } }, m.file.name), ` (${fmtBytes(m.file.size)}) `, h('a', { class: 'abub-dl', href: `/api/admin/files/${m.file.id}?download=1`, download: m.file.name, title: 'Скачать файл' }, '⬇ скачать')) : '',
     m.kind === 'location' ? locationLine(m.text) : '',
     m.kind === 'contact' ? contactCard(m) : '',
     m.text && m.kind !== 'call' && m.kind !== 'location' && !(m.kind === 'contact' && m.contact) ? h('div', { class: 'abub-text' }, ...richText(m.text, ctx.term)) : '',

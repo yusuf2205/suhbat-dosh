@@ -87,7 +87,7 @@ async function renderXlsx(buf, box) {
 }
 
 /** Opens the document in a window of its own; shows the download progress while the file is on its way. */
-export function openDocument(file, { onSave } = {}) {
+export function openDocument(file, { onSave, getBlob } = {}) {   // getBlob: where the file comes from when it is not a file of a chat (the administrator's view)
   const status = h('div', { class: 'doc-status muted' }, t('doc.loading'));
   const bar = h('span', { class: 'up-bar' });
   const track = h('span', { class: 'up-track' }, bar);
@@ -106,7 +106,7 @@ export function openDocument(file, { onSave } = {}) {
   });
   (async () => {
     try {
-      const blob = await fileBlob(file, 2);
+      const blob = getBlob ? await getBlob() : await fileBlob(file, 2);
       off();
       status.textContent = t('doc.rendering');
       const buf = await blob.arrayBuffer();
@@ -115,7 +115,7 @@ export function openDocument(file, { onSave } = {}) {
     } catch (e) {
       off();
       content.replaceChildren(h('p', { class: 'err' }, e.code === 'forbidden' ? t('err.forbidden') : t('doc.failed')),
-        h('button', { class: 'btn', type: 'button', onclick: () => { m.close(); toast(t('doc.retrying')); openDocument(file, { onSave }); } }, t('up.retry')));
+        h('button', { class: 'btn', type: 'button', onclick: () => { m.close(); toast(t('doc.retrying')); openDocument(file, { onSave, getBlob }); } }, t('up.retry')));
     }
   })();
   void requestFile;
