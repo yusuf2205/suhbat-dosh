@@ -422,6 +422,35 @@ public class MainActivity extends BridgeActivity {
         }
 
         /** A file id never changes its content, so one download is reused: the second tap (or a prefetch) opens at once. */
+        /**
+         * The type of a document by its name. MimeTypeMap.getFileExtensionFromUrl gives nothing for a name with Cyrillic letters or spaces ("договор.docx"),
+         * and a file without a type is offered to no program: the extension is taken from the name itself, and Office types are known here.
+         */
+        private String typeFor(String name, String mime) {
+            String n = name == null ? "" : name;
+            int dot = n.lastIndexOf('.');
+            String ext = dot >= 0 && dot < n.length() - 1 ? n.substring(dot + 1).toLowerCase(java.util.Locale.ROOT) : "";
+            String t = null;
+            switch (ext) {
+                case "doc": t = "application/msword"; break;
+                case "docx": t = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"; break;
+                case "xls": t = "application/vnd.ms-excel"; break;
+                case "xlsx": t = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"; break;
+                case "ppt": t = "application/vnd.ms-powerpoint"; break;
+                case "pptx": t = "application/vnd.openxmlformats-officedocument.presentationml.presentation"; break;
+                case "odt": t = "application/vnd.oasis.opendocument.text"; break;
+                case "ods": t = "application/vnd.oasis.opendocument.spreadsheet"; break;
+                case "odp": t = "application/vnd.oasis.opendocument.presentation"; break;
+                case "rtf": t = "application/rtf"; break;
+                case "csv": t = "text/csv"; break;
+                case "pdf": t = "application/pdf"; break;
+                default: break;
+            }
+            if (t == null && !ext.isEmpty()) t = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
+            if (t == null) t = (mime != null && !mime.isEmpty() && !mime.equals("application/octet-stream")) ? mime : "*/*";
+            return t;
+        }
+
         private java.io.File cacheTarget(String url, String name) {
             String clean = url.contains("?") ? url.substring(0, url.indexOf('?')) : url;
             java.io.File dir = new java.io.File(new java.io.File(getCacheDir(), "files"), sha1(clean));
@@ -548,16 +577,22 @@ public class MainActivity extends BridgeActivity {
                 try {
                     java.io.File f = download(origin, url, name);
                     f.setLastModified(System.currentTimeMillis());
-                    String ext = android.webkit.MimeTypeMap.getFileExtensionFromUrl(Uri.fromFile(f).toString());
-                    String type = ext != null ? android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext.toLowerCase()) : null;
-                    if (type == null) type = (mime != null && !mime.isEmpty() && !mime.equals("application/octet-stream")) ? mime : "*/*";
+                    String type = typeFor(f.getName(), mime);
                     Uri uri = androidx.core.content.FileProvider.getUriForFile(MainActivity.this, getPackageName() + ".fileprovider", f);
                     Intent i = new Intent(Intent.ACTION_VIEW);
                     i.setDataAndType(uri, type);
                     i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
                     runOnUiThread(() -> {
                         try { startActivity(Intent.createChooser(i, null)); } catch (ActivityNotFoundException e) {
-                            android.widget.Toast.makeText(MainActivity.this, "Нет приложения для этого файла", android.widget.Toast.LENGTH_LONG).show();
+                            // nobody claims this exact type: offer every program that can open a file at all
+                            try {
+                                Intent any = new Intent(Intent.ACTION_VIEW);
+                                any.setDataAndType(uri, "*/*");
+                                any.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                                startActivity(Intent.createChooser(any, null));
+                            } catch (ActivityNotFoundException e2) {
+                                android.widget.Toast.makeText(MainActivity.this, "Нет приложения для этого файла", android.widget.Toast.LENGTH_LONG).show();
+                            }
                         }
                     });
                 } catch (Exception e) {
