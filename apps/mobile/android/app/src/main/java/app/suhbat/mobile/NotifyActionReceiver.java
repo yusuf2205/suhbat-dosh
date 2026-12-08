@@ -43,7 +43,7 @@ public class NotifyActionReceiver extends BroadcastReceiver {
                 String origin = app.getSharedPreferences(PushService.PREFS, Context.MODE_PRIVATE).getString(PushService.KEY_ORIGIN, null);
                 String cookie = origin == null ? null : CookieManager.getInstance().getCookie(origin);
                 if (origin != null && cookie != null && chatId > 0) {
-                    OkHttpClient client = new OkHttpClient();
+                    OkHttpClient client = ProxyCfg.client(app);
                     JSONObject body = new JSONObject();
                     String path;
                     if (ACT_REPLY.equals(action) && typed != null && typed.toString().trim().length() > 0) {

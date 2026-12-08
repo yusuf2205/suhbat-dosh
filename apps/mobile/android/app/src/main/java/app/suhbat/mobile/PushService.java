@@ -86,7 +86,7 @@ public class PushService extends Service {
     public void onCreate() {
         super.onCreate();
         instance = this;
-        client = new OkHttpClient.Builder()
+        client = ProxyCfg.builder(this)
                 .pingInterval(25, TimeUnit.SECONDS)
                 .readTimeout(0, TimeUnit.MILLISECONDS)
                 .retryOnConnectionFailure(true)
@@ -156,6 +156,20 @@ public class PushService extends Service {
     // ------------------------------------------------------------------ connection
     private String origin() {
         return getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_ORIGIN, null);
+    }
+
+    /** The person changed the proxy: the live connection is made again through the new one. */
+    static void proxyChanged() {
+        PushService s = instance;
+        if (s == null) return;
+        s.main.post(() -> {
+            s.client = ProxyCfg.builder(s)
+                    .pingInterval(25, TimeUnit.SECONDS)
+                    .readTimeout(0, TimeUnit.MILLISECONDS)
+                    .retryOnConnectionFailure(true)
+                    .build();
+            s.reconnectNow();
+        });
     }
 
     private void reconnectNow() {

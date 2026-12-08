@@ -88,7 +88,7 @@ final class Updater {
                 String cookie = CookieManager.getInstance().getCookie(origin);
                 Request.Builder rb = new Request.Builder().url(url);
                 if (cookie != null) rb.header("Cookie", cookie);
-                try (Response r = new OkHttpClient().newCall(rb.build()).execute()) {
+                try (Response r = ProxyCfg.client(app).newCall(rb.build()).execute()) {
                     if (!r.isSuccessful() || r.body() == null) throw new java.io.IOException("HTTP " + r.code());
                     long total = r.body().contentLength();
                     try (InputStream in = r.body().byteStream(); FileOutputStream out = new FileOutputStream(part)) {

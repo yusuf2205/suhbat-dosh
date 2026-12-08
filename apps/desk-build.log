@@ -1,0 +1,18 @@
+
+> suhbat-desktop@0.2.13 dist:win
+> electron-builder --win zip nsis --x64
+
+  • electron-builder  version=25.1.8 os=10.0.26300
+  • loaded configuration  file=package.json ("build" field)
+  • executing @electron/rebuild  electronVersion=33.4.11 arch=x64 buildFromSource=false appDir=./
+  • installing native dependencies  arch=x64
+  • completed installing native dependencies
+  • packaging       platform=win32 arch=x64 electron=33.4.11 appOutDir=dist\win-unpacked
+  • updating asar integrity executable resource  executablePath=dist\win-unpacked\Suhbat-dosh.exe
+  • building        target=zip arch=x64 file=dist\Suhbat-dosh-0.2.13-windows-x64.zip
+  • building        target=nsis file=dist\Suhbat-dosh-Setup-0.2.13-windows-x64.exe archs=x64 oneClick=false perMachine=false
+  • signing with signtool.exe  path=dist\__uninstaller-nsis-suhbat-desktop.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist\Suhbat-dosh-Setup-0.2.13-windows-x64.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • building block map  blockMapFile=dist\Suhbat-dosh-Setup-0.2.13-windows-x64.exe.blockmap

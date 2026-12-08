@@ -130,6 +130,7 @@ public class MainActivity extends BridgeActivity {
         nearby.attach(this, getBridge().getWebView());
         getBridge().getWebView().addJavascriptInterface(new NativeBridge(), "SuhbatNative");
         Updater.restore(this);
+        applyWebProxy(false);
         // Back: close the topmost thing inside the app (menu, dialog, settings page, chat); at the very top just go to the
         // background, like Telegram, instead of destroying the activity.
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
@@ -313,7 +314,35 @@ public class MainActivity extends BridgeActivity {
     }
 
     /** Methods the web client may call (it runs from the user's own server). */
+    /** The page's own requests go through the chosen proxy too (WebView proxy override). */
+    void applyWebProxy(boolean reload) {
+        try {
+            if (!androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.PROXY_OVERRIDE)) return;
+            String p = ProxyCfg.get(this);
+            androidx.webkit.ProxyController pc = androidx.webkit.ProxyController.getInstance();
+            java.util.concurrent.Executor ex = ContextCompat.getMainExecutor(this);
+            Runnable done = () -> { if (reload) getBridge().getWebView().reload(); };
+            if (p == null || p.isEmpty()) pc.clearProxyOverride(ex, done);
+            else pc.setProxyOverride(new androidx.webkit.ProxyConfig.Builder().addProxyRule(p).addDirect().build(), ex, done);
+        } catch (Throwable ignored) { /* an old WebView: the proxy works for the native parts only */ }
+    }
+
     public class NativeBridge {
+        /** The proxy address now in use ("" = direct). */
+        @JavascriptInterface
+        public String getProxy() { return ProxyCfg.get(MainActivity.this); }
+
+        /** Sets the proxy; returns the normalised address, or "!" when it is not an address. The page is reloaded to use it. */
+        @JavascriptInterface
+        public String setProxy(String input) {
+            String n = ProxyCfg.normalize(input);
+            if (n == null) return "!";
+            ProxyCfg.set(MainActivity.this, n);
+            runOnUiThread(() -> applyWebProxy(true));
+            PushService.proxyChanged();
+            return n;
+        }
+
         @JavascriptInterface
         public void configure(String origin) {
             if (origin == null || !(origin.startsWith("https://") || origin.startsWith("http://"))) return;
@@ -410,7 +439,7 @@ public class MainActivity extends BridgeActivity {
                 okhttp3.Request.Builder rb = new okhttp3.Request.Builder().url(url);
                 if (cookie != null) rb.header("Cookie", cookie);
                 java.io.File part = new java.io.File(f.getPath() + ".part");
-                try (okhttp3.Response r = new okhttp3.OkHttpClient().newCall(rb.build()).execute()) {
+                try (okhttp3.Response r = ProxyCfg.client(MainActivity.this).newCall(rb.build()).execute()) {
                     if (!r.isSuccessful() || r.body() == null) throw new java.io.IOException("HTTP " + r.code());
                     try (java.io.InputStream in = r.body().byteStream(); java.io.FileOutputStream out = new java.io.FileOutputStream(part)) {
                         byte[] buf = new byte[65536];
