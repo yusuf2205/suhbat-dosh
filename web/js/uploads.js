@@ -251,6 +251,24 @@ export async function restore(userId) {
   return out;
 }
 
+// Keep going in the background: while something is being sent, hold a Web Lock (the browser does not freeze the page)
+// and warn before the page is closed. After coming back to the app a stalled upload is nudged.
+const busy = () => [...tasks.values()].some((t) => ['queued', 'preparing', 'uploading'].includes(t.state));
+let lockRelease = null;
+function holdLock() {
+  const on = busy();
+  if (on && !lockRelease && navigator.locks?.request) {
+    navigator.locks.request('suhbat-upload', () => new Promise((res) => { lockRelease = res; })).catch(() => {});
+  } else if (!on && lockRelease) { lockRelease(); lockRelease = null; }
+}
+onUpload((t, type) => { if (type === 'state') holdLock(); });
+window.addEventListener('beforeunload', (e) => { if (busy()) { e.preventDefault(); e.returnValue = ''; } });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  for (const t of tasks.values()) if (t.state === 'waiting' || (t.state === 'error' && !t.fatal)) resume(t.id);
+  pump();
+});
+
 window.addEventListener('online', () => {
   for (const t of tasks.values()) if (t.state === 'waiting' || (t.state === 'error' && !t.fatal)) resume(t.id);
 });

@@ -14,7 +14,7 @@ import { ROOM_MAX_TOP, roomMax } from './groupcalls.js';
 import { REGISTRATION_MODES, createInvite, getSetting, registrationMode, setSetting } from './access.js';
 import { broadcast } from './notify.js';
 import { hashPassword, verifyPassword } from './passwords.js';
-import { quotaFor, safetyAdmin, usedBytes } from './safety.js';
+import { DEFAULT_QUOTA_MB, quotaFor, safetyAdmin, usedBytes } from './safety.js';
 import { transcriberReady } from './transcribe.js';
 import { translatorReady } from './translate.js';
 import { embedderReady, rankByMeaning } from './semantic.js';
@@ -850,7 +850,7 @@ admin.post('/users/:id/purge', (req, res) => {
 
 // ------------------------------------------------------------------ registration, invitations
 admin.get('/settings', (_req, res) => {
-  res.json({ registration: registrationMode(), modes: REGISTRATION_MODES, set: getSetting('registration') !== null, quota_default_mb: Number(getSetting('quota_default_mb', '0')), gcall_max: roomMax(), gcall_max_top: ROOM_MAX_TOP, stories_audience: getSetting('stories_audience', '0') === '1' });
+  res.json({ registration: registrationMode(), modes: REGISTRATION_MODES, set: getSetting('registration') !== null, quota_default_mb: Number(getSetting('quota_default_mb', String(DEFAULT_QUOTA_MB))), gcall_max: roomMax(), gcall_max_top: ROOM_MAX_TOP, stories_audience: getSetting('stories_audience', '0') === '1' });
 });
 
 admin.put('/settings', (req, res) => {

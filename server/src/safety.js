@@ -21,9 +21,10 @@ import {
 export const safety = express.Router();
 
 // ------------------------------------------------------------------ storage quota
+export const DEFAULT_QUOTA_MB = 20480; // 20 GB per person until the administrator changes it
 export function quotaFor(user) {
   if (user.quota_bytes !== null && user.quota_bytes !== undefined) return Number(user.quota_bytes);
-  return Math.max(0, Number(getSetting('quota_default_mb', '0'))) * 1024 * 1024; // 0 = unlimited
+  return Math.max(0, Number(getSetting('quota_default_mb', String(DEFAULT_QUOTA_MB)))) * 1024 * 1024; // 0 = unlimited
 }
 export const usedBytes = (userId) => q.get('SELECT COALESCE(SUM(size), 0) AS n FROM files WHERE owner_id = ? AND chat_id IS NOT NULL', userId).n;
 
