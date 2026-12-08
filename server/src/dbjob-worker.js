@@ -4,6 +4,11 @@ import { parentPort, workerData } from 'node:worker_threads';
 import { DatabaseSync } from 'node:sqlite';
 
 const { op, args } = workerData;
+const TYPE_OF_CHAT = "CASE WHEN c.imported_from = 'tgbridge' AND tgk.kind = 'user' THEN 'direct' WHEN c.imported_from = 'tgbridge' AND tgk.kind IN ('group', 'channel') THEN tgk.kind ELSE c.type END";
+const EXCLUDED = `SELECT f.id FROM files f
+     WHERE EXISTS (SELECT 1 FROM messages m WHERE m.file_id = f.id)
+       AND NOT EXISTS (SELECT 1 FROM messages m JOIN chats c ON c.id = m.chat_id LEFT JOIN tg_chats tgk ON tgk.chat_id = c.id
+                       WHERE m.file_id = f.id AND ${TYPE_OF_CHAT} IN ('direct', 'group') AND NOT (COALESCE(c.imported_from, '') = 'tgbridge' AND m.kind = 'video'))`;
 const integrity = (t) => Object.values(t.prepare('PRAGMA integrity_check').get())[0];
 
 try {
@@ -14,6 +19,9 @@ try {
     try { live.exec(`VACUUM INTO '${args.dest.replace(/'/g, "''")}'`); } finally { live.close(); }
     const t = new DatabaseSync(args.dest, { readOnly: true });
     try { out = { integrity: integrity(t) }; } finally { t.close(); }
+  } else if (op === 'excluded') {
+    const live = new DatabaseSync(args.live, { readOnly: true });
+    try { out = live.prepare(EXCLUDED).all().map((r) => r.id); } finally { live.close(); }
   } else if (op === 'inspect') {
     const t = new DatabaseSync(args.file, { readOnly: true });
     try {

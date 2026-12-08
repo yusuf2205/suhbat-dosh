@@ -38,9 +38,9 @@ const cases = {
 for (const [name, [c, kind]] of Object.entries(cases)) { file(name); msg(c, name, kind); }
 file('no_message');
 file('shared'); msg(channel, 'shared', 'image'); msg(group, 'shared', 'image');   // in a channel and in a group at once: kept
-const skip = [...copyExcluded()].sort();
+const skip = [...await copyExcluded()].sort();
 process.env.BACKUP_FILES_SCOPE = 'all';
-const all = copyExcluded().size;
+const all = (await copyExcluded()).size;
 console.log(JSON.stringify({ skip, all }));
 `;
 

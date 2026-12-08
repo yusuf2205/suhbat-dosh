@@ -277,7 +277,7 @@ export async function verifyBackup(name) {
       if (pass && !pass.error && pass.started) {
         const have = new Set(fs.readdirSync(dest));
         const limit = pass.started - 60_000;
-        const skip = copyExcluded();
+        const skip = await copyExcluded();
         out.files_missing = (t.fileIds || []).filter((id) => {
           if (have.has(id) || skip.has(id)) return false;
           try { return fs.statSync(path.join(config.filesDir, id)).mtimeMs < limit; } catch { return false; }
@@ -363,15 +363,10 @@ export const filesMirror = { last: null };
  * (it stays in Telegram itself, and it alone is more than half of all the files). Files made here are always kept, as are files that belong
  * to no message (pictures of profiles and the like). BACKUP_FILES_SCOPE=all copies everything, as before.
  */
-const TYPE_OF_CHAT = "CASE WHEN c.imported_from = 'tgbridge' AND tgk.kind = 'user' THEN 'direct' WHEN c.imported_from = 'tgbridge' AND tgk.kind IN ('group', 'channel') THEN tgk.kind ELSE c.type END";
-export function copyExcluded() {
+/** The ids left out of the second copy. The query walks every file and message, so it runs in a worker thread (see dbjob-worker.js). */
+export async function copyExcluded() {
   if (process.env.BACKUP_FILES_SCOPE === 'all') return new Set();
-  return new Set(q.all(
-    `SELECT f.id FROM files f
-     WHERE EXISTS (SELECT 1 FROM messages m WHERE m.file_id = f.id)
-       AND NOT EXISTS (SELECT 1 FROM messages m JOIN chats c ON c.id = m.chat_id LEFT JOIN tg_chats tgk ON tgk.chat_id = c.id
-                       WHERE m.file_id = f.id AND ${TYPE_OF_CHAT} IN ('direct', 'group') AND NOT (COALESCE(c.imported_from, '') = 'tgbridge' AND m.kind = 'video'))`,
-  ).map((r) => r.id));
+  return new Set(await runDbJob('excluded', { live: config.dbFile }));
 }
 
 async function mirrorFiles() {
@@ -385,7 +380,7 @@ async function mirrorFiles() {
   try {
     if (o.configured && !o.found) throw new Error('внешний диск не подключён');
     await fs.promises.mkdir(dest, { recursive: true });
-    const skip = copyExcluded();
+    const skip = await copyExcluded();
     // what no longer belongs to the copy goes from it first (only while the original is still in place, so a file is never left without any copy),
     // together with the leftovers of copies that were cut short by a full disk
     for (const name of await fs.promises.readdir(dest)) {
