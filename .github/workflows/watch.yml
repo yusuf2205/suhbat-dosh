@@ -46,6 +46,7 @@ jobs:
         run: |
           [ -n "$TOKEN" ] && [ -n "$CHAT" ] || { echo "no Telegram secrets set"; exit 0; }
           prev=$(gh api "repos/${{ github.repository }}/actions/workflows/watch.yml/runs?status=completed&per_page=1" --jq '.workflow_runs[0].conclusion' || echo success)
+          echo "now=$NOW previous=$prev"
           say() { curl -s -m 20 "https://api.telegram.org/bot$TOKEN/sendMessage" --data-urlencode "chat_id=$CHAT" --data-urlencode "text=$1" > /dev/null; }
           if [ "$NOW" != success ] && [ "$prev" != failure ]; then
             say "🚨 Сайт suhbat-dosh.uz не отвечает снаружи (ответ: ${CODE:-нет}). Проверка идёт с серверов GitHub: возможно, NAS выключен или пропал интернет."
