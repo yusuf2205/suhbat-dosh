@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { runDbJob } from '../server/src/dbjob.js';
+
+test('a snapshot and its check run off the main thread', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dbjob-'));
+  const live = path.join(dir, 'live.db');
+  const db = new DatabaseSync(live);
+  db.exec('PRAGMA journal_mode=WAL; CREATE TABLE messages (id INTEGER PRIMARY KEY, created_at INTEGER); CREATE TABLE files (id TEXT)');
+  const ins = db.prepare('INSERT INTO messages (created_at) VALUES (?)');
+  db.exec('BEGIN');
+  for (let i = 0; i < 20000; i++) ins.run(i);
+  db.exec('COMMIT');
+  db.exec("INSERT INTO files VALUES ('a'), ('b')");
+  const dest = path.join(dir, 'copy.db');
+  const snap = await runDbJob('snapshot', { live, dest });
+  assert.equal(snap.integrity, 'ok');
+  const info = await runDbJob('inspect', { file: dest, tables: ['messages', 'files', 'nope'], fileIds: true });
+  assert.equal(info.integrity, 'ok');
+  assert.equal(info.counts.messages, 20000);
+  assert.deepEqual(info.missing, ['nope']);
+  assert.deepEqual(info.fileIds, ['a', 'b']);
+  assert.equal(info.newest, 19999);
+  await assert.rejects(runDbJob('snapshot', { live: path.join(dir, 'none.db'), dest: path.join(dir, 'x.db') }));
+  db.close();
+});

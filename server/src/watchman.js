@@ -89,7 +89,7 @@ const ACTIONS = {
   restart: { label: 'перезапустить мост', run: async () => { await bridgeRestart(); return 'Мост перезапускается, сохранённые подключения восстановятся сами.'; } },
   resync: { label: 'досинхронизировать', run: async (p) => each(p.users, bridgeResync, 'Синхронизация запущена') },
   backfill: { label: 'докачать историю', run: async (p) => each(p.users, bridgeBackfill, 'Копирование истории запущено') },
-  backup: { label: 'сделать копию базы', run: async () => { await new Promise((r) => setTimeout(r, 400)); const b = createBackup('manual'); return `Копия сделана: ${b.name} (${gb(b.size)}).`; } },
+  backup: { label: 'сделать копию базы', run: async () => { await new Promise((r) => setTimeout(r, 400)); const b = await createBackup('manual'); return `Копия сделана: ${b.name} (${gb(b.size)}).`; } },
   remind: { label: 'напомнить ещё раз', run: async (p) => { await remind(p.users, true); return `Напоминание отправлено.\n${await delivery(p.users)}`; } },
   recheck: { label: 'проверить заново', run: null },   // looks again, changes nothing
 };

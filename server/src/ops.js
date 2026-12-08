@@ -2,10 +2,10 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { pipeline } from 'node:stream/promises';
 import { config } from './config.js';
-import { q, snapshotTo } from './db.js';
+import { q } from './db.js';
+import { runDbJob } from './dbjob.js';
 import { HttpError, log, now } from './util.js';
 import { notifyAdmins } from './notify.js';
 import { notifyTelegram } from './telegram.js';
@@ -85,17 +85,15 @@ export function systemSnapshot() {
 // ------------------------------------------------------------------ database snapshots
 const stamp = () => new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
 
-export function createBackup(kind = 'manual') {
+export async function createBackup(kind = 'manual') {
   fs.mkdirSync(config.backupDir, { recursive: true });
   const name = `db-${stamp()}-${kind}.db`;
   const dest = path.join(config.backupDir, name);
-  snapshotTo(dest);
-  // verify the snapshot opens and passes an integrity check
-  const t = new DatabaseSync(dest, { readOnly: true });
+  // the copy and its integrity check run in a worker thread: with a database of several GB they take minutes, and the messenger must keep answering
   try {
-    const ok = t.prepare('PRAGMA integrity_check').get();
-    if (Object.values(ok)[0] !== 'ok') throw new Error('integrity check failed');
-  } finally { t.close(); }
+    const r = await runDbJob('snapshot', { live: config.dbFile, dest });
+    if (r.integrity !== 'ok') throw new Error('integrity check failed');
+  } catch (e) { fs.rmSync(dest, { force: true }); throw e; }
   prune();
   mirrorBackup(dest, name); // second disk / WebDAV cloud, in the background
   return { name, size: fs.statSync(dest).size };
@@ -254,20 +252,21 @@ const COUNT_TABLES = ['users', 'chats', 'messages', 'files'];
  * Opens a snapshot on its own and checks it the way a restore would need it: the database is intact, the tables are there,
  * it holds roughly what the live one holds, and the uploaded files it refers to are in the second place too.
  */
-export function verifyBackup(name) {
+export async function verifyBackup(name) {
   const file = backupPath(name);
   const out = { at: now(), name, ok: false, integrity: null, counts: {}, live: {}, newest_message_at: null, files_missing: null, problems: [] };
-  const t = new DatabaseSync(file, { readOnly: true });
   try {
-    out.integrity = Object.values(t.prepare('PRAGMA integrity_check').get())[0];
+    const t = await runDbJob('inspect', { file, tables: COUNT_TABLES, fileIds: true });
+    out.integrity = t.integrity;
     if (out.integrity !== 'ok') out.problems.push('база повреждена');
     for (const tb of COUNT_TABLES) {
       try {
-        out.counts[tb] = t.prepare(`SELECT COUNT(*) AS n FROM ${tb}`).get().n;
+        if (t.missing.includes(tb)) throw new Error('none');
+        out.counts[tb] = t.counts[tb];
         out.live[tb] = q.get(`SELECT COUNT(*) AS n FROM ${tb}`).n;
       } catch { out.problems.push(`нет таблицы ${tb}`); }
     }
-    try { out.newest_message_at = t.prepare('SELECT MAX(created_at) AS t FROM messages').get().t || null; } catch { /* no table */ }
+    out.newest_message_at = t.newest;
     // a snapshot that is much smaller than the live data is not a copy of it
     for (const tb of ['users', 'messages']) if (out.live[tb] > 50 && out.counts[tb] < out.live[tb] * 0.5) out.problems.push(`в копии мало записей: ${tb}`);
     const dest = offsite().files || path.join(config.backupDir, 'files');
@@ -279,27 +278,27 @@ export function verifyBackup(name) {
         const have = new Set(fs.readdirSync(dest));
         const limit = pass.started - 60_000;
         const skip = copyExcluded();
-        out.files_missing = t.prepare('SELECT id FROM files').all().filter((r) => {
-          if (have.has(r.id) || skip.has(r.id)) return false;
-          try { return fs.statSync(path.join(config.filesDir, r.id)).mtimeMs < limit; } catch { return false; }
+        out.files_missing = (t.fileIds || []).filter((id) => {
+          if (have.has(id) || skip.has(id)) return false;
+          try { return fs.statSync(path.join(config.filesDir, id)).mtimeMs < limit; } catch { return false; }
         }).length;
         if (out.files_missing > 0) out.problems.push(`файлов нет в копии: ${out.files_missing}`);
       }
     } catch { out.files_missing = null; }
   } catch (e) {
     out.problems.push(String(e.message).slice(0, 120));
-  } finally { t.close(); }
+  }
   out.ok = out.problems.length === 0;
   verifyStatus.last = out;
   return out;
 }
 
 let lastVerifyAlert = 0;
-function autoVerify() {
+async function autoVerify() {
   const newest = listBackups()[0];
   if (!newest) return;
   try {
-    const r = verifyBackup(newest.name);
+    const r = await verifyBackup(newest.name);
     if (!r.ok && now() - lastVerifyAlert > 12 * 3600_000) {
       lastVerifyAlert = now();
       alert(`⚠️ Проверка резервной копии не прошла (${newest.name}): ${r.problems.join('; ')}`);
@@ -426,15 +425,18 @@ async function mirrorFiles() {
   }
 }
 
-function autoBackup() {
+let backingUp = false;
+async function autoBackup() {
   mirrorFiles();
+  if (backingUp) return; // the previous copy is still being made
+  backingUp = true;
   try {
     const newest = listBackups().find((b) => b.kind === 'auto' || b.kind === 'manual');
     if (!newest || now() - newest.created_at > config.backupHours * 3600_000) {
-      const b = createBackup('auto');
+      const b = await createBackup('auto');
       log('info', 'auto backup', { name: b.name, size: b.size });
     } else mirrorBackup(path.join(config.backupDir, newest.name), newest.name); // nothing new: still bring the second place up to date
-  } catch (e) { log('error', 'auto backup failed', { err: e.message }); }
+  } catch (e) { log('error', 'auto backup failed', { err: e.message }); } finally { backingUp = false; }
 }
 
 const probes = new Map(); // name -> { fails, since, alerted }

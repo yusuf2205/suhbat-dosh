@@ -916,8 +916,8 @@ admin.get('/speed', (_req, res) => res.json(timingSummary()));
 
 admin.get('/backups', (_req, res) => res.json({ backups: listBackups(), mirror: { ...mirrorConfig(), last: mirrorStatus.last }, files_mirror: filesMirror.last, verify: verifyStatus.last }));
 
-admin.post('/backups/:name/verify', (req, res) => {
-  const r = verifyBackup(req.params.name);
+admin.post('/backups/:name/verify', async (req, res) => {
+  const r = await verifyBackup(req.params.name);
   audit(req.user.id, 'admin.backup_verify', { ip: req.ip, details: { name: r.name, ok: r.ok } });
   res.json({ verify: r });
 });
@@ -945,8 +945,8 @@ admin.get('/storage', (_req, res) => {
   res.json({ kinds, users, chats, bridge, total: q.get('SELECT COUNT(*) files, COALESCE(SUM(size),0) bytes FROM files') });
 });
 
-admin.post('/backups', (req, res) => {
-  const b = createBackup('manual');
+admin.post('/backups', async (req, res) => {
+  const b = await createBackup('manual');
   audit(req.user.id, 'admin.backup_create', { ip: req.ip, details: { name: b.name, size: b.size } });
   res.status(201).json({ backup: b });
 });
@@ -962,9 +962,9 @@ admin.delete('/backups/:name', (req, res) => {
   res.json({ ok: true });
 });
 
-admin.post('/backups/:name/restore', (req, res) => {
+admin.post('/backups/:name/restore', async (req, res) => {
   if (req.body?.confirm !== true) throw new HttpError(400, 'confirm_required');
-  createBackup('pre-restore');
+  await createBackup('pre-restore');
   const name = scheduleRestore(req.params.name);
   audit(req.user.id, 'admin.backup_restore', { ip: req.ip, details: { name } });
   res.json({ ok: true, restarting: true });
