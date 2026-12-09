@@ -1,4 +1,4 @@
-// Quick search and commands (Ctrl+K, or pull the chat list down on a phone): one field to open a chat or a person,
+// Quick search and commands (Ctrl+K, or the search button): one field to open a chat or a person,
 // find a message, or run an action, all from the keyboard.
 import { featureOn } from './features.js';
 import { h, clear, debounce } from './dom.js';
@@ -155,20 +155,4 @@ export function openPalette() {
   });
   build();
   setTimeout(() => input.focus(), 30);
-}
-
-/** Phone: pull the chat list down from its very top. */
-export function wirePullDown() {
-  let start = null;
-  document.addEventListener('touchstart', (e) => {
-    const list = e.target.closest?.('.chatlist');
-    start = list && list.scrollTop <= 0 && e.touches.length === 1 ? { y: e.touches[0].clientY, x: e.touches[0].clientX, list } : null;
-  }, { passive: true });
-  document.addEventListener('touchmove', (e) => {
-    if (!start) return;
-    const dy = e.touches[0].clientY - start.y;
-    const dx = Math.abs(e.touches[0].clientX - start.x);
-    if (dy > 110 && dx < 50 && start.list.scrollTop <= 0) { start = null; openPalette(); }
-  }, { passive: true });
-  document.addEventListener('touchend', () => { start = null; }, { passive: true });
 }

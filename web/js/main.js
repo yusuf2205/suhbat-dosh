@@ -34,7 +34,7 @@ import './tasks.js';
 import { startE2e } from './e2egroup.js';
 import { startScreenGuard } from './screenguard.js';
 import { checkBridge } from './tgbridge.js';
-import { openPalette, wirePullDown } from './palette.js';
+import { openPalette } from './palette.js';
 import { resumeLives } from './share.js';
 import './topics.js';
 import './comments.js';
@@ -588,7 +588,6 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
-wirePullDown();
 
 // ---------------------------------------------------------------- viewport: follow the on-screen keyboard
 const vv = window.visualViewport;

@@ -2,7 +2,7 @@
 // The whole app of one build is kept in its own cache and the start page is answered from it, without waiting for the network. A new build
 // brings a new copy of this file (the build id below changes), which first fetches all of that build and only then takes over.
 const BUILD = '/?v=1'.split('?v=')[1];
-const CACHE = `suhbat-shell-v201-${BUILD}`;
+const CACHE = `suhbat-shell-v202-${BUILD}`;
 const SHELL = ['/', '/styles.css?v=30', '/splash.css?v=3', '/design2.css?v=15', '/js/main.js?v=9', '/icon.svg?v=2', '/manifest.webmanifest'];
 
 /** All of this build into the cache; the start page goes in last, so that it is never there without the rest. */
