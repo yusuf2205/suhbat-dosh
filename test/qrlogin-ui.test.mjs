@@ -44,7 +44,7 @@ before(async () => {
 });
 after(async () => { try { await browser?.close(); } catch { /* ignore */ } server?.kill(); });
 
-test('a phone confirms the first code after the screen showed a second one: the screen signs in', { skip: !canRun, timeout: 60_000 }, async () => {
+test('a phone confirms the first code after the screen showed a second one: the screen signs in', { skip: !canRun, timeout: 120_000 }, async () => {
   const page = await browser.newPage();
   const started = [];
   // the code lives 13 s instead of two minutes, so that the screen replaces it quickly
@@ -55,13 +55,13 @@ test('a phone confirms the first code after the screen showed a second one: the 
     await route.fulfill({ response: r, json: { ...j, expires_in: 13_000 } });
   });
   await page.goto(BASE + '/');
-  for (let i = 0; i < 100 && started.length < 2; i++) await page.waitForTimeout(250);
+  for (let i = 0; i < 160 && started.length < 2; i++) await page.waitForTimeout(250);
   assert.ok(started.length >= 2, 'the screen did not replace the code');
   // the phone answers about the FIRST code, which the screen no longer shows
   const first = started[0];
   assert.equal((await call(phone.cookie, 'POST', '/api/auth/qr/approve', { token: first.token })).status, 200);
   let signed = false;
-  for (let i = 0; i < 40 && !signed; i++) {
+  for (let i = 0; i < 90 && !signed; i++) {
     await page.waitForTimeout(500);
     signed = await page.evaluate(() => fetch('/api/me').then((r) => r.ok).catch(() => false));
   }

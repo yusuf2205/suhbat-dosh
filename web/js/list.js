@@ -533,15 +533,7 @@ function renderSearch(q) {
     return true;
   }
   if (q) return false;   // the chats tab with words: chats, people and messages as before
-  // nothing typed yet: the people written to most recently, and what was opened from the search before
-  const frequent = [...S.chats.values()].filter((c) => c.type === 'direct' && !c.saved && c.peer && !c.peer.is_bot)
-    .sort((a, b) => (b.last_message?.created_at ?? b.last_message_at) - (a.last_message?.created_at ?? a.last_message_at)).slice(0, 12);
-  if (frequent.length) {
-    listEl.append(h('div', { class: 'sp-head sp' }, h('span', null, t('search.frequent')),
-      h('button', { class: 'sp-link', type: 'button', onclick: () => { searchInput.value = ''; S.query = ''; searchOn = false; stab = 'chats'; S.filter = 'direct'; searchInput.blur(); render(); } }, t('search.all'))),
-    h('div', { class: 'sp sp-frequent' }, ...frequent.map((c) => h('button', { type: 'button', title: c.peer.name, onclick: () => { rememberSearch({ chat: c.id }); fire('open-chat', c.id); } },
-      avatar(c.peer), h('b', null, c.peer.name.split(' ')[0])))));
-  }
+  // nothing typed yet: what was opened from the search before
   const recents = recentSearches().filter((r) => (r.chat ? S.chats.has(r.chat) : true));
   if (recents.length) {
     listEl.append(h('div', { class: 'sp-head sp' }, h('span', null, t('search.recent')),
@@ -552,7 +544,7 @@ function renderSearch(q) {
       listEl.append(personRow(u, () => { rememberSearch(r); openPerson(u); }));
     }
   }
-  if (!frequent.length && !recents.length) listEl.append(h('div', { class: 'empty' }, t('search.hint')));
+  if (!recents.length) listEl.append(h('div', { class: 'empty' }, t('search.hint')));
   return true;
 }
 

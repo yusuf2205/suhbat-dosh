@@ -4,12 +4,31 @@ import { EVENTS, LIMITS } from '/shared/contracts.js';
 import { S, on } from './state.js';
 import { api } from './net.js';
 import { snapSet } from './snap.js';
+import { autoPhotosOn } from './downloads.js';
 
 const COUNT = 30;            // chats from the top of the list
 const AGAIN = 60_000;        // a chat that keeps receiving messages is fetched ahead at most once a minute
 const FRESH = 4_000;         // how long an answer asked for on touch may be used
 const kept = new Map();      // "user:chat" -> { last: the time of the last message that was kept, at }
 const asked = new Map();     // chat -> { at, answer }
+
+const THUMB_CHATS = 8;       // the pictures of the chats at the very top are fetched ahead as well, so that they are there when the chat opens
+const THUMBS_EACH = 12;      // the newest pictures of such a chat
+const thumbsAsked = new Set();
+
+/** The small pictures of the newest messages go into the browser's own cache (they are kept for a year there), quietly and only where "Auto-download" allows photos. */
+function warmThumbs(messages) {
+  if (!autoPhotosOn() || !Array.isArray(messages)) return;
+  let n = 0;
+  for (let i = messages.length - 1; i >= 0 && n < THUMBS_EACH; i--) {
+    const url = messages[i]?.file?.thumb;
+    if (!url || thumbsAsked.has(url)) continue;
+    if (thumbsAsked.size > 600) thumbsAsked.clear();
+    thumbsAsked.add(url);
+    n += 1;
+    fetch(url, { credentials: 'same-origin', priority: 'low' }).then((r) => r.blob()).catch(() => {});
+  }
+}
 
 const address = (id) => `/api/chats/${id}/messages?limit=${LIMITS.PAGE_SIZE}`;
 const plain = (c) => !!c && !c.secret && !c.forum;   // secret chats are never kept this way; a group with topics loads one topic
@@ -49,6 +68,7 @@ async function warm() {
     const top = [...S.chats.values()].filter((c) => plain(c) && !c.archived)
       .sort((a, b) => (b.pinned_at ? 1 : 0) - (a.pinned_at ? 1 : 0) || (b.last_message_at || 0) - (a.last_message_at || 0))
       .slice(0, COUNT);
+    let rank = 0;
     for (const c of top) {
       const key = `${me}:${c.id}`;
       const have = kept.get(key);
@@ -56,6 +76,7 @@ async function warm() {
       const r = await api('GET', address(c.id));
       if (S.me?.id !== me) return;          // signed out meanwhile: nothing is written
       await snapSet(`m:${me}:${c.id}`, r.messages);
+      if (rank++ < THUMB_CHATS) warmThumbs(r.messages);
       kept.set(key, { last: c.last_message_at, at: Date.now() });
       await new Promise((resolve) => setTimeout(resolve, 120));   // quietly, one after the other
       if (document.visibilityState !== 'visible') return;

@@ -565,16 +565,18 @@ test('admin: the bar of a conversation has a Back button, and going back returns
   } finally { await ctx.close(); }
 });
 
-test('messenger: the search opens like in Telegram (frequent contacts, tabs), remembers what was opened, and a picture opens whole', { skip: !canRun }, async () => {
+test('messenger: the search opens like in Telegram (tabs, recent), remembers what was opened, and a picture opens whole', { skip: !canRun }, async () => {
   const { ctx, page, errors, open } = await phonePage(seed.madina);
   try {
     await open('/');
     await page.waitForSelector('.chatlist .ci');
+    const title = (await page.$eval('.chatlist .ci', (e) => e.innerText.split(String.fromCharCode(10))[0])).slice(0, 4);
     await page.evaluate(() => document.querySelector('.search input').focus());
     await page.waitForSelector('.stabs .stab');
     assert.equal((await page.$$('.stabs .stab')).length, 6, 'six tabs');
-    assert.ok(await page.$('.sp-frequent button'), 'frequent contacts');
-    await page.click('.sp-frequent button');   // opens that chat and remembers it
+    assert.equal(await page.$('.sp-frequent'), null, 'the strip of frequent contacts is gone');
+    await page.fill('.search input', title);
+    await page.click('.chatlist .ci');   // opens that chat and remembers it
     await page.waitForSelector('.bubble');
     assert.ok(await page.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith('suhbat.recentsearch.') && localStorage.getItem(k).includes('"chat"'))), 'remembered');
     await open('/');

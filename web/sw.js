@@ -2,7 +2,7 @@
 // The whole app of one build is kept in its own cache and the start page is answered from it, without waiting for the network. A new build
 // brings a new copy of this file (the build id below changes), which first fetches all of that build and only then takes over.
 const BUILD = '/?v=1'.split('?v=')[1];
-const CACHE = `suhbat-shell-v202-${BUILD}`;
+const CACHE = `suhbat-shell-v203-${BUILD}`;
 const SHELL = ['/', '/styles.css?v=30', '/splash.css?v=3', '/design2.css?v=15', '/js/main.js?v=9', '/icon.svg?v=2', '/manifest.webmanifest'];
 
 /** All of this build into the cache; the start page goes in last, so that it is never there without the rest. */
@@ -11,7 +11,15 @@ async function fill() {
   const page = await fetch('/', { cache: 'no-store' });
   if (!page.ok || !(await page.clone().text()).includes(`?v=${BUILD}`)) throw new Error('the server has another build');
   const list = await (await fetch('/shell.json', { cache: 'no-store' })).json();
-  await c.addAll([...new Set([...SHELL.filter((u) => u !== '/'), ...list])]);
+  // the address of a script or a style carries the version of that very file: what an earlier build already holds under the same address is the same file,
+  // so it is taken from there and only the files that changed travel through the network
+  const urls = [...new Set([...SHELL.filter((u) => u !== '/'), ...list])];
+  const missing = [];
+  for (const u of urls) {
+    const old = await caches.match(u);
+    if (old && old.ok) await c.put(u, old.clone()); else missing.push(u);
+  }
+  if (missing.length) await c.addAll(missing);
   await c.put('/', page);
 }
 
@@ -60,10 +68,10 @@ self.addEventListener('fetch', (e) => {
     }));
     return;
   }
-  // a file of this build never changes under its address
-  if (url.searchParams.get('v') === BUILD) {
+  // a file with its version in the address never changes under that address (any build may hold it)
+  if (url.searchParams.get('v') === BUILD || (url.searchParams.has('v') && /[.](js|css)$/.test(url.pathname))) {
     e.respondWith(caches.open(CACHE).then(async (c) => {
-      const hit = await c.match(e.request);
+      const hit = await caches.match(e.request);
       if (hit) return hit;
       const res = await fetch(e.request);
       if (res.ok) c.put(e.request, res.clone());

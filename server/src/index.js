@@ -31,13 +31,16 @@ import { attach, connectionCount, emit } from './realtime.js';
 import { EVENTS } from '../../shared/contracts.js';
 import { chatOut, getUser, memberIds, membership, publicUser } from './service.js';
 import { startBot, stopBot } from './telegram.js';
+import { createHash } from 'node:crypto';
 import { BUILD_ID } from './build.js';
+import { IMPORT, createModuleVersions } from './modver.js';
 import { record } from './timing.js';
 import { handleOffline, handleOnline, handleSignal } from './calls.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const webDir = path.resolve(here, '../../web');
 const sharedDir = path.resolve(here, '../../shared');
+const mods = createModuleVersions({ webDir, sharedDir, buildId: BUILD_ID });
 
 migrate();
 embInit();
@@ -185,20 +188,40 @@ function startModules(entryUrl) {
 function withPreload(html) {
   const entry = /<script[^>]*type="module"[^>]*src="(\/js\/[\w.-]+\.js)(?:\?[^"]*)?"/.exec(html);
   if (!entry) return html;
-  const links = startModules(entry[1]).map((u) => `  <link rel="modulepreload" href="${u}?v=${BUILD_ID}">`).join('\n');
+  const links = startModules(entry[1]).map((u) => `  <link rel="modulepreload" href="${u}?v=${mods.versionOf(u)}">`).join('\n');
   return html.replace('</head>', `${links}\n</head>`);
 }
 const versionedCache = new Map();
+// a style sheet is versioned by its own text as well: a release that did not touch it does not make anybody download it again
+const cssVersions = new Map();
+function cssVersion(file) {
+  try {
+    const st = fs.statSync(file);
+    const hit = cssVersions.get(file);
+    if (hit && hit.m === st.mtimeMs) return hit.v;
+    const v = createHash('sha1').update(fs.readFileSync(file)).digest('hex').slice(0, 10);
+    cssVersions.set(file, { m: st.mtimeMs, v });
+    return v;
+  } catch { return BUILD_ID; }
+}
+// the address of a module in the page of the moment it is served: its own version (see modver.js), not the id of the whole build
 function versioned(file, kind) {
   const st = fs.statSync(file);
-  const key = `${file}:${st.mtimeMs}:${BUILD_ID}`;
+  const norm = (p) => p.split(path.sep).join('/');
+  const url = norm(file).startsWith(norm(sharedDir)) ? `/shared/${path.basename(file)}` : `/js/${path.basename(file)}`;
+  const key = `${file}:${st.mtimeMs}:${BUILD_ID}:${kind === 'js' ? mods.versionOf(url) : ''}`;
   let out = versionedCache.get(key);
   if (out === undefined) {
-    let s = fs.readFileSync(file, 'utf8').replace(/\?v=\d+/g, `?v=${BUILD_ID}`);
-    if (kind === 'html' && /\/(index|admin)\.html$/.test(file.replaceAll('\\', '/'))) s = withPreload(s);
+    let s = fs.readFileSync(file, 'utf8');
     if (kind === 'js') {
-      // static and dynamic imports of our own modules: ./x.js, ../x.js, /shared/x.js
-      s = s.replace(/((?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s*)['"])((?:\.{1,2}\/|\/shared\/)[^'"?]+\.js)(['"])/g, (_m, a, b, c) => `${a}${b}?v=${BUILD_ID}${c}`);
+      // the imports of our own modules carry the version of the module they name; the text of a module that nobody changed stays the same byte for byte
+      s = s.replace(IMPORT, (_m, a, b, c) => `${a}${b}?v=${mods.versionOf(new URL(b, `http://x${url}`).pathname)}${c}`);
+      s = s.replaceAll('__BUILD__', BUILD_ID);
+    } else {
+      // pages: scripts of ours by their own version, styles and pictures by the build
+      // one pass, so that a version just written is not taken for an old number and written over
+      s = s.replace(/([\w./-]*)\?v=\d+/g, (_m, p) => `${p}?v=${/^\/(?:js|shared)\/[\w.-]+\.js$/.test(p) ? mods.versionOf(p) : /^\/[\w.-]+\.css$/.test(p) ? cssVersion(path.join(webDir, p)) : BUILD_ID}`);
+      if (/\/(index|admin)\.html$/.test(norm(file))) s = withPreload(s);
     }
     versionedCache.set(key, s);
     out = s;
@@ -209,7 +232,8 @@ function versioned(file, kind) {
 // revalidated and carry the current id), which saves a round trip through the tunnel for every module on each visit
 const IMMUTABLE = 'public, max-age=31536000, immutable';
 const ofThisBuild = (req) => req?.query?.v === BUILD_ID;
-const sendVersioned = (res, file, type, kind, req) => { res.type(type).setHeader('Cache-Control', ofThisBuild(req) ? IMMUTABLE : NO_CACHE); res.send(versioned(file, kind)); };
+const ofThisVersion = (req, url) => req?.query?.v === mods.versionOf(url);
+const sendVersioned = (res, file, type, kind, req, url) => { res.type(type).setHeader('Cache-Control', (url ? ofThisVersion(req, url) : ofThisBuild(req)) ? IMMUTABLE : NO_CACHE); res.send(versioned(file, kind)); };
 const page = (name) => (_req, res) => sendVersioned(res, path.join(webDir, name), 'text/html; charset=utf-8', 'html');
 app.get(['/', '/index.html'], page('index.html'));
 app.get(['/admin', '/admin.html'], page('admin.html'));
@@ -219,20 +243,20 @@ app.get('/s/:token', page('share.html'));
 app.use(publicPage); // public channel pages and the sitemap
 app.use(exportsPublic); // links to exports of messages (the administrator hands them out)
 app.get('/sw.js', (_req, res) => sendVersioned(res, path.join(webDir, 'sw.js'), 'application/javascript; charset=utf-8', 'html'));
-const moduleRoute = (dir) => (req, res, next) => {
+const moduleRoute = (dir, prefix) => (req, res, next) => {
   const f = path.basename(req.params.f || '');
   const file = path.join(dir, f);
   if (!f.endsWith('.js') || !fs.existsSync(file)) return next();
-  return sendVersioned(res, file, 'application/javascript; charset=utf-8', 'js', req);
+  return sendVersioned(res, file, 'application/javascript; charset=utf-8', 'js', req, `${prefix}/${f}`);
 };
-app.get('/js/:f', moduleRoute(path.join(webDir, 'js')));
+app.get('/js/:f', moduleRoute(path.join(webDir, 'js'), '/js'));
 // every module of this build, so the service worker can keep the whole app for offline starts (not only the entry script)
-const shellFiles = (dir, prefix) => fs.readdirSync(dir).filter((f) => f.endsWith('.js')).map((f) => `${prefix}/${f}?v=${BUILD_ID}`);
+const shellFiles = (dir, prefix) => fs.readdirSync(dir).filter((f) => f.endsWith('.js')).map((f) => `${prefix}/${f}?v=${mods.versionOf(`${prefix}/${f}`)}`);
 app.get('/shell.json', (_req, res) => {
   res.setHeader('Cache-Control', NO_CACHE);
   res.json([...shellFiles(path.join(webDir, 'js'), '/js'), ...shellFiles(sharedDir, '/shared')]);
 });
-app.get('/shared/:f', moduleRoute(sharedDir));
+app.get('/shared/:f', moduleRoute(sharedDir, '/shared'));
 app.get('/downloads/:name', (req, res, next) => {
   // only files that appear in the listing (no path traversal, no stray files)
   const name = req.params.name;
@@ -252,7 +276,7 @@ app.use('/shared', express.static(sharedDir, { maxAge: 0, setHeaders: (res) => r
 const STABLE = /(\/js\/vendor\/|\.(png|ico|svg|woff2?|jpg|webp|tgs)$)/i;
 app.use(express.static(webDir, {
   maxAge: 0, etag: true, index: 'index.html',
-  setHeaders: (res, file) => res.setHeader('Cache-Control', file.endsWith('.css') && ofThisBuild(res.req) ? IMMUTABLE
+  setHeaders: (res, file) => res.setHeader('Cache-Control', file.endsWith('.css') && res.req?.query?.v === cssVersion(file) ? IMMUTABLE
     : STABLE.test(file.replaceAll('\\', '/'))
       ? 'public, max-age=86400, stale-while-revalidate=604800'
       : 'private, no-cache, max-age=0, must-revalidate'),
