@@ -369,7 +369,15 @@ export async function copyExcluded() {
   return new Set(await runDbJob('excluded', { live: config.dbFile }));
 }
 
+const FULL_RETRY_MS = 24 * 3600_000;
+const isFull = (err) => /ENOSPC|no space/i.test(String(err || ''));
+/** A full second disk is not retried (and not logged) every hour: one warning, then one quiet try a day, or at once when the disk has room again. */
+export function mirrorShouldSkip(last, at = now()) {
+  return !!(last && isFull(last.error) && at - last.at < FULL_RETRY_MS);
+}
+
 async function mirrorFiles() {
+  if (mirrorShouldSkip(filesMirror.last)) return;
   const o = offsite();
   const dest = o.files || path.join(config.backupDir, 'files');
   let copied = 0;
@@ -412,11 +420,15 @@ async function mirrorFiles() {
         throw e;
       }
     }
+    if (isFull(filesMirror.last?.error)) alert('✅ Диск для вторых копий снова принимает файлы.');
     filesMirror.last = { at: now(), started, copied, bytes, pruned, freed, error: null };
     if (copied || pruned) log('info', 'files mirrored', { copied, bytes, pruned, freed });
   } catch (e) {
+    const was = filesMirror.last?.error;
     filesMirror.last = { at: now(), copied, bytes, pruned, freed, error: String(e.message).slice(0, 120) };
+    if (isFull(e.message) && isFull(was)) return; // already known and reported
     log('error', 'files mirror failed', { err: e.message });
+    if (isFull(e.message)) alert('⚠️ Диск для вторых копий заполнен: новые файлы не копируются. Освободите место или подключите диск больше. Повторная проверка — раз в сутки.');
   }
 }
 

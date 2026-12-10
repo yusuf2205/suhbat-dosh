@@ -30,6 +30,7 @@ export const usedBytes = (userId) => q.get('SELECT COALESCE(SUM(size), 0) AS n F
 
 /** Throws when adding `size` bytes would exceed the user's quota. */
 export function assertQuota(user, size) {
+  if (user.is_admin) return; // administrators are not limited by the storage quota
   const quota = quotaFor(user);
   if (quota > 0 && usedBytes(user.id) + size > quota) throw new HttpError(413, 'quota_exceeded');
 }
