@@ -33,14 +33,11 @@ test('a change in one module changes it and the modules that import it, and noth
   assert.equal(now['/js/b.js'], v['/js/b.js'], 'an unrelated module keeps its address');
 });
 
-test('the build id does not change a module that does not carry it, and does change one that does', () => {
-  const s = site({ ...base, 'web/js/upd.js': "export const R = '__BUILD__';", 'web/js/main.js': "import './a.js'; import './upd.js'; import('./b.js');" });
+test('the build id changes no module: a release that did not touch a file leaves its address alone', () => {
+  const s = site(base);
   const one = Object.fromEntries(s.mods('b1').all());
   const two = Object.fromEntries(s.mods('b2').all());
-  assert.equal(one['/js/b.js'], two['/js/b.js']);
-  assert.equal(one['/shared/c.js'], two['/shared/c.js']);
-  assert.notEqual(one['/js/upd.js'], two['/js/upd.js']);
-  assert.notEqual(one['/js/main.js'], two['/js/main.js']);
+  assert.deepEqual(one, two);
 });
 
 test('modules that import each other share one version, and a cycle does not break anything', () => {

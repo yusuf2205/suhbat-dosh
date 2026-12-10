@@ -30,7 +30,7 @@ const bridge = window.suhbatShell;                                          // p
 let banner = null;
 let pendingReload = false;
 // the build this code came from (the server writes it into every address of a module)
-const RUNNING = /^[a-f0-9]{12}$/.exec('__BUILD__')?.[0] || null;   // the server puts the id of the build in place of the word (an address of a module no longer carries it)
+const RUNNING = /^[a-f0-9]{12}$/.exec(document.querySelector('meta[name="suhbat-build"]')?.content || '')?.[0] || null;   // the build of the page that started this code (the page names it; a module's address no longer does)
 let newest = '';
 
 function cmp(a, b) {

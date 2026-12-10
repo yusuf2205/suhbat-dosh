@@ -42,11 +42,9 @@ test('scripts have their own versions, imports follow them, and a matching addre
   assert.equal(again, text);
 });
 
-test('the same module is the same bytes whatever the build: only the module that names the build carries it', async () => {
+test('the page names its build, and no module does', async () => {
+  const page = await (await fetch(`${BASE}/`)).text();
+  assert.match(page, /<meta name="suhbat-build" content="[a-f0-9]{12}">/);
   const list = await (await fetch(`${BASE}/shell.json`)).json();
-  const chat = list.find((u) => u.startsWith('/js/chat.js'));
-  const body = await (await fetch(BASE + chat)).text();
-  assert.doesNotMatch(body, /__BUILD__/);
-  const upd = await (await fetch(BASE + list.find((u) => u.startsWith('/js/updates.js')))).text();
-  assert.match(upd, /\/\^\[a-f0-9\]\{12\}\$\/\.exec\('[a-f0-9]{12}'\)/, 'the update check knows its build');
+  for (const u of list.slice(0, 60)) assert.doesNotMatch(await (await fetch(BASE + u)).text(), /__BUILD__/);
 });

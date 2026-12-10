@@ -216,9 +216,9 @@ function versioned(file, kind) {
     if (kind === 'js') {
       // the imports of our own modules carry the version of the module they name; the text of a module that nobody changed stays the same byte for byte
       s = s.replace(IMPORT, (_m, a, b, c) => `${a}${b}?v=${mods.versionOf(new URL(b, `http://x${url}`).pathname)}${c}`);
-      s = s.replaceAll('__BUILD__', BUILD_ID);
     } else {
       // pages: scripts of ours by their own version, styles and pictures by the build
+      s = s.replaceAll('__BUILD__', BUILD_ID);   // the page names its build (the update check reads it there, not in a module, so that no module changes with every build)
       // one pass, so that a version just written is not taken for an old number and written over
       s = s.replace(/([\w./-]*)\?v=\d+/g, (_m, p) => `${p}?v=${/^\/(?:js|shared)\/[\w.-]+\.js$/.test(p) ? mods.versionOf(p) : /^\/[\w.-]+\.css$/.test(p) ? cssVersion(path.join(webDir, p)) : BUILD_ID}`);
       if (/\/(index|admin)\.html$/.test(norm(file))) s = withPreload(s);

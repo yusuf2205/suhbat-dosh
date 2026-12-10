@@ -68,8 +68,7 @@ export function createModuleVersions({ webDir, sharedDir, buildId }) {
       const members = new Set(comp);
       const outside = new Set();
       for (const u of comp) for (const d of deps.get(u)) if (!members.has(d)) outside.add(version.get(d));
-      // a module that carries the id of the build (the update check) changes with every build, and so do its importers
-      const own = comp.map((u) => `${u}\n${text.get(u)}${text.get(u).includes('__BUILD__') ? buildId : ''}`);
+      const own = comp.map((u) => `${u}\n${text.get(u)}`);
       const v = sha(...own, ...[...outside].sort());
       for (const u of comp) version.set(u, v);
     }
