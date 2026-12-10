@@ -221,12 +221,24 @@ export function createHealth({ CTL, alert, docker, readStatus, log, logAction = 
   const AUTOHEAL_AFTER = 20;   // 20 looks, 30 seconds apart: ten minutes
   const badCount = new Map();
   let badNow = [];
+  // a restart of the messenger's own containers (the watchdog restarts a stuck one, a deploy recreates it) is told once, with the reason it was seen
+  const started = new Map();
+  async function watchRestart(c, name, wasBad) {
+    if (c.Labels?.['com.docker.compose.project'] !== (process.env.NETBOT_WATCH_PROJECT || 'suhbat') || c.State !== 'running') return;
+    let at;
+    try { at = JSON.parse((await dockerGet(`/containers/${c.Id}/json`)).body).State?.StartedAt; } catch { return; }
+    const was = started.get(c.Id) ?? told[`start:${c.Id}`];
+    started.set(c.Id, at);
+    if (told[`start:${c.Id}`] !== at) { told[`start:${c.Id}`] = at; save(); }
+    if (was && was !== at) alert('warn', `🔁 Контейнер ${name} перезапущен${wasBad ? ' после сбоя (не проходил проверку здоровья)' : ' (выкладка или перезапуск сторожем)'}.`);
+  }
   async function checkContainers() {
     const r = await docker('GET', '/containers/json?all=1');
     if (r.status !== 200) return;
     const bad = new Map();
     for (const c of JSON.parse(r.body)) {
       const name = (c.Names?.[0] || '').replace(/^\//, '');
+      await watchRestart(c, name, badCount.has(name));
       if (IGNORE.has(name) || name === 'netbot') continue;
       if (c.State === 'restarting') bad.set(name, 'перезапускается по кругу');
       else if (/\(unhealthy\)/.test(c.Status)) bad.set(name, 'не проходит проверку здоровья (unhealthy)');
