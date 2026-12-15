@@ -27,6 +27,7 @@ import { cancel as cancelUpload, listUploads, onUpload, pause as pauseUpload, re
 import { callSettingsSection } from './call.js';
 import { openCalendar } from './events.js';
 import { openNearby } from './nearby.js';
+import { installApp, installKind } from './installapp.js';
 import { openTasks } from './tasks.js';
 import { focusSummary, openFocus } from './focus.js';
 import { openDigestAll } from './digest.js';
@@ -388,6 +389,7 @@ export function openSettings() {
               } else S.prefs.desktop = false;
               savePrefs();
             })),
+          installKind() ? group(row('download', t('inst.row'), { hint: installKind() === 'ios' ? t('inst.hint_ios') : t('inst.hint'), onclick: () => installApp() })) : null,
           bgBox,
           ...(window.suhbatShell?.getNotifPrefs ? [heading(t('st.notif_where')), notifPlacement()] : []),
           ...(proxyApi() ? [heading(t('proxy.title')), proxyBox()] : []),
