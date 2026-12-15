@@ -1680,11 +1680,7 @@ async function showChat(id, focus = null) {   // focus: a message to scroll to (
       active() || jumpMode ? item('↗ Показать в переписке', () => { go(`#/chat/${id}/${mid}`); }) : null,
       item('Копировать текст', () => copy(text(), 'Текст скопирован')),
       item('Копировать номер', () => copy(`№${mid}`, 'Номер скопирован')),
-      item('🔗 Ссылка на сообщение (для админов)', () => copy(`${location.origin}${location.pathname}#/chat/${id}/${mid}`, 'Ссылка скопирована')),
-      !may('chats_export') ? null : item('⇪ Скачать или дать ссылку', () => {
-        const who = bub.querySelector('.abub-who')?.textContent || (msg ? authorOf(msg) : '');
-        openExportDialog({ scope: 'message', id: mid, title: `Сообщение №${mid}${who ? ` · ${who}` : ''}` });
-      }));
+      item('🔗 Ссылка на сообщение (для админов)', () => copy(`${location.origin}${location.pathname}#/chat/${id}/${mid}`, 'Ссылка скопирована')));
     document.body.append(popup);
     lockScroll(true);
     const r = popup.getBoundingClientRect();

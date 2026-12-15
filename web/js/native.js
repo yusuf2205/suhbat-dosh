@@ -63,3 +63,38 @@ export async function openDocument({ url, name, mime }, { toast } = {}) {
 }
 /** Kept for the messenger: the same, with the app's own toast. */
 export const openInSystem = (file, opts) => openDocument(file, opts);
+
+/**
+ * On an iPhone or iPad an installed web app that follows a download link is taken over by the file's preview, with no way back but closing the app.
+ * So "Save" there hands the file to the share sheet (Save to Files and the like) and the app stays where it is. Elsewhere a download is a plain download.
+ */
+const iosLike = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const saved = new Map();   // files fetched for Save: the share sheet must open inside the tap, so a second tap shares at once
+export async function saveFile({ url, name, mime }, { toast } = {}) {
+  try {
+    let file = saved.get(url);
+    if (!file) {
+      toast?.('Готовлю файл…');
+      const r = await fetch(url, { credentials: 'same-origin' });
+      if (!r.ok) throw new Error('http');
+      file = new File([await r.blob()], name || 'file', { type: mimeOf(name, mime) });
+      if (saved.size >= 3) saved.delete(saved.keys().next().value);
+      saved.set(url, file);
+    }
+    if (!navigator.canShare?.({ files: [file] })) throw new Error('share');
+    await navigator.share({ files: [file] });
+  } catch (e) {
+    if (e?.name === 'AbortError') return;     // the person closed the sheet
+    if (e?.name === 'NotAllowedError') { toast?.('Файл готов: нажмите «Сохранить» ещё раз'); return; }
+    toast?.('Не удалось сохранить файл');
+  }
+}
+export function installSave(toast) {
+  if (!iosLike() || !navigator.share || canOpenNative()) return;
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest?.('a[download]');
+    if (!a || !/[?&]dl=1\b/.test(a.getAttribute('href') || '')) return;
+    e.preventDefault(); e.stopPropagation();
+    saveFile({ url: a.getAttribute('href'), name: a.getAttribute('download') || '' }, { toast });
+  }, true);
+}

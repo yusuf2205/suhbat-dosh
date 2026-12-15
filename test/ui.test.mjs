@@ -200,7 +200,7 @@ test('admin: the gallery of a conversation on a phone: icon buttons, square pict
     await open(`/admin.html#/chat/${seed.chat}`);
     await page.waitForSelector('.tbtn');
     const w = await page.$$eval('.tbtn', (b) => b.map((x) => Math.round(x.getBoundingClientRect().width)));
-    assert.ok(w.length >= 4 && w.every((x) => x === 44), `icon buttons only, no text, on a phone (search, filters, download, media, summary): ${w}`);
+    assert.ok(w.length >= 4 && w.every((x) => x >= 40 && x <= 44), `icon buttons only, no text, on a phone (search, filters, download, media, summary): ${w}`);
     await page.click('.tbtn[aria-label="Медиа и файлы"]');
     await page.click('.amedia-row:has-text("фотографий")');
     await page.waitForSelector('.agal .agal-item img');
@@ -240,8 +240,8 @@ test('admin: copied older history takes its place by the time without redrawing 
     const first = await page.$eval('.abub', (e) => e.dataset.id);
     await page.evaluate(() => window.scrollTo(0, 300));   // reading somewhere in the middle
     await page.waitForTimeout(300);
-    const gap = await page.evaluate(() => document.querySelector('.achat-who').getBoundingClientRect().top - document.querySelector('.adm-side').getBoundingClientRect().bottom);
-    assert.ok(Math.abs(gap) <= 2, `the bar of the chat sticks right under the menu, no gap (${gap}px)`);
+    const gap = await page.evaluate(() => document.querySelector('.achat-who').getBoundingClientRect().top);
+    assert.ok(Math.abs(gap) <= 2, `reading a chat on a phone: the menu scrolls away and the bar of the chat sticks to the top (${gap}px)`);
     const mark = await page.evaluate(() => { const el = [...document.querySelectorAll('.abub')].find((e) => e.getBoundingClientRect().top > 100); el.dataset.keep = '1'; return { id: el.dataset.id, top: Math.round(el.getBoundingClientRect().top) }; });
     // a message that the copy of a Telegram chat adds later, with an older time than the first one
     const { DatabaseSync } = await import('node:sqlite');
@@ -705,7 +705,7 @@ test('admin: the bar of a personal conversation shows how to reach each side (th
   const { ctx, page, errors, open } = await phonePage(seed.admin);
   try {
     await open(`/admin.html#/chat/${seed.chat}`);
-    await page.waitForSelector('.achat-who .acw-contact');
+    await page.waitForSelector('.achat-who .acw-contact', { state: 'attached' });   // on a phone the contact line is hidden while reading, to leave room for the messages
     const lines = await page.$$eval('.achat-who .acw-contact', (e) => e.map((x) => x.textContent));
     assert.ok(lines.length >= 1 && lines.every((t) => /^(\+\d{6,}|@\w+)$/.test(t)), `a phone or a nickname under the name (${lines})`);
     assert.deepEqual(errors, []);

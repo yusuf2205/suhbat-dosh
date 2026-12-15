@@ -15,6 +15,8 @@ import {
   markRead, setConfig, activeChat,
 } from './chat.js';
 import { beep, modal, toast } from './ui.js';
+import { installSave } from './native.js';
+installSave(toast);
 import { openJoin, renderInfo } from './dialogs.js';
 import { drawEmail } from './settings.js';
 import { handleCallEvent } from './call.js';

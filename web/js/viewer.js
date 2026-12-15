@@ -224,7 +224,7 @@ export async function openViewer(chatId, messageId, single = null, origin = null
     const my = ++token;
     const m = items[index];
     const f = m.file;
-    scale = 1; tx = 0; ty = 0; rot = 0; img = null;
+    scale = 1; tx = 0; ty = 0; rot = 0; img = null; el.classList.remove('chrome-off');
     pts.clear(); mode = null; g = null; locked = false;
     title.replaceChildren(h('b', null, f.name), h('small', null, `${fmtDay(m.created_at)} ${fmtTime(m.created_at)} · ${formatBytes(f.size)}`));
     counter.textContent = items.length > 1 ? `${index + 1} / ${items.length}` : '';
@@ -457,7 +457,7 @@ export async function openViewer(chatId, messageId, single = null, origin = null
       else {
         lastTap = { t: now, x: e.clientX, y: e.clientY };
         clearTimeout(tapTimer);
-        tapTimer = setTimeout(() => { lastTap = null; el.classList.toggle('chrome-off'); }, 280);
+        tapTimer = setTimeout(() => { lastTap = null; if (img) el.classList.toggle('chrome-off'); }, 280);   // only a picture hides the buttons: a document keeps its Close
       }
     } else if (mode === 'pan') settleView();
     else if (mode === 'swipe') finishSwipe(dx, g.vx);
