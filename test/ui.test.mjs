@@ -127,11 +127,8 @@ test('admin on a phone: categories with subsections, swiping through all the sec
     assert.deepEqual(await page.$$eval('.adm-cats button', (bs) => bs.map((b) => b.textContent.trim())), ['Обзор', 'Люди', 'Переписка', 'Система']);
     assert.deepEqual(await page.$$eval('.adm-subrow button', (bs) => bs.map((b) => b.textContent.trim())), ['Пользователи', 'Администраторы', 'Жалобы']);
     await page.waitForSelector('.tablewrap');
-    // the table scrolled under the finger: the section stays; at rest the swipe goes on
-    await swipe(page, '.tablewrap td', -150, true);
-    await page.waitForTimeout(500);
-    assert.equal(await page.evaluate(() => location.hash), '#/users');
-    await page.evaluate(() => { document.querySelector('.tablewrap').scrollLeft = 0; });
+    // on a phone a table is a list of cards: nothing scrolls sideways, so a swipe goes on to the next section
+    assert.equal(await page.$eval('table.t', (e) => getComputedStyle(e).display), 'block', 'the table is drawn as cards');
     const seen = [];
     for (let i = 0; i < 9; i++) { await swipe(page, '.adm-view', -150); await page.waitForTimeout(600); seen.push(await page.evaluate(() => location.hash)); }
     assert.deepEqual(seen, ['#/admins', '#/reports', '#/chats', '#/journal', '#/server', '#/access', '#/quality', '#/quality', '#/quality']);

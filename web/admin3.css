@@ -110,3 +110,32 @@ table.t th { background: var(--surface-2); }
   html.adm-reading .adm-app { padding-bottom: 0; }
 }
 @media (prefers-reduced-motion: no-preference) { .adm-nav button, .chip { transition: background-color .12s; } }
+
+/* ---- stage 2: People, Conversations, System, Journal */
+.pill, .chip-tag, .ud-cm .pill { box-shadow: none; }
+.as-input:focus, .input:focus, select.as-select:focus { outline: 0; border-color: var(--text); box-shadow: none; }
+.achat, .ud-chat { transition: none; }
+.achat .pill, .achat-kinds .pill { background: var(--surface-2); color: var(--muted); border: 0; font-weight: 500; }
+.achat .av, .ud-chat .av { background: var(--surface-2); color: var(--text); }
+.toolbar { gap: 8px; }
+@media (max-width: 860px) {
+  .adm-head p.muted { display: none; }            /* the line under the title is the same as the title's meaning: the room goes to the content */
+  .toolbar { flex-wrap: wrap; }
+  .toolbar > * { flex: 1 1 140px; min-width: 0; }
+  .achat .pill, .achat-kinds .pill { font-size: .72rem; padding: 2px 8px; }
+}
+/* a table is a list of cards on a phone: the first cell is the title, the others are "column: value" lines */
+@media (max-width: 700px) {
+  .tablewrap { border: 0; background: none; padding: 0; overflow: visible; max-height: none; }
+  .adm-view .panel.tablewrap { padding: 0; }
+  .adm-view table.t, .adm-view table.t tbody { display: block; }
+  .adm-view table.t thead { display: none; }
+  .adm-view .panel:has(> table.t), .adm-view .panel:has(> .tablewrap > table.t) { background: none; border: 0; padding: 0; }
+  .adm-view table.t tr { display: grid; gap: 6px 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 12px 14px; margin-bottom: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
+  .adm-view table.t td { display: flex; flex-direction: column; gap: 0; align-items: flex-start; padding: 0; border: 0; white-space: normal; overflow-wrap: anywhere; font-size: .86rem; }
+  .adm-view table.t td:empty { display: none; }
+  .adm-view table.t td:first-child { grid-column: 1 / -1; flex-direction: row; align-items: center; gap: 8px; font-size: .98rem; font-weight: 600; }
+  .adm-view table.t td[data-label]:not(:first-child)::before { content: attr(data-label); color: var(--muted); font-size: .7rem; font-weight: 500; }
+  .adm-view table.t.health td::before, .adm-view table.t td[data-label=""]::before { content: none; }
+  .adm-dlg table.t, .adlg table.t { display: table; }
+}

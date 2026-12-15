@@ -2617,6 +2617,20 @@ async function boot() {
   titleEl = h('h1');
   subEl = h('p', { class: 'muted' });
   view = h('main', { class: 'adm-view' });
+  // on a phone a table is a list of cards: every cell carries the title of its column (the CSS shows it); the cells are labelled again whenever the table is redrawn
+  let labelTimer = 0;
+  const labelTables = () => {
+    labelTimer = 0;
+    for (const table of view.querySelectorAll('table.t')) {
+      const heads = [...(table.tHead?.rows[0]?.cells || [])].map((c) => c.textContent.trim());
+      for (const tr of table.tBodies[0]?.rows || []) {
+        if (tr.dataset.lbl === '1') continue;
+        [...tr.cells].forEach((td, i) => { if (heads[i]) td.dataset.label = heads[i]; });
+        tr.dataset.lbl = '1';
+      }
+    }
+  };
+  new MutationObserver(() => { if (!labelTimer && view.querySelector('table.t')) labelTimer = requestAnimationFrame(labelTables); }).observe(view, { childList: true, subtree: true });
   const clock = h('span', { class: 'adm-date muted' });
   const tick = () => { const s = new Date().toLocaleString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }); clock.textContent = s.charAt(0).toUpperCase() + s.slice(1); };
   tick(); setInterval(tick, 30000);
