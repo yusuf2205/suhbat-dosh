@@ -813,6 +813,16 @@ def attach_handlers(a: Acct):
         except Exception as e:
             log("read skipped:", type(e).__name__)
 
+    @a.client.on(events.MessageRead(inbox=False))
+    async def on_read_out(event):
+        """The other person read what was sent to them: shown here as the two ticks."""
+        try:
+            key = str(event.chat_id) if getattr(event, "chat_id", None) else ""
+            if key and is_mirrored(a, key, "user" if event.is_private else "group"):
+                await to_server({"owner": a.uid, "read_out": True, "tg_chat": key, "max_id": event.max_id})
+        except Exception as e:
+            log("read (out) skipped:", type(e).__name__)
+
     @a.client.on(events.UserUpdate())
     async def on_user(event):
         """A contact came online or went away in Telegram."""
@@ -1716,6 +1726,8 @@ async def mock_event(r):
         await to_server({"owner": a.uid, "deleted": True, "tg_chat": key if b.get("with_chat", True) else "", "ids": b["ids"]})
     elif b["type"] == "read":
         await to_server({"owner": a.uid, "read": True, "tg_chat": key, "max_id": b["max_id"]})
+    elif b["type"] == "read_out":
+        await to_server({"owner": a.uid, "read_out": True, "tg_chat": key, "max_id": b["max_id"]})
     return web.json_response({"forwarded": True})
 
 

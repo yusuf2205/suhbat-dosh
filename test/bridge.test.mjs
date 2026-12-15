@@ -253,6 +253,10 @@ test('both sides stay in step: edits, deletions marked not removed, read marks i
   assert.ok(await until(async () => (await call(admin.cookie, 'GET', `/api/chats/${chat.chat_id}`)).data.chat.unread >= 1));
   await ev({ type: 'read', chat: 777, max_id: 201 });
   assert.ok(await until(async () => (await call(admin.cookie, 'GET', `/api/chats/${chat.chat_id}`)).data.chat.unread === 0), 'read in Telegram means read here');
+  // what the other person reads in Telegram shows as read here (two ticks)
+  const before = (await call(admin.cookie, 'GET', `/api/chats/${chat.chat_id}`)).data.chat.others_read_id;
+  await ev({ type: 'read_out', chat: 777, max_id: 202 });
+  assert.ok(await until(async () => (await call(admin.cookie, 'GET', `/api/chats/${chat.chat_id}`)).data.chat.others_read_id > before), 'read by the other person in Telegram means read there, shown here');
   // reading here is NOT passed on to Telegram: the other person keeps seeing the message as unread
   await mock(admin.user.id, { chat: 777, kind: 'user', msg: 202, author: 'Дилшод', text: 'Алло?' });
   const last = await until(async () => (await list()).find((m) => m.text === 'Алло?'));

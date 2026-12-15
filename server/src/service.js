@@ -338,6 +338,12 @@ export function chatOut(chatId, viewerId) {
      FROM members WHERE chat_id = ? AND user_id != ? AND banned = 0`,
     chatId, viewerId,
   );
+  // a mirrored Telegram chat has no other member here: what the other person read in Telegram stands for it
+  if (c.imported_from === 'tgbridge') {
+    const o = q.get('SELECT MAX(out_read) AS r FROM tg_chats WHERE chat_id = ?', chatId)?.r || 0;
+    if (o > others.r) others.r = o;
+    if (o > others.d) others.d = o;
+  }
   const count = q.get('SELECT COUNT(*) AS n FROM members WHERE chat_id = ? AND banned = 0', chatId).n;
   let peer = null;
   let blocked_by_me = false;

@@ -474,6 +474,19 @@ function applyRead(uid, b) {
   return { ok: true };
 }
 
+/** The other person read our messages in Telegram: up to this one they show two ticks here. */
+function applyReadOut(uid, b) {
+  const row = q.get('SELECT * FROM tg_chats WHERE user_id = ? AND tg_chat = ?', uid, String(b.tg_chat ?? ''));
+  const max = Number(b.max_id);
+  if (!row || !Number.isInteger(max)) return { ok: true, skipped: true };
+  const prefix = `tg:${row.tg_chat}:`;
+  const last = q.get('SELECT MAX(id) AS id FROM messages WHERE chat_id = ? AND import_key LIKE ? AND CAST(substr(import_key, ?) AS INTEGER) <= ?', row.chat_id, `${prefix}%`, prefix.length + 1, max)?.id;
+  if (!last || last <= row.out_read) return { ok: true };
+  q.run('UPDATE tg_chats SET out_read = ? WHERE user_id = ? AND tg_chat = ?', last, uid, row.tg_chat);
+  refreshChat(uid, row.chat_id);
+  return { ok: true };
+}
+
 /** The other side came online in Telegram, or left: the chat shows it like a contact in this app. */
 function applyPresence(uid, b) {
   const row = q.get('SELECT * FROM tg_chats WHERE user_id = ? AND tg_chat = ?', uid, String(b.tg_chat ?? ''));
@@ -572,6 +585,7 @@ function deliver(b, file = null) {
   if (b.edit) return applyEdit(uid, b);
   if (b.deleted) return applyDeleted(uid, b);
   if (b.read) return applyRead(uid, b);
+  if (b.read_out) return applyReadOut(uid, b);
   if (b.profile) return applyProfile(uid, b);
   if (b.presence) return applyPresence(uid, b);
   const tgChat = String(b.tg_chat ?? '');
