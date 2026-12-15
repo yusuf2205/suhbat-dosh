@@ -1,0 +1,112 @@
+/* Administrator panel, design 3: flat and quiet. A light side menu (a tab bar at the bottom of a phone), white cards with a thin line, no glow, no lifting, no
+   animation: nothing here asks the browser for more than a plain layout, so a long list or a long conversation scrolls without lag.
+   Colours come from the theme variables, so the dark theme follows. Loaded after admin.css and admin2.css, it only overrides. */
+:root:not([data-theme='dark']) body.admin-body { background: #f6f6f3; --surface: #fff; --surface-2: #f3f3ef; --line: #e7e7e2; --muted: #6b6b72; }
+body.admin-body * { scroll-behavior: auto; }
+.adm-view { animation: none; }
+
+/* ---- side menu */
+@media (min-width: 901px) {
+  .adm-app { grid-template-columns: 248px minmax(0, 1fr); max-width: none; }
+  .adm-side { margin: 0; height: 100vh; border: 0; border-right: 1px solid var(--line); border-radius: 0; background: var(--surface); color: var(--text); box-shadow: none; padding: 18px 12px 14px; }
+  .adm-brand, .adm-brand b { color: var(--text) !important; }
+  .adm-brand img { box-shadow: none; width: 32px; height: 32px; }
+  .adm-brand small, .adm-me small { color: var(--muted); }
+  .adm-me b { color: var(--text); }
+  .adm-nav button { color: var(--muted); border-radius: 10px; min-height: 40px; padding: 0 12px; font-weight: 500; font-size: .9rem; transition: none; transform: none; }
+  .adm-nav button:hover { background: var(--surface-2); color: var(--text); transform: none; }
+  .adm-nav button[aria-current='true'] { background: var(--text); color: var(--bg); box-shadow: none; }
+  .adm-cat-label { color: var(--muted); }
+  .adm-side-card { display: none; }
+  .adm-back.btn, .adm-side .btn.secondary, .adm-back { background: var(--surface-2) !important; color: var(--text) !important; border: 0; box-shadow: none; }
+  .adm-back span, .adm-back .ico { color: var(--text) !important; }
+}
+
+/* ---- the page */
+.adm-main { padding: 22px 32px 40px; }
+.adm-head h1 { font-size: 1.5rem; letter-spacing: -.02em; }
+.adm-date { border-radius: 10px; font-size: .84rem; }
+.panel, .kpi, .tablewrap, .card { border-radius: 16px; box-shadow: none; border: 1px solid var(--line); background: var(--surface); }
+.kpi { transition: none; padding: 14px 16px; }
+.kpi:hover, .att-row:hover, .adm-nav button:hover { transform: none; box-shadow: none; }
+.kpi-ico { width: 36px; height: 36px; border-radius: 10px; background: var(--surface-2) !important; color: var(--text) !important; }
+.kpi-val { font-size: 1.5rem; }
+.kpi-label { font-weight: 500; }
+.kpis { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+
+/* the summary at the top is a card like the rest */
+.adm-hero { background: var(--surface); color: var(--text); box-shadow: none; border: 1px solid var(--line); border-radius: 16px; padding: 14px 18px; }
+.adm-hero h2 { color: var(--text); font-size: 1.15rem; }
+.hero-hi { color: var(--muted); }
+.hero-date { color: var(--muted); font-weight: 500; }
+.hero-num { background: var(--surface-2); border: 0; border-radius: 12px; }
+.hero-num b { color: var(--text); font-size: 1.3rem; }
+.hero-num span { color: var(--muted); }
+
+/* the lists of things that need attention */
+.att-row { border-radius: 12px; transition: none; }
+.att-row.bad { background: color-mix(in srgb, #d6453d 10%, var(--surface)); }
+.att-row.warn { background: color-mix(in srgb, #f59e0b 12%, var(--surface)); }
+.att-row.info .att-ico { background: var(--surface-2); color: var(--text); }
+
+/* chips and filters: quiet, the chosen one is dark */
+.chip { border-radius: 999px; border: 1px solid var(--line); background: var(--surface); box-shadow: none; }
+.chip[aria-pressed='true'], .chip.on, .chip[aria-current='true'] { background: var(--text); border-color: var(--text); color: var(--bg); }
+.btn { box-shadow: none; transition: none; }
+.input, select.as-select, .as-input { border-radius: 10px; }
+
+/* tables */
+table.t th { background: var(--surface-2); }
+.tablewrap { overflow: auto; }
+
+/* ---- a conversation */
+.achat-who { background: var(--surface); color: var(--text); border: 1px solid var(--line); box-shadow: none; border-radius: 14px; }
+.achat-who a, .achat-who a:visited { color: var(--text) !important; font-weight: 700; text-decoration: none; }
+.achat-who small, .achat-who small.acw-contact { color: var(--muted); }
+.achat-who .chip, .achat-who .afilters > summary.tbtn, .achat-who .amenu > summary.tbtn, .tbtn { background: var(--surface-2); color: var(--text); border-color: transparent; }
+.tbtn svg, .achat-who .tbtn svg { color: var(--text); }
+.achat-who .tbtn[aria-pressed='true'] { background: var(--text); color: var(--bg); }
+.achat-who .tbtn[aria-pressed='true'] svg { color: var(--bg); }
+.achat-who b { color: var(--text); }
+.abub { box-shadow: none; border-radius: 16px; }
+.abub.mine { background: #fbc700; }
+.abub.theirs { border: 1px solid var(--line); }
+.abub-who, .abub-who a { color: #8a6500; }
+.ajump { background: var(--text); color: var(--bg); box-shadow: none; border: 1px solid var(--line); }
+
+/* windows: no heavy shadow */
+.adlg-card, .abub-menu, .amenu-list, .afilters-body { box-shadow: 0 6px 20px rgba(0, 0, 0, .12); }
+
+/* ---- a phone: the menu is a bar at the bottom, within reach of the thumb */
+@media (max-width: 860px) {
+  .adm-app { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+  .adm-side { position: fixed; top: auto; left: 0; right: 0; bottom: 0; z-index: 40; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 0; padding: 4px 6px calc(4px + env(safe-area-inset-bottom)); background: var(--surface); border: 0; border-top: 1px solid var(--line); box-shadow: none; overflow: visible; }
+  .adm-brand { display: none; }
+  .adm-nav { flex: 1; min-width: 0; flex-wrap: wrap; }
+  .adm-side .adm-cats { order: 2; flex: 1 1 100%; width: 100%; }
+  .adm-nav .adm-cats button { min-height: 52px; color: var(--muted); border-radius: 12px; font-weight: 500; }
+  .adm-nav .adm-cats button[aria-current='true'] { background: none; color: var(--text); font-weight: 700; box-shadow: none; }
+  .adm-nav .adm-cats button[aria-current='true'] svg, .adm-nav .adm-cats button[aria-current='true'] .ico { background: #fbc700; color: #17171a; border-radius: 12px; padding: 4px 14px; box-sizing: content-box; }
+  .adm-subrow { order: 1; flex-basis: 100%; padding: 4px 6px 6px; }
+  .adm-subrow button { border: 1px solid var(--line); background: var(--surface); color: var(--text); border-radius: 999px; min-height: 36px; box-shadow: none; }
+  .adm-subrow button, .adm-subrow button[aria-current='true'] { box-shadow: none; }
+  .adm-subrow button[aria-current='true'] { background: var(--text); border-color: var(--text); color: var(--bg); }
+  .adm-back { position: absolute; right: 6px; top: -46px; width: 40px; height: 40px; padding: 0; margin: 0; border-radius: 12px; background: var(--surface) !important; border: 1px solid var(--line); }
+  .adm-side .adm-back, .adm-side .adm-back span, .adm-side .adm-back .ico, .adm-side .adm-back svg { background: var(--surface) !important; color: var(--text) !important; }
+  .adm-back > :not(svg):not(.ico) { display: none; }
+  .adm-main { padding: 14px 12px 24px; }
+  .adm-head { margin-bottom: 10px; }
+  .adm-head h1 { font-size: 1.3rem; }
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .kpi { padding: 12px; gap: 10px; }
+  .kpi-ico { display: none; }
+  .panel { padding: 12px 14px; }
+}
+
+/* reading a conversation on a phone: nothing but the bar of the conversation and its messages (the way back is in that bar) */
+@media (max-width: 860px) {
+  html.adm-reading .adm-side > :not(.apl) { display: none !important; }
+  html.adm-reading .adm-side:not(:has(> .apl:not([hidden]))) { display: none; }   /* only the player stays, while one is playing */
+  html.adm-reading .adm-app { padding-bottom: 0; }
+}
+@media (prefers-reduced-motion: no-preference) { .adm-nav button, .chip { transition: background-color .12s; } }

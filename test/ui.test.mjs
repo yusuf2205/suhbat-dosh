@@ -174,9 +174,9 @@ test('admin: voice messages look like Telegram, the player shows who and when, g
     assert.equal(await page.$$eval('audio.abub-audio', (a) => a.length), 0, 'no grey browser players');
     await page.locator('.avm .avm-play').first().click();
     await page.waitForSelector('.apl:not([hidden])');
-    assert.equal(await page.$eval('.apl', (e) => e.parentElement.className), 'adm-side', 'on a phone the player is in the top bar, always in view');
+    assert.equal(await page.$eval('.apl', (e) => e.parentElement.className), 'adm-side', 'on a phone the player is in the bar of the console, always in view');
     const top = await page.$eval('.apl', (e) => Math.round(e.getBoundingClientRect().top));
-    assert.ok(top >= 0 && top < 200, `and in view (${top})`);
+    assert.ok(top >= 0 && top < 800, `and in view (${top})`);
     assert.match(await page.textContent('.apl-who'), /Мадина|Любимый/);
     assert.equal(await page.$eval('.avm.act .avm-play', (b) => b.textContent), '⏸', 'the message that plays shows pause');
     if (process.env.UI_SHOT) await page.screenshot({ path: process.env.UI_SHOT });
