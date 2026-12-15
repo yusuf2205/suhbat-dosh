@@ -51,6 +51,7 @@ const RULES = [
   ['*', /^\/bridge(\/|$)/, 'bridge'],
   ['GET', /^\/(system|storage|integrity|backups|speed)$/, 'server'],
   ['POST', /^\/integrity\/run$/, 'server'],
+  ['*', /^\/autoclean(\/run)?$/, 'server'],
   ['POST', /^\/backups$/, 'server'],
   ['POST', /^\/backups\/[^/]+\/verify$/, 'server'],
   ['GET', /^\/call-quality$/, 'quality'],

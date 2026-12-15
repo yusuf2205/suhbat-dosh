@@ -226,3 +226,9 @@ table.t tr.click.sel td { background: var(--brand-soft, #f3f4f6); }
   .cv-main .achat-who .tbtn { width: 44px; padding: 0; justify-content: center; }
   .cv-grid .cv-side summary { display: block; white-space: normal; }
 }
+
+/* ---- automatic cleaning of the disk */
+.acl-body { display: flex; flex-direction: column; gap: 12px; margin: 12px 0; }
+.acl-f { display: flex; flex-direction: column; gap: 6px; }
+.acl-f > span { font-size: .9rem; color: var(--muted, #6b7280); }
+.acl-prev { padding: 10px 12px; border-radius: 12px; background: var(--brand-soft, #f3f4f6); margin: 0; }

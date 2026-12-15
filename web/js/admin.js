@@ -2266,6 +2266,54 @@ async function integrityPanel() {
   return box;
 }
 
+/** Automatic cleaning of the disk: the rule, what it would take now, and a button to do it at once. */
+async function autocleanPanel() {
+  const box = h('section', { class: 'panel acl' });
+  const KIND_L = [['video', 'Видео'], ['image', 'Фото'], ['audio', 'Аудио и голосовые'], ['file', 'Другие файлы']];
+  const TYPE_L = [['group', 'Группы'], ['channel', 'Каналы'], ['direct', 'Личные чаты']];
+  const AGE_L = [[30, '30 дней'], [90, '3 месяца'], [180, '6 месяцев'], [365, 'год'], [730, '2 года']];
+  async function paint() {
+    let d;
+    try { d = await get('/api/admin/autoclean'); } catch { clear(box).append(h('p', { class: 'muted' }, 'Не удалось получить настройки')); return; }
+    const r = { ...d.rule, kinds: [...d.rule.kinds], chat_types: [...d.rule.chat_types] };
+    const prev = h('p', { class: 'acl-prev' });
+    const showPrev = (p) => { clear(prev).append(h('b', null, p.files ? `Сейчас подходит: ${p.files} файлов, ${fmtBytes(p.bytes)}` : 'Сейчас под правило ничего не подходит'), p.files ? h('small', { class: 'muted' }, ` · ${Object.entries(p.by).filter(([, v]) => v.files).map(([k, v]) => `${KIND_L.find((x) => x[0] === k)?.[1] || k} ${fmtBytes(v.bytes)}`).join(', ')}`) : null); };
+    showPrev(d.preview);
+    let timer = 0;
+    const again = () => { clearTimeout(timer); timer = setTimeout(async () => { try { showPrev((await send('PUT', '/api/admin/autoclean', r)).preview); } catch (e) { notify(errMsg(e)); } }, 400); };
+    const chips = (list, arr) => h('div', { class: 'chips' }, list.map(([k, l]) => { const b = h('button', { class: 'chip', type: 'button', 'aria-pressed': String(arr.includes(k)), onclick: () => { const i = arr.indexOf(k); if (i >= 0) arr.splice(i, 1); else arr.push(k); b.setAttribute('aria-pressed', String(arr.includes(k))); again(); } }, l); return b; }));
+    const sel = (list, value, on) => { const e = h('select', { class: 'input as-select' }, list.map(([v, l]) => h('option', { value: String(v), selected: Number(v) === Number(value) }, l))); e.addEventListener('change', () => on(Number(e.value))); return e; };
+    const sw = (label, hint, on, set) => { const b = h('button', { class: `ash-sw${on ? ' on' : ''}`, type: 'button', role: 'switch', 'aria-checked': String(on), onclick: () => { set(!on); again(); paint2(); } }, h('i'), h('span', null, h('b', null, label), h('small', null, hint))); return b; };
+    const body = h('div', { class: 'acl-body' });
+    const paint2 = () => {
+      clear(body).append(
+        sw('Включена', 'раз в 6 часов проверяет диск и удаляет файлы по правилу', r.enabled, (v) => { r.enabled = v; }),
+        h('div', { class: 'acl-f' }, h('span', null, 'Какие файлы'), chips(KIND_L, r.kinds)),
+        h('div', { class: 'acl-f' }, h('span', null, 'Где'), chips(TYPE_L, r.chat_types)),
+        h('div', { class: 'acl-f' }, h('span', null, 'Старше'), sel(AGE_L, r.older_days, (v) => { r.older_days = v; again(); })),
+        sw('Только когда диск заполняется', r.only_low ? `начнёт, когда свободно меньше ${r.low_pct}%, и остановится чуть выше` : 'удаляет всё подходящее при каждой проверке (не больше 20 ГБ за раз)', r.only_low, (v) => { r.only_low = v; }),
+        r.only_low ? h('div', { class: 'acl-f' }, h('span', null, 'Порог свободного места'), sel([[10, '10%'], [15, '15%'], [20, '20%'], [30, '30%']], r.low_pct, (v) => { r.low_pct = v; again(); })) : null,
+        prev);
+    };
+    paint2();
+    clear(box).append(h('h2', null, icon('trash', 18), 'Автоочистка места'),
+      h('p', { class: 'muted' }, `Освобождает диск сама: удаляет самые старые файлы, которые подходят под правило. Сообщения остаются, без вложения. Не трогает отмеченное администратором, закреплённое, «Диск» людей и стикеры. Сейчас свободно ${d.disk.total ? Math.round((d.disk.free / d.disk.total) * 100) : '?'}% (${fmtBytes(d.disk.free)}).`),
+      body,
+      d.last ? h('p', { class: 'muted' }, `Последний раз: ${fmtDT(d.last.at)} · удалено ${d.last.files} файлов, ${fmtBytes(d.last.bytes)}${d.last.forced ? ' (вручную)' : ''}`) : null,
+      h('div', { class: 'toolbar' },
+        h('button', { class: 'btn danger-o', type: 'button', onclick: async (e) => {
+          const p = (await get('/api/admin/autoclean')).preview;
+          if (!p.files) { notify('Под правило ничего не подходит'); return; }
+          if (!(await askConfirm(`Удалить сейчас до ${fmtBytes(Math.min(p.bytes, 20 * 1024 ** 3))} файлов (самые старые)? Это нельзя отменить. Сообщения останутся, без вложений.`, 'Очистить'))) return;
+          e.currentTarget.disabled = true;
+          try { const x = await send('POST', '/api/admin/autoclean/run', { confirm: true }); notify(x.files ? `Удалено ${x.files} файлов, освобождено ${fmtBytes(x.bytes)}` : 'Нечего удалять'); } catch (x) { notify(errMsg(x)); }
+          paint();
+        } }, 'Очистить сейчас')));
+  }
+  await paint();
+  return box;
+}
+
 async function viewServer() {
   const [sys, bk, st, sp] = await Promise.all([get('/api/admin/system'), get('/api/admin/backups'), get('/api/admin/storage').catch(() => null), get('/api/admin/speed').catch(() => null)]);
   const n = sys.now;
@@ -2349,7 +2397,8 @@ async function viewServer() {
     sp.server.length ? [h('h3', null, 'Сколько из этого занимает сам сервер'),
       h('div', { class: 'tablewrap' }, h('table', { class: 't' }, speedHead('Запрос'), h('tbody', null, ...sp.server.map((r) => speedRow(r.route, r)))))] : '') : null;
   const integrity = await integrityPanel();
-  setView(healthPanel, speedPanel, integrity, kpis, turnPanel, storagePanel,
+  const cleanPanel = await autocleanPanel().catch(() => null);
+  setView(healthPanel, speedPanel, integrity, kpis, turnPanel, storagePanel, cleanPanel,
     h('div', { class: 'grid2' },
       h('div', { class: 'panel' }, h('h2', null, 'Процессор, % (последние сутки)'), spark(S.map((x) => x.cpu), { max: 100, unit: '%' })),
       h('div', { class: 'panel' }, h('h2', null, 'Память, %'), spark(S.map((x) => x.mem), { max: 100, unit: '%', color: '#3b82f6' }))),

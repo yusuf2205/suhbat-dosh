@@ -31,7 +31,7 @@ const cpuTimes = () => os.cpus().reduce((a, c) => {
   return a;
 }, { idle: 0, total: 0 });
 
-function disk() {
+export function disk() {
   try {
     const s = fs.statfsSync(config.dataDir);
     return { total: s.blocks * s.bsize, free: s.bavail * s.bsize };

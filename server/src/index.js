@@ -37,6 +37,7 @@ import { IMPORT, createModuleVersions } from './modver.js';
 import { record } from './timing.js';
 import { handleOffline, handleOnline, handleSignal } from './calls.js';
 import { purgeTrash } from './trash.js';
+import { startAutoclean } from './autoclean.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const webDir = path.resolve(here, '../../web');
@@ -390,6 +391,7 @@ server.listen(config.port, config.host, () => {
   startBot();
   setWsCounter(connectionCount);
   startMonitors();
+  startAutoclean();
   startScheduler();
   setTimeout(resumeTranscriptions, 5000).unref();
   startBridge();

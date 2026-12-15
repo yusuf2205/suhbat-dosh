@@ -10,6 +10,7 @@ import { filePath, removeFile } from './files.js';
 import { playableFor } from './playable.js';
 import fs from 'node:fs';
 import { listTrash, restoreTrash } from './trash.js';
+import { getRule, preview as cleanPreview, runAutoclean, saveRule, state as cleanState } from './autoclean.js';
 import { EVENTS } from '../../shared/contracts.js';
 import { ROOM_MAX_TOP, roomMax } from './groupcalls.js';
 import { REGISTRATION_MODES, createInvite, getSetting, registrationMode, setSetting } from './access.js';
@@ -23,7 +24,7 @@ import { ADMIN_PERMS, READ_MODES, adminGate, chatHiddenFrom, cleanPerms, hiddenC
 import { integrityState, lastRuns, runIntegrity } from './integrity.js';
 import { timingSummary } from './timing.js';
 import { FORMATS, createLink, describeScope, extendLink, listLinks, revokeLink, streamExport } from './exports.js';
-import { backupPath, createBackup, deleteBackup, filesMirror, listBackups, mirrorConfig, mirrorStatus, scheduleRestore, systemSnapshot, verifyBackup, verifyStatus } from './ops.js';
+import { disk as fsDisk, backupPath, createBackup, deleteBackup, filesMirror, listBackups, mirrorConfig, mirrorStatus, scheduleRestore, systemSnapshot, verifyBackup, verifyStatus } from './ops.js';
 
 // Super-admin API. Every route requires users.is_admin = 1; reading private content is itself audited.
 export const admin = express.Router();
@@ -861,6 +862,22 @@ admin.post('/users/:id/purge', (req, res) => {
   const bytes = ids.reduce((a, f) => a + f.size, 0);
   audit(req.user.id, 'admin.purge_files', { target_type: 'user', target_id: String(u.id), ip: req.ip, details: { files: ids.length, bytes, kinds: req.body?.kinds || '', chat_types: req.body?.chat_types || '', chat_id: req.body?.chat_id || null, older_days: req.body?.older_days || null } });
   res.json({ ok: true, files: ids.length, bytes });
+});
+
+// the automatic cleaning of the disk: the rule, what it would take now, and a button to do it at once
+admin.get('/autoclean', (_req, res) => {
+  const rule = getRule();
+  const d = fsDisk();
+  res.json({ rule, preview: cleanPreview(rule), last: cleanState.last, disk: d });
+});
+admin.put('/autoclean', (req, res) => {
+  const rule = saveRule(req.body || {});
+  audit(req.user.id, 'admin.autoclean_set', { ip: req.ip, details: rule });
+  res.json({ rule, preview: cleanPreview(rule) });
+});
+admin.post('/autoclean/run', (req, res) => {
+  if (req.body?.confirm !== true) throw new HttpError(400, 'confirm_required');
+  res.json(runAutoclean({ force: true, by: req.user.id, ip: req.ip }));
 });
 
 // ------------------------------------------------------------------ registration, invitations
