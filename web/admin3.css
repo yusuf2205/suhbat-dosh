@@ -205,3 +205,24 @@ table.t tr.click.sel td { background: var(--brand-soft, #f3f4f6); }
   .cv-grid .cv-side summary::-webkit-details-marker { display: none; }
   .cv-grid .cv-side table.t th:nth-child(n+4), .cv-grid .cv-side table.t td:nth-child(n+4) { display: none; }
 }
+
+/* ---- stage 4: three columns on a wide screen — chats | conversation | people */
+.cv-rail { display: none; }
+@media (min-width: 1400px) {
+  .cv-grid { grid-template-columns: 280px minmax(0, 1fr) 320px; }
+  .cv-rail { display: flex; flex-direction: column; gap: 10px; position: sticky; top: 16px; max-height: calc(100vh - 32px); padding: 12px; background: var(--card, #fff); border: 1px solid var(--line, #e6e8ec); border-radius: 16px; }
+  .cv-rail .input { width: 100%; }
+  .cv-rail-list { overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+  .cv-rc { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; gap: 10px; align-items: center; width: 100%; padding: 8px; border: 0; border-radius: 12px; background: transparent; text-align: left; cursor: pointer; font: inherit; color: inherit; }
+  .cv-rc:hover { background: var(--brand-soft, #f3f4f6); }
+  .cv-rc.on { background: var(--text, #111); color: #fff; }
+  .cv-rc.on .muted { color: rgba(255, 255, 255, .7); }
+  .cv-rm { display: flex; flex-direction: column; min-width: 0; }
+  .cv-rc .ud-ci { width: 36px; height: 36px; }
+}
+@media (min-width: 1400px) {
+  .cv-main .achat-who { flex-wrap: wrap; }
+  .cv-main .achat-who .tbtn-t { display: none; }
+  .cv-main .achat-who .tbtn { width: 44px; padding: 0; justify-content: center; }
+  .cv-grid .cv-side summary { display: block; white-space: normal; }
+}

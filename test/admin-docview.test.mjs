@@ -143,6 +143,15 @@ test('on a wide screen a person opens at the side of the list (quota, block); on
   await page.goto(`${BASE}/admin.html#/chat/${chat.id}`);
   await page.waitForSelector('.cv-grid .cv-side');
   assert.equal(await page.$eval('.cv-side', (e) => e.open), true);
+  // the left column: the other chats; a click moves to that chat
+  const c3 = await login('+998901110023', 'Дилора');
+  const other = (await call(b.cookie, 'POST', '/api/chats/direct', { user_id: c3.data.user.id })).data.chat;
+  await page.goto(`${BASE}/admin.html#/chat/${chat.id}`);
+  await page.reload();
+  await page.waitForSelector('.cv-rail .cv-rc.on');
+  await page.locator('.cv-rail .cv-rc:not(.on)').first().click();
+  await page.waitForFunction((n) => location.hash === `#/chat/${n}`, other.id);
+  await page.waitForSelector('.cv-rail .cv-rc.on');
   await ctx.close();
   const ph = await browser.newContext({ viewport: { width: 400, height: 800 }, hasTouch: true, isMobile: true });
   await ph.addCookies([{ name: admin.cookie.split('=')[0], value: admin.cookie.split('=').slice(1).join('='), domain: '127.0.0.1', path: '/' }]);

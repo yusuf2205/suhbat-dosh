@@ -1906,7 +1906,22 @@ async function showChat(id, focus = null) {   // focus: a message to scroll to (
           h('td', { class: 'ev-time' }, fmtDT(e.ts)), h('td', null, e.actor ? userLink(e.actor.id) : '—'),
           h('td', null, e.details?.author ? userLink(e.details.author) : '—'), h('td', { class: 'ev-time' }, fmtDT(e.details?.sent_at)),
           h('td', null, e.details?.text || (e.details?.file ? `[файл ${e.details.file.name}]` : '')))))))) : '';
-  setView(backCrumb('#/chats', '← Чаты'), h('div', { class: 'cv-grid' }, h('div', { class: 'cv-main' }, convPanel, deletedPanel), membersPanel));
+  // the left column of a wide screen: the other chats, to move between them without going back to the list
+  const railFind = h('input', { class: 'input', type: 'search', placeholder: 'Найти чат', 'aria-label': 'Найти чат', autocomplete: 'off' });
+  const railList = h('div', { class: 'cv-rail-list' });
+  const paintRail = () => {
+    const t = railFind.value.trim().toLowerCase();
+    const items = [...state.chats.values()].filter((x) => !t || String(x.title || '').toLowerCase().includes(t)).sort((a, b) => (b.last_message_at || 0) - (a.last_message_at || 0)).slice(0, 150);
+    clear(railList).append(...(items.length ? items.map((x) => h('button', { class: `cv-rc${x.id === id ? ' on' : ''}`, type: 'button', 'aria-current': x.id === id ? 'true' : null, onclick: () => { if (x.id !== id) openChat(x.id); } },
+      h('span', { class: `ud-ci ${x.type}`, 'aria-hidden': 'true' }, String(x.title || '#').slice(0, 1).toUpperCase()),
+      h('span', { class: 'cv-rm' }, h('b', { class: 'ellipsis' }, x.title || `#${x.id}`), h('small', { class: 'muted ellipsis' }, x.last ? `${x.last.author ? `${x.last.author}: ` : ''}${x.last.text}` : 'пусто')),
+      h('small', { class: 'muted' }, x.last_message_at ? fmtShort(x.last_message_at) : ''))) : [h('p', { class: 'muted' }, 'Ничего не найдено')]));
+    railList.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
+  };
+  railFind.addEventListener('input', paintRail);
+  paintRail();
+  const rail = h('aside', { class: 'cv-rail', 'aria-label': 'Чаты' }, railFind, railList);
+  setView(backCrumb('#/chats', '← Чаты'), h('div', { class: 'cv-grid' }, rail, h('div', { class: 'cv-main' }, convPanel, deletedPanel), membersPanel));
   placeBar();
   if (focus) {
     // a search result: the conversation opens on that message and marks it
