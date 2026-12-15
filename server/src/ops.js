@@ -1,4 +1,6 @@
 // Server health for the admin console: load samples, database snapshots, disk / error alerts.
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -306,6 +308,52 @@ async function autoVerify() {
   } catch (e) { log('error', 'backup verify failed', { err: e.message }); }
 }
 
+// ------------------------------------------------------------------ restore drill: once a week the newest snapshot is restored into a scratch folder and checked
+const DRILL_EVERY = Number(process.env.DRILL_EVERY_HOURS || 168) * 3600_000;
+const DRILL_LIMIT = 45 * 60_000;
+/** Is it time for the weekly drill? Not while one runs, not before a week has passed, not while the machine is busy with people. */
+export const drillDue = ({ last, at, running = false, load = 0 }) => !running && at - last >= DRILL_EVERY && load < 0.6;
+/** What the administrators are told: one line, good or bad. */
+export function drillMessage(r) {
+  if (r.ok) return `✅ Проверка восстановления: копия ${r.snapshot} разворачивается, база целая (${r.users} польз., ${r.messages} сообщ.), файлы на месте${r.replaced_since_snapshot ? ` (${r.replaced_since_snapshot} заменены после снимка)` : ''}. Заняло ${Math.round(r.total_seconds / 6) / 10} мин.`;
+  return `⚠️ Проверка восстановления НЕ прошла: ${r.snapshot || 'копия'}. ${(r.problems || []).join('; ') || 'неизвестная ошибка'}`;
+}
+export const drillStatus = { running: false, last: null };
+export function runDrill() {
+  if (drillStatus.running) return Promise.resolve(null);
+  drillStatus.running = true;
+  const script = fileURLToPath(new URL('../../scripts/restore-drill.mjs', import.meta.url));
+  return new Promise((resolve) => {
+    // a child process: the integrity check of a database of several GB must not stop the messenger
+    const env = { ...process.env, BACKUP_DIR: config.backupDir, DATA_DIR: config.dataDir, DB_DIR: path.dirname(config.dbFile), DRILL_TMP: config.dataDir };
+    const p = spawn(process.execPath, [script], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    try { os.setPriority(p.pid, 19); } catch { /* not allowed: it just runs at the usual priority */ }
+    let out = '';
+    p.stdout.on('data', (d) => { out += d; });
+    p.stderr.on('data', (d) => { out += d; });
+    const timer = setTimeout(() => p.kill('SIGKILL'), DRILL_LIMIT);
+    p.on('close', (code) => {
+      clearTimeout(timer);
+      drillStatus.running = false;
+      let r = { ok: code === 0 };
+      try { r = { ...r, ...JSON.parse(/\{.*\}/s.exec(out)?.[0] || '{}') }; } catch { /* no details */ }
+      const probs = out.split('\n').filter((l) => l.startsWith(' - ')).map((l) => l.slice(3));
+      if (!r.ok) r.problems = probs.length ? probs : [out.trim().slice(-200) || `код выхода ${code}`];
+      r.at = now();
+      drillStatus.last = r;
+      try { setSetting('drill_last', String(r.at)); setSetting('drill_result', JSON.stringify(r).slice(0, 2000)); } catch { /* busy */ }
+      resolve(r);
+    });
+    p.on('error', (e) => { clearTimeout(timer); drillStatus.running = false; resolve({ ok: false, problems: [e.message], at: now() }); });
+  });
+}
+async function autoDrill() {
+  const last = Number(getSetting('drill_last', '0')) || 0;
+  if (!drillDue({ last, at: now(), running: drillStatus.running, load: os.loadavg()[0] / (os.cpus().length || 1) })) return;
+  const r = await runDrill();
+  if (r) { alert(drillMessage(r)); log(r.ok ? 'info' : 'error', 'restore drill', { ok: r.ok }); }
+}
+
 // ------------------------------------------------------------------ alerts: in the messenger and, where the administrator signed in with Telegram, there too
 export function alert(text, { ownerOnly = false } = {}) {
   notifyAdmins(text, { ownerOnly });
@@ -483,4 +531,6 @@ export function startMonitors() {
   setInterval(autoBackup, 3600_000).unref();
   setTimeout(autoVerify, 5 * 60_000).unref();
   setInterval(autoVerify, 24 * 3600_000).unref();
+  setInterval(autoDrill, 3600_000).unref();   // asks every hour; the drill itself runs once a week, when the machine is quiet
+  setTimeout(autoDrill, 15 * 60_000).unref();
 }
