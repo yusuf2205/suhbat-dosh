@@ -833,8 +833,12 @@ export function bridgeCleanup(userId) {
 }
 
 // ------------------------------------------------------------------ keeping both sides equal
-/** Read here → read in Telegram too (only in chats that may be answered from here: reading there is visible to the other person). */
+/**
+ * Read here does NOT mean read in Telegram: the other person there keeps seeing the message as unread (no double check marks) while it is read through this app.
+ * Only BRIDGE_MARK_READ=1 brings the old behaviour back (chats that may be answered from here).
+ */
 export function bridgeRead(chatId, upToLocalId) {
+  if (process.env.BRIDGE_MARK_READ !== '1') return;
   const row = liveTwoWay(chatId);
   if (!row) return;
   const m = q.get("SELECT import_key FROM messages WHERE chat_id = ? AND id <= ? AND import_key LIKE 'tg:%' ORDER BY id DESC LIMIT 1", chatId, upToLocalId);

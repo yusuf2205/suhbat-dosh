@@ -253,12 +253,12 @@ test('both sides stay in step: edits, deletions marked not removed, read marks i
   assert.ok(await until(async () => (await call(admin.cookie, 'GET', `/api/chats/${chat.chat_id}`)).data.chat.unread >= 1));
   await ev({ type: 'read', chat: 777, max_id: 201 });
   assert.ok(await until(async () => (await call(admin.cookie, 'GET', `/api/chats/${chat.chat_id}`)).data.chat.unread === 0), 'read in Telegram means read here');
-  // reading here is passed on to Telegram
+  // reading here is NOT passed on to Telegram: the other person keeps seeing the message as unread
   await mock(admin.user.id, { chat: 777, kind: 'user', msg: 202, author: 'Дилшод', text: 'Алло?' });
   const last = await until(async () => (await list()).find((m) => m.text === 'Алло?'));
   await call(admin.cookie, 'POST', `/api/chats/${chat.chat_id}/read`, { message_id: last.id });
-  const acks = await until(async () => { const r = await ev({ type: 'acks' }); return r.acks.some((a) => a[0] === '777' && a[1] === 202) ? r.acks : null; });
-  assert.ok(acks, 'Telegram was told that the chat is read');
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.equal((await ev({ type: 'acks' })).acks.length, 0, 'Telegram was not told that the chat is read');
 });
 
 test('disconnect: the bridge forgets the account, the mirrored chats can be removed with it', { skip: !havePy }, async () => {
