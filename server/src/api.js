@@ -19,6 +19,7 @@ import {
   membership, messageOut, publicUser, refreshLastMessage, requireMember, selfUser, audit,
 } from './service.js';
 import { admin } from './admin.js';
+import { keepsFile, trashMessage } from './trash.js';
 import { botsRouter, notifyBots, wireBots } from './bots.js';
 import { handleFatherMessage } from './botfather.js';
 import { handleWatchmanMessage } from './watchman.js';
@@ -1906,9 +1907,10 @@ api.delete('/messages/:id', (req, res) => {
     });
   }
   q.run('UPDATE chats SET pinned_message_id = NULL WHERE pinned_message_id = ?', m.id);
+  trashMessage(m, req.user.id);   // kept for the administrator for a while, with its file
   q.run('DELETE FROM messages WHERE id = ?', m.id);
   bridgeDelete(m);
-  if (m.file_id && !q.get('SELECT 1 AS x FROM messages WHERE file_id = ?', m.file_id)
+  if (m.file_id && !keepsFile(m.id) && !q.get('SELECT 1 AS x FROM messages WHERE file_id = ?', m.file_id)
     && !q.get('SELECT 1 AS x FROM stickers WHERE file_id = ?', m.file_id) && !q.get('SELECT 1 AS x FROM sticker_set_items WHERE file_id = ?', m.file_id) && !q.get('SELECT 1 AS x FROM anim_files WHERE file_id = ?', m.file_id)) {
     q.run('DELETE FROM files WHERE id = ?', m.file_id);
     removeFile(m.file_id);

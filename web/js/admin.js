@@ -1417,6 +1417,15 @@ async function openChatSummary(id, title, onAuthor) {
   document.body.append(box);
 }
 
+/** A deleted message that is still kept can be put back: a button for the lists of deleted ones. */
+function restoreBtn(mid, trashed, done) {
+  if (!trashed?.includes(Number(mid)) || !may('chats_export')) return null;
+  return h('button', { class: 'btn small secondary', type: 'button', onclick: async (e) => {
+    if (!(await askConfirm('Вернуть это сообщение в чат? Его снова увидят участники.', 'Вернуть', false))) return;
+    e.currentTarget.disabled = true;
+    try { await send('POST', `/api/admin/trash/${mid}/restore`); notify('Сообщение возвращено в чат'); done(); } catch (x) { notify(x.message === 'already_there' ? 'Оно уже на месте' : x.message === 'chat_gone' ? 'Чата больше нет' : errMsg(x)); e.currentTarget.disabled = false; }
+  } }, icon('reply', 14), 'Вернуть');
+}
 async function showChat(id, focus = null) {   // focus: a message to scroll to (a search result)
   showTab(state.tab === 'users' ? 'users' : 'chats', false);
   await loadDirectories(); // a conversation may be opened straight from a link: names come from here
@@ -1456,7 +1465,7 @@ async function showChat(id, focus = null) {   // focus: a message to scroll to (
       for (const e of gone) list.append(h('div', { class: 'abub abub-del' },
         h('div', { class: 'abub-who' }, '🗑 ', e.details?.author ? userLink(e.details.author) : 'Автор неизвестен', e.actor ? h('span', { class: 'muted' }, ' · удалил(а) ', userLink(e.actor.id)) : ''),
         h('div', { class: 'abub-text' }, e.details?.text || (e.details?.file ? `[файл ${e.details.file.name}]` : '')),
-        h('div', { class: 'abub-time' }, `отправлено ${fmtDT(e.details?.sent_at)} · удалено ${fmtDT(e.ts)}`)));
+        h('div', { class: 'abub-time' }, `отправлено ${fmtDT(e.details?.sent_at)} · удалено ${fmtDT(e.ts)}`, ' ', restoreBtn(e.target_id, hist.trash, () => showChat(id)))));
     }
     paintPlayer();
   };
@@ -1901,11 +1910,12 @@ async function showChat(id, focus = null) {   // focus: a message to scroll to (
   const convPanel = h('div', { class: 'panel' }, h('div', { class: 'achat-stick' }, whoBar, findRow, playerBar), heading, moreBtn, list);
   const deletedPanel = hist.deleted.length ? h('div', { class: 'panel' }, h('h2', null, `Удалённые сообщения (${hist.deleted.length})`),
       h('div', { class: 'tablewrap' }, h('table', { class: 't' },
-        h('thead', null, h('tr', null, ['Удалено', 'Кто удалил', 'Автор', 'Отправлено', 'Содержимое'].map((x) => h('th', null, x)))),
+        h('thead', null, h('tr', null, ['Удалено', 'Кто удалил', 'Автор', 'Отправлено', 'Содержимое', ''].map((x) => h('th', null, x)))),
         h('tbody', null, hist.deleted.map((e) => h('tr', { class: 'delrow' },
           h('td', { class: 'ev-time' }, fmtDT(e.ts)), h('td', null, e.actor ? userLink(e.actor.id) : '—'),
           h('td', null, e.details?.author ? userLink(e.details.author) : '—'), h('td', { class: 'ev-time' }, fmtDT(e.details?.sent_at)),
-          h('td', null, e.details?.text || (e.details?.file ? `[файл ${e.details.file.name}]` : '')))))))) : '';
+          h('td', null, e.details?.text || (e.details?.file ? `[файл ${e.details.file.name}]` : '')),
+          h('td', null, restoreBtn(e.target_id, hist.trash, () => showChat(id))))))))) : '';
   // the left column of a wide screen: the other chats, to move between them without going back to the list
   const railFind = h('input', { class: 'input', type: 'search', placeholder: 'Найти чат', 'aria-label': 'Найти чат', autocomplete: 'off' });
   const railList = h('div', { class: 'cv-rail-list' });

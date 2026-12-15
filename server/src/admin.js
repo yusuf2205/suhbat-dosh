@@ -9,6 +9,7 @@ import { audit, getUser, memberIds, messageOut } from './service.js';
 import { filePath, removeFile } from './files.js';
 import { playableFor } from './playable.js';
 import fs from 'node:fs';
+import { listTrash, restoreTrash } from './trash.js';
 import { EVENTS } from '../../shared/contracts.js';
 import { ROOM_MAX_TOP, roomMax } from './groupcalls.js';
 import { REGISTRATION_MODES, createInvite, getSetting, registrationMode, setSetting } from './access.js';
@@ -431,6 +432,7 @@ admin.get('/chats/:id/messages', (req, res) => {
   if (before === undefined) {
     // messages that were deleted by their authors / admins are kept in the journal
     out.deleted = q.all(`SELECT * FROM audit_log WHERE action = 'message.delete' AND chat_id = ? ORDER BY id DESC LIMIT 200`, id).map(auditOut);
+    out.trash = q.all('SELECT id FROM trash WHERE chat_id = ?', id).map((r) => r.id);   // those of them that can be put back
     out.authors = [...new Set([
       ...q.all('SELECT DISTINCT import_author AS n FROM messages WHERE chat_id = ? AND import_author IS NOT NULL LIMIT 50', id).map((r) => r.n),
       ...q.all('SELECT u.name AS n FROM users u WHERE u.id IN (SELECT DISTINCT sender_id FROM messages WHERE chat_id = ?)', id).map((r) => r.n),
@@ -458,6 +460,19 @@ admin.get('/chats/:id/hits', (req, res) => {
 });
 
 // A message an administrator wants to come back to, with a note. The people in the chat never see it.
+// the trash: what people deleted and what can still be put back
+admin.get('/trash', (req, res) => {
+  const chat = req.query.chat_id ? int(req.query.chat_id, 'chat_id') : null;
+  if (chat && chatHiddenFrom(chat, req.user)) throw new HttpError(404, 'not_found');
+  res.json({ trash: listTrash(chat).filter((t) => !chatHiddenFrom(t.chat_id, req.user)) });
+});
+admin.post('/trash/:id/restore', (req, res) => {
+  const id = int(req.params.id, 'id');
+  const t = q.get('SELECT chat_id FROM trash WHERE id = ?', id);
+  if (t && chatHiddenFrom(t.chat_id, req.user)) throw new HttpError(404, 'not_found');
+  res.json({ message: restoreTrash(id, req.user.id, req.ip) });
+});
+
 admin.post('/messages/:id/mark', (req, res) => {
   const id = int(req.params.id, 'id');
   const m = q.get('SELECT chat_id FROM messages WHERE id = ?', id);

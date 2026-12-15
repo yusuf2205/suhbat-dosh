@@ -36,6 +36,7 @@ import { BUILD_ID } from './build.js';
 import { IMPORT, createModuleVersions } from './modver.js';
 import { record } from './timing.js';
 import { handleOffline, handleOnline, handleSignal } from './calls.js';
+import { purgeTrash } from './trash.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const webDir = path.resolve(here, '../../web');
@@ -379,6 +380,7 @@ function sweep() {
   );
   // never delete anything people uploaded: an unattached file is only reported
   if (orphans.length) log('info', 'unattached uploads kept', { count: orphans.length });
+  try { purgeTrash(); } catch (e) { log('warn', 'trash purge failed', { err: e.message }); }
 }
 setTimeout(sweep, 2000).unref();   // after the start: its queries over all files must not delay it
 setInterval(sweep, 3600_000).unref();
