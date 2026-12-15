@@ -39,22 +39,28 @@ try {
   const mig = path.resolve(here, '../server/migrations');
   const known = fs.existsSync(mig) ? fs.readdirSync(mig).filter((f) => f.endsWith('.sql')) : [];
   const missing = known.filter((f) => !have.has(f));
-  if (missing.length) problems.push(`migrations the copy does not have yet (they run on start): ${missing.join(', ')}`);
+  const notes = missing.length ? [`newer than the snapshot, run on start by themselves: ${missing.join(', ')}`] : [];
   // the files: a sample of the newest, they must be on the disk with the same size
   const filesDir = path.join(dataDir, 'files');
-  let checked = 0; let bad = 0;
+  // a file the live database no longer has was replaced or deleted after the snapshot was taken: that is not a loss
+  let live = null;
+  try { const lf = path.join(path.resolve(process.env.DB_DIR || dataDir), 'suhbat.db'); if (fs.existsSync(lf)) live = new DatabaseSync(lf, { readOnly: true }); } catch { /* no live database to compare with */ }
+  let checked = 0; let bad = 0; let since = 0;
   if (fs.existsSync(filesDir)) {
     for (const f of db.prepare('SELECT id, size FROM files ORDER BY rowid DESC LIMIT 300').all()) {
       checked += 1;
       const p = path.join(filesDir, f.id);
-      if (!fs.existsSync(p) || fs.statSync(p).size !== f.size) bad += 1;
+      if (!fs.existsSync(p) || fs.statSync(p).size !== f.size) {
+        if (live && !live.prepare('SELECT 1 FROM files WHERE id = ? AND size = ?').get(f.id, f.size)) since += 1; else bad += 1;
+      }
     }
   }
+  live?.close();
   if (bad) problems.push(`${bad} of the ${checked} newest files are missing or of another size`);
   db.close();
-  const out = { snapshot: path.basename(snap), size_mb: Math.round(fs.statSync(snap).size / 1048576), users, messages, last_message_hours_ago: ageH === null ? null : Math.round(ageH * 10) / 10, files_checked: checked, copy_seconds: Math.round(copyMs / 100) / 10, total_seconds: Math.round((Date.now() - t0) / 100) / 10 };
+  const out = { snapshot: path.basename(snap), size_mb: Math.round(fs.statSync(snap).size / 1048576), users, messages, last_message_hours_ago: ageH === null ? null : Math.round(ageH * 10) / 10, files_checked: checked, replaced_since_snapshot: since, copy_seconds: Math.round(copyMs / 100) / 10, total_seconds: Math.round((Date.now() - t0) / 100) / 10 };
   if (problems.length) { console.error('NOT clean:', JSON.stringify(out), '\n - ' + problems.join('\n - ')); process.exitCode = 1; }
-  else console.log('restore drill passed:', JSON.stringify(out));
+  else console.log('restore drill passed:', JSON.stringify(out), notes.length ? `\n note: ${notes.join('; ')}` : '');
 } finally {
   fs.rmSync(work, { recursive: true, force: true });
 }
