@@ -296,26 +296,51 @@ function editChat(chat, redraw) {
 export function openChatSearch(chatId, preset = '') {
   const results = h('div', { role: 'list' });
   const input = h('input', { class: 'input', type: 'search', placeholder: t('chat.search_ph'), 'aria-label': t('chat.search_ph') });
-  const m = modal({ title: t('chat.search'), body: [input, results] });
+  // by meaning: the messages that say the same in other words (only where the server has the search by meaning)
+  const meaning = S.cfg?.semantic ? h('input', { type: 'checkbox', id: 'cs-meaning' }) : null;
+  const m = modal({ title: t('chat.search'), body: [input, meaning ? h('label', { class: 'row', for: 'cs-meaning' }, meaning, h('span', null, `\u2728 ${t('sem.toggle')}`), h('small', { class: 'muted' }, ` ${t('sem.hint')}`)) : null, results] });
   let seq = 0;
+  const line = (msg, term, sem) => h('button', { class: 'list-item clickable', type: 'button', role: 'listitem', onclick: () => { m.close(); fire('jump', { chatId, msgId: msg.id }); } },
+    h('span', { class: 'grow' }, h('span', { class: 'muted' }, `${sem ? '\u2728 ' : ''}${S.users.get(msg.sender_id)?.name ?? msg.import_author ?? ''} \u00b7 ${new Date(msg.created_at).toLocaleString()}`), h('br'), sem ? previewText(msg) : matchLine(msg, term)));
+  /** The close ones in meaning, best first; what is far from the best is left out. */
+  const byMeaning = async (term, mine) => {
+    const sr = await api('GET', `/api/search/semantic?q=${encodeURIComponent(term)}&chat_id=${chatId}`);
+    if (mine !== seq) return [];
+    const best = sr.results[0]?.score || 0;
+    return sr.results.filter((x) => x.score >= Math.max(0.8, best - 0.05)).map((x) => x.message);
+  };
   const page = async (term, before) => {
     const mine = ++seq;
+    if (meaning?.checked && term.length >= 3 && !before) {
+      const found = await byMeaning(term, mine);
+      if (mine !== seq) return;
+      clear(results);
+      if (!found.length) results.append(h('div', { class: 'empty' }, t('list.nothing')));
+      for (const msg of found) results.append(line(msg, term, true));
+      return;
+    }
     const r = await api('GET', `/api/search/messages?q=${encodeURIComponent(term)}&chat_id=${chatId}${before ? `&before=${before}` : ''}`);
     if (mine !== seq) return;
     results.querySelector('.more')?.remove();
-    if (!r.messages.length && !before) results.append(h('div', { class: 'empty' }, t('list.nothing')));
-    for (const msg of r.messages) {
-      results.append(h('button', { class: 'list-item clickable', type: 'button', role: 'listitem', onclick: () => { m.close(); fire('jump', { chatId, msgId: msg.id }); } },
-        h('span', { class: 'grow' }, h('span', { class: 'muted' }, `${S.users.get(msg.sender_id)?.name ?? msg.import_author ?? ''} \u00b7 ${new Date(msg.created_at).toLocaleString()}`), h('br'), matchLine(msg, term))));
+    if (!r.messages.length && !before) {
+      // nothing by the words: the same by meaning, if it is there
+      let near = [];
+      if (S.cfg?.semantic && term.length >= 3) { try { near = await byMeaning(term, mine); } catch { /* no meaning search now */ } }
+      if (mine !== seq) return;
+      if (!near.length) results.append(h('div', { class: 'empty' }, t('list.nothing')));
+      for (const msg of near) results.append(line(msg, term, true));
     }
+    for (const msg of r.messages) results.append(line(msg, term, false));
     if (r.more) results.append(h('button', { class: 'btn secondary more', type: 'button', onclick: () => page(term, r.messages.at(-1).id).catch(fail) }, t('search.more')));
   };
-  input.addEventListener('input', debounce(async () => {
+  const run = debounce(async () => {
     const term = input.value.trim();
     clear(results);
     if (term.length < 2) return;
     try { await page(term, 0); } catch (e) { fail(e); }
-  }, 250));
+  }, 250);
+  input.addEventListener('input', run);
+  meaning?.addEventListener('change', run);
   if (preset) { input.value = preset; input.dispatchEvent(new Event('input')); }
   input.focus();
 }
