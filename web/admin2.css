@@ -613,3 +613,21 @@ html.adm-locked, html:has(.adlg), html:has(.alb) { overflow: hidden; }
 .abub-contact .acc-ico { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: rgba(127, 127, 127, .18); }
 .abub-contact .acc-row { display: flex; justify-content: space-between; gap: 14px; font-size: .88rem; }
 .abub-contact .acc-user { display: grid; gap: 3px; margin-top: 4px; padding-top: 6px; border-top: 1px dashed rgba(127, 127, 127, .35); }
+
+/* reading a conversation on a phone: nothing but the bar and the messages. The menu scrolls away, the heading and the members list are gone, the bar is one short strip */
+@media (max-width: 640px) {
+  html.adm-reading .adm-side { position: static; }
+  html.adm-reading .adm-head, html.adm-reading .crumb, html.adm-reading details.afold, html.adm-reading .panel > h2 { display: none; }
+  html.adm-reading .adm-main { padding: 6px 6px 24px; }
+  html.adm-reading .panel { padding: 6px 4px; margin-bottom: 0; border: 0; background: transparent; box-shadow: none; }
+  html.adm-reading .achat-who { margin: 0 0 8px; padding: 6px 8px; gap: 6px; row-gap: 4px; border-radius: 14px; }
+  html.adm-reading .acw-main { gap: 6px; align-items: center; }
+  html.adm-reading .acw-side small:not(.acw-contact) { display: none; }
+  html.adm-reading .achat-who small.acw-contact { display: none; }
+  html.adm-reading .acw-and { margin-top: 0; }
+  html.adm-reading .acw-side a, html.adm-reading .acw-side b { -webkit-line-clamp: 1; }
+  html.adm-reading .acw-side.right { text-align: right; }
+  html.adm-reading .achat-who .chip, html.adm-reading .tbtn, html.adm-reading .achat-who .afilters > summary.tbtn, html.adm-reading .achat-who .amenu > summary.tbtn { width: 40px; height: 40px; min-height: 40px; border-radius: 12px; }
+  html.adm-reading .achat-who { justify-content: space-between; }
+  html.adm-reading .acw-back { margin-right: 0; }
+}

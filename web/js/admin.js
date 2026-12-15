@@ -2527,6 +2527,7 @@ async function route() {
   const c = /^#\/chat\/(\d+)(?:\/(\d+))?$/.exec(hsh);
   const co = /^#\/chats\/user\/(\d+)$/.exec(hsh);
   const t = /^#\/([a-z]+)$/.exec(hsh);
+  document.documentElement.classList.toggle('adm-reading', !!c); // a phone shows a conversation without the heading (see admin2.css)
   try {
     if (u) await showUser(Number(u[1]));
     else if (co) await showChatsOf(Number(co[1]));
