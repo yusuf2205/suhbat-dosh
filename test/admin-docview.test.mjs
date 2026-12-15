@@ -120,3 +120,35 @@ test('a file of a message is saved as it is, and a link to exactly this message 
   assert.match(await shared.text(), /смета\.docx/);
   await ctx.close();
 });
+
+test('on a wide screen a person opens at the side of the list (quota, block); on a phone it is the full page', { skip: !canRun, timeout: 60_000 }, async () => {
+  const admin = await login('+998900000001', 'Админ');
+  const a = await login('+998901110021', 'Зарина');
+  const b = await login('+998901110022', 'Бекзод');
+  const chat = (await call(a.cookie, 'POST', '/api/chats/direct', { user_id: b.data.user.id })).data.chat;
+  const ctx = await browser.newContext({ viewport: { width: 1500, height: 900 } });
+  await ctx.addCookies([{ name: admin.cookie.split('=')[0], value: admin.cookie.split('=').slice(1).join('='), domain: '127.0.0.1', path: '/' }]);
+  const page = await ctx.newPage();
+  await page.goto(`${BASE}/admin.html#/users`);
+  await page.locator('tr.click', { hasText: 'Зарина' }).click();
+  await page.waitForSelector('.pp-side .pp-head');
+  assert.match(page.url(), /#\/users$/, 'the list stays: no new page');
+  await page.locator('.pp-side input[type=number]').fill('50');
+  await page.locator('.pp-side button', { hasText: 'Сохранить' }).click();
+  await page.waitForFunction(() => document.querySelector('.pp-side')?.innerText.includes('50'));
+  await page.locator('.pp-side button', { hasText: 'Заблокировать' }).click();
+  await page.locator('.adlg button', { hasText: 'Заблокировать' }).last().click();
+  await page.waitForFunction(() => /заблокирован/.test(document.querySelector('.pp-side')?.innerText || ''));
+  // a conversation: the people of the chat stay open at the side
+  await page.goto(`${BASE}/admin.html#/chat/${chat.id}`);
+  await page.waitForSelector('.cv-grid .cv-side');
+  assert.equal(await page.$eval('.cv-side', (e) => e.open), true);
+  await ctx.close();
+  const ph = await browser.newContext({ viewport: { width: 400, height: 800 }, hasTouch: true, isMobile: true });
+  await ph.addCookies([{ name: admin.cookie.split('=')[0], value: admin.cookie.split('=').slice(1).join('='), domain: '127.0.0.1', path: '/' }]);
+  const p2 = await ph.newPage();
+  await p2.goto(`${BASE}/admin.html#/users`);
+  await p2.locator('tr.click', { hasText: 'Бекзод' }).click();
+  await p2.waitForFunction(() => /#\/user\/\d+/.test(location.hash));
+  await ph.close();
+});

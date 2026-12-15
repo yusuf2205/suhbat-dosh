@@ -461,26 +461,67 @@ async function viewOverview() {
 }
 
 async function viewUsers() {
-  const { users } = await loadDirectories();
+  let { users } = await loadDirectories();
   const body = h('tbody');
   const search = h('input', { class: 'input', type: 'search', placeholder: 'Имя, @username или телефон' });
   let onlineOnly = !!state.preset?.onlineOnly;
   state.preset = null;
+  // on a wide screen a click opens the person at the side (list stays, no new page); on a phone it is the full page as before
+  const wide = window.matchMedia('(min-width: 1180px)');
+  let picked = null;
+  const side = h('aside', { class: 'pp-side', 'aria-label': 'Пользователь' });
+  const split = h('div', { class: 'pp-split' });
   const onlineChip = h('button', { class: 'chip', type: 'button', 'aria-pressed': String(onlineOnly), onclick: () => { onlineOnly = !onlineOnly; onlineChip.setAttribute('aria-pressed', String(onlineOnly)); draw(); } }, 'Только в сети');
+  const pick = (id) => { if (!wide.matches) { openUser(id); return; } picked = id; draw(); drawSide(); };
   const draw = () => {
     const t = search.value.trim().toLowerCase();
     clear(body).append(...users.filter((u) => (!onlineOnly || u.online) && (!t || [u.name, u.username, u.phone].some((x) => (x || '').toLowerCase().includes(t)))).map((u) =>
-      h('tr', { class: 'click', onclick: () => openUser(u.id) },
+      h('tr', { class: `click${u.id === picked ? ' sel' : ''}`, onclick: () => pick(u.id) },
         h('td', null, h('b', null, u.name), u.is_admin ? [' ', h('span', { class: 'pill ok' }, 'админ')] : '', u.is_bot ? [' ', h('span', { class: 'pill' }, 'бот')] : '', u.banned ? [' ', h('span', { class: 'pill warn' }, 'заблокирован')] : ''),
         h('td', null, u.username ? `@${u.username}` : ''), h('td', { class: 'mono' }, u.phone),
         h('td', null, u.online ? h('span', { class: 'pill ok' }, 'в сети') : fmtDT(u.last_seen)),
         h('td', null, String(u.messages)), h('td', null, String(u.chats)), h('td', null, String(u.sessions)), h('td', { class: 'ev-time' }, u.quota ? `${fmtBytes(u.storage || 0)} / ${fmtBytes(u.quota)}` : fmtBytes(u.storage || 0)), h('td', { class: 'ev-time' }, fmtDT(u.created_at)))));
   };
+  const reload = async () => { dirCache.at = 0; ({ users } = await loadDirectories()); draw(); drawSide(); };
+  const drawSide = () => {
+    const u = users.find((x) => x.id === picked);
+    split.classList.toggle('open', !!u && wide.matches);
+    if (!u) { clear(side); return; }
+    const act = async (fn) => { try { await fn(); await reload(); } catch (e) { notify(errMsg(e)); } };
+    const qIn = h('input', { class: 'input', type: 'number', min: 0, placeholder: 'МБ: пусто — как у всех, 0 — без лимита', 'aria-label': 'Лимит хранилища, МБ', value: u.quota ? Math.round(u.quota / 1048576) : '' });
+    const stat = (n, label) => h('div', { class: 'pp-stat' }, h('b', null, String(n)), h('small', null, label));
+    const bar = u.quota ? h('div', { class: 'pp-bar', title: `${fmtBytes(u.storage || 0)} из ${fmtBytes(u.quota)}` }, h('i', { dataset: { w: String(Math.min(100, Math.round(((u.storage || 0) / u.quota) * 100))) } })) : null;
+    clear(side).append(
+      h('div', { class: 'pp-head' },
+        u.avatar ? h('img', { class: 'ud-ava', src: u.avatar, alt: '' }) : h('span', { class: 'ud-ava ph', 'aria-hidden': 'true' }, (u.name || '?').slice(0, 1).toUpperCase()),
+        h('div', { class: 'pp-who' }, h('b', { class: 'ellipsis' }, u.name), h('small', { class: 'muted ellipsis' }, [u.username ? `@${u.username}` : '', u.phone].filter(Boolean).join(' · '))),
+        h('button', { class: 'ash-x', type: 'button', 'aria-label': 'Закрыть', onclick: () => { picked = null; draw(); drawSide(); } }, icon('close', 18))),
+      h('div', { class: 'ud-pills' }, u.online ? h('span', { class: 'pill ok' }, 'в сети') : h('span', { class: 'pill' }, `был(а) ${fmtShort(u.last_seen)}`), u.is_admin ? h('span', { class: 'pill ok' }, 'админ') : null, u.banned ? h('span', { class: 'pill warn' }, 'заблокирован') : null),
+      h('div', { class: 'pp-stats' }, stat(u.messages, 'сообщений'), stat(u.chats, 'чатов'), stat(u.sessions, 'сессий')),
+      h('div', { class: 'pp-f' }, h('span', null, `Хранилище: ${fmtBytes(u.storage || 0)}${u.quota ? ` из ${fmtBytes(u.quota)}` : u.is_admin ? ' (админ без лимита)' : ''}`), bar,
+        may('users_manage') ? h('div', { class: 'toolbar' }, qIn, h('button', { class: 'btn small', type: 'button', onclick: () => act(() => send('PUT', `/api/admin/users/${u.id}/quota`, { mb: qIn.value === '' ? null : Number(qIn.value) })) }, 'Сохранить')) : null),
+      h('div', { class: 'pp-acts' },
+        h('button', { class: 'btn', type: 'button', onclick: () => openUser(u.id) }, 'Открыть полностью'),
+        !may('journal') ? null : h('button', { class: 'btn secondary', type: 'button', onclick: () => { state.preset = { actor: u.id }; setTab('journal'); } }, 'Журнал'),
+        !may('users_manage') ? null : h('button', { class: 'btn secondary', type: 'button', onclick: async () => { if (!(await askConfirm('Завершить все сессии пользователя?'))) return; act(() => send('POST', `/api/admin/users/${u.id}/logout`)); } }, 'Завершить сессии'),
+        !may('users_manage') || u.is_admin ? null : u.banned
+          ? h('button', { class: 'btn secondary', type: 'button', onclick: () => act(() => send('POST', `/api/admin/users/${u.id}/ban`, { banned: false })) }, 'Разблокировать')
+          : h('button', { class: 'btn danger-o', type: 'button', onclick: async () => {
+            const reason = await askText('Заблокировать аккаунт? Все сессии будут завершены.', 'Причина (необязательно)', 'Заблокировать');
+            if (reason === null) return;
+            act(() => send('POST', `/api/admin/users/${u.id}/ban`, { banned: true, reason }));
+          } }, 'Заблокировать')));
+    applyDynamicStyles();
+  };
   search.addEventListener('input', draw);
+  wide.addEventListener?.('change', () => { drawSide(); });
   draw();
-  setView(h('div', { class: 'toolbar' }, search, onlineChip),
-    h('div', { class: 'panel tablewrap' }, h('table', { class: 't' },
-      h('thead', null, h('tr', null, ['Имя', 'Username', 'Телефон', 'Был(а) / в сети', 'Сообщений', 'Чатов', 'Сессий', 'Файлы', 'Регистрация'].map((x) => h('th', null, x)))), body)));
+  split.append(
+    h('div', { class: 'pp-main' }, h('div', { class: 'toolbar' }, search, onlineChip),
+      h('div', { class: 'panel tablewrap' }, h('table', { class: 't' },
+        h('thead', null, h('tr', null, ['Имя', 'Username', 'Телефон', 'Был(а) / в сети', 'Сообщений', 'Чатов', 'Сессий', 'Файлы', 'Регистрация'].map((x) => h('th', null, x)))), body))),
+    side);
+  setView(split);
 }
 
 // ---------------------------------------------------------------- exports of messages: download at once or hand out a link with limits
@@ -1849,23 +1890,23 @@ async function showChat(id, focus = null) {   // focus: a message to scroll to (
   try { const side = document.querySelector('.adm-side'); if (side && window.ResizeObserver) { const ro = new ResizeObserver(placeBar); ro.observe(side); const stop = setInterval(() => { if (!whoBar.isConnected) { ro.disconnect(); clearInterval(stop); } }, 2000); } } catch { /* the bar stays where it was */ }
   paintHeading();
   draw();
-  setView(
-    backCrumb('#/chats', '← Чаты'),
-    h('details', { class: 'panel afold' }, h('summary', null, h('b', null, chatName), h('span', { class: 'muted' }, ` · ${c.type} · участники: ${info.members.length}`)),
+  // on a wide screen the people of the chat stay at the side, open, while the conversation is read in the middle
+  const wideCv = window.matchMedia('(min-width: 1400px)');
+  const membersPanel = h('details', { class: 'panel afold cv-side', open: wideCv.matches }, h('summary', null, h('b', null, chatName), h('span', { class: 'muted' }, ` · ${c.type} · участники: ${info.members.length}`)),
       h('p', { class: 'muted' }, `Создан ${fmtDT(c.created_at)}${c.description ? ` · ${c.description}` : ''}`),
       h('div', { class: 'tablewrap' }, h('table', { class: 't' },
         h('thead', null, h('tr', null, ['Участник', 'Телефон', 'Роль', 'Вступил', ''].map((x) => h('th', null, x)))),
         h('tbody', null, info.members.map((m) => h('tr', null, h('td', null, userLink(m.id)), h('td', { class: 'mono' }, m.phone), h('td', null, m.role),
-          h('td', { class: 'ev-time' }, fmtDT(m.joined_at)), h('td', null, m.banned ? h('span', { class: 'pill warn' }, 'заблокирован') : m.can_send ? '' : h('span', { class: 'pill' }, 'без права писать')))))))),
-    h('div', { class: 'panel' }, h('div', { class: 'achat-stick' }, whoBar, findRow, playerBar), heading, moreBtn, list),
-    hist.deleted.length ? h('div', { class: 'panel' }, h('h2', null, `Удалённые сообщения (${hist.deleted.length})`),
+          h('td', { class: 'ev-time' }, fmtDT(m.joined_at)), h('td', null, m.banned ? h('span', { class: 'pill warn' }, 'заблокирован') : m.can_send ? '' : h('span', { class: 'pill' }, 'без права писать'))))))));
+  const convPanel = h('div', { class: 'panel' }, h('div', { class: 'achat-stick' }, whoBar, findRow, playerBar), heading, moreBtn, list);
+  const deletedPanel = hist.deleted.length ? h('div', { class: 'panel' }, h('h2', null, `Удалённые сообщения (${hist.deleted.length})`),
       h('div', { class: 'tablewrap' }, h('table', { class: 't' },
         h('thead', null, h('tr', null, ['Удалено', 'Кто удалил', 'Автор', 'Отправлено', 'Содержимое'].map((x) => h('th', null, x)))),
         h('tbody', null, hist.deleted.map((e) => h('tr', { class: 'delrow' },
           h('td', { class: 'ev-time' }, fmtDT(e.ts)), h('td', null, e.actor ? userLink(e.actor.id) : '—'),
           h('td', null, e.details?.author ? userLink(e.details.author) : '—'), h('td', { class: 'ev-time' }, fmtDT(e.details?.sent_at)),
-          h('td', null, e.details?.text || (e.details?.file ? `[файл ${e.details.file.name}]` : '')))))))) : '',
-  );
+          h('td', null, e.details?.text || (e.details?.file ? `[файл ${e.details.file.name}]` : '')))))))) : '';
+  setView(backCrumb('#/chats', '← Чаты'), h('div', { class: 'cv-grid' }, h('div', { class: 'cv-main' }, convPanel, deletedPanel), membersPanel));
   placeBar();
   if (focus) {
     // a search result: the conversation opens on that message and marks it

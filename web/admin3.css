@@ -170,3 +170,38 @@ table.t th { background: var(--surface-2); }
 .ash-acts .btn { min-height: 46px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; }
 .ash-qr { display: grid; place-items: center; }
 @media (max-width: 640px) { .ash-box { align-items: end; padding: 0; } .ash-card { width: 100%; border-radius: 20px 20px 0 0; } }
+
+/* ---- stage 3: People — the list and the chosen person side by side (wide screens only) */
+.pp-split { display: block; }
+.pp-side { display: none; }
+@media (min-width: 1180px) {
+  .pp-split.open { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
+  .pp-split.open .pp-side { display: flex; flex-direction: column; gap: 14px; position: sticky; top: 16px; padding: 18px; background: var(--card, #fff); border: 1px solid var(--line, #e6e8ec); border-radius: 16px; }
+  .pp-split.open table.t th:nth-child(n+4), .pp-split.open table.t td:nth-child(n+4) { display: none; }
+}
+table.t tr.click.sel td { background: var(--brand-soft, #f3f4f6); }
+.pp-head { display: flex; align-items: center; gap: 12px; }
+.pp-head .ud-ava { width: 48px; height: 48px; font-size: 1.2rem; }
+.pp-who { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.pp-who b { font-size: 1.05rem; }
+.pp-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.pp-stat { display: flex; flex-direction: column; align-items: center; padding: 10px 4px; border: 1px solid var(--line, #e6e8ec); border-radius: 12px; }
+.pp-stat b { font-size: 1.15rem; }
+.pp-stat small { color: var(--muted, #6b7280); }
+.pp-f { display: flex; flex-direction: column; gap: 8px; }
+.pp-f > span { font-size: .9rem; color: var(--muted, #6b7280); }
+.pp-bar { height: 6px; border-radius: 3px; background: var(--line, #e6e8ec); overflow: hidden; }
+.pp-bar i { display: block; height: 100%; background: var(--text, #111); }
+.pp-acts { display: grid; gap: 8px; }
+.pp-acts .btn { width: 100%; justify-content: center; }
+
+/* ---- stage 3: a conversation on a wide screen — the people of the chat stay open at the side */
+.cv-grid { display: block; }
+.cv-main { min-width: 0; }
+@media (min-width: 1400px) {
+  .cv-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
+  .cv-grid .cv-side { position: sticky; top: 16px; margin: 0; max-height: calc(100vh - 32px); overflow: auto; }
+  .cv-grid .cv-side summary { pointer-events: none; list-style: none; }
+  .cv-grid .cv-side summary::-webkit-details-marker { display: none; }
+  .cv-grid .cv-side table.t th:nth-child(n+4), .cv-grid .cv-side table.t td:nth-child(n+4) { display: none; }
+}
