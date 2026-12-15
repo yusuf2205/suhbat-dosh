@@ -1,3 +1,4 @@
+import os from 'node:os';
 // Search by meaning. A small multilingual model (the `embed` container, EMBED_URL) turns every readable message into a vector;
 // a question is turned into a vector too and the closest messages are returned, even when they share no words with it.
 // Only text the server can read is indexed: secret and encrypted chats, one-time and private things never are.
@@ -33,7 +34,7 @@ const toBlob = (v) => Buffer.from(v.buffer, v.byteOffset, v.byteLength);
 const fromBlob = (b) => new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
 
 /** Embed the next batch of messages that have no vector yet (newest first). Returns how many were done. */
-export async function indexBatch(limit = 48) {
+export async function indexBatch(limit = 24) {
   if (emb.frozen) return 0;   // the vectors are being moved: the last catch-up must see a still table
   const rows = q.all(
     `SELECT m.id, m.text FROM messages m JOIN chats c ON c.id = m.chat_id
@@ -72,17 +73,23 @@ export async function indexBatch(limit = 48) {
   return rows.length;
 }
 
+const REST = Number(process.env.EMBED_REST) || 1.5;          // pause = REST x the time of the last batch
+const MAX_LOAD = Number(process.env.EMBED_MAX_LOAD) || 0.75; // 1-minute load per core above which indexing waits
+const overloaded = () => os.loadavg()[0] / (os.cpus().length || 1) > MAX_LOAD;
 let busy = false;
 export function startIndexer() {
   const tick = async () => {
     if (busy || !BASE()) return;
+    if (overloaded()) return;   // the machine is busy with people: the old messages can wait
     busy = true;
     let more = false;
+    const t0 = Date.now();
     try {
       if (await embedderAvailable()) more = (await indexBatch()) > 0;
     } catch (e) { log('warn', 'embedding failed', { err: String(e.message).slice(0, 100) }); health = { at: Date.now(), ok: false }; }
     busy = false;
-    if (more) setTimeout(tick, 300).unref();
+    // rest as long as the work took (about half of the processor time at most), so the indexer never keeps the machine at full load
+    if (more) setTimeout(tick, Math.max(300, (Date.now() - t0) * REST)).unref();
   };
   const every = Number(process.env.EMBED_TICK_MS) || 20_000;
   setInterval(tick, every).unref();

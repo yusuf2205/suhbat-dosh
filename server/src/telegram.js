@@ -5,6 +5,7 @@ import { audit, getUser } from './service.js';
 import { consumeInvite, gateRegistration } from './access.js';
 import { log, now, rid, sha256 } from './util.js';
 import { LIMITS } from '../../shared/contracts.js';
+import dns from 'node:dns';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -16,6 +17,8 @@ import path from 'node:path';
 // The bot talks to Telegram with long polling (outbound only), so no public URL is needed.
 
 const TTL = 5 * 60 * 1000;
+// the line at home has no working IPv6 route to Telegram: try IPv4 first so a connection does not wait for a dead address
+try { dns.setDefaultResultOrder('ipv4first'); } catch { /* old node */ }
 export const telegramEnabled = () => !!config.telegramToken;
 
 async function tg(method, body = {}, signal) {
@@ -257,6 +260,7 @@ export function startBot() {
   running = true;
   let offset = 0;
   let backoff = 1000;
+  let fails = 0;
   (async () => {
     await tg('deleteWebhook').catch(() => {});
     const name = await getBotUsername();
@@ -264,7 +268,8 @@ export function startBot() {
     while (running) {
       try {
         const updates = await tg('getUpdates', { offset, timeout: 25, allowed_updates: ['message', 'callback_query'] }, AbortSignal.timeout(40000));
-        backoff = 1000;
+        if (fails >= 3) log('info', 'telegram poll recovered', { after: fails });
+        backoff = 1000; fails = 0;
         for (const u of updates) {
           offset = u.update_id + 1;
           try {
@@ -275,7 +280,10 @@ export function startBot() {
           }
         }
       } catch (e) {
-        log('warn', 'telegram poll error', { err: e.message });
+        // a single dropped long poll is normal on a home line: say so only when it repeats; always name the real cause
+        fails += 1;
+        const cause = e.cause?.code || e.cause?.message || e.name;
+        log(fails >= 3 ? 'warn' : 'debug', 'telegram poll error', { err: e.message, cause: String(cause).slice(0, 80), in_a_row: fails });
         await new Promise((r) => setTimeout(r, backoff));
         backoff = Math.min(backoff * 2, 30000);
       }
