@@ -84,3 +84,39 @@ test('a Word file in the administrator view opens in the page on a phone', { ski
   await page.waitForFunction(() => /Текст договора для проверки/.test(document.body.innerText), null, { timeout: 15_000 });
   await ctx.close();
 });
+
+test('a file of a message is saved as it is, and a link to exactly this message is made in one window', { skip: !canRun, timeout: 60_000 }, async () => {
+  const admin = await login('+998900000001', 'Админ');
+  const a = await login('+998901110011', 'Лола');
+  const b = await login('+998901110012', 'Фарход');
+  const chat = (await call(a.cookie, 'POST', '/api/chats/direct', { user_id: b.data.user.id })).data.chat;
+  const bytes = docx();
+  const init = await call(a.cookie, 'POST', `/api/chats/${chat.id}/uploads`, { name: 'смета.docx', size: bytes.length, client_id: 'client-share-0001' });
+  await fetch(`${BASE}/api/uploads/${init.data.upload_id}?offset=0`, { method: 'PUT', headers: { cookie: a.cookie, 'content-type': 'application/octet-stream' }, body: bytes });
+  assert.equal((await call(a.cookie, 'POST', `/api/uploads/${init.data.upload_id}/complete`)).status, 201);
+
+  const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 }, acceptDownloads: true });
+  await ctx.addCookies([{ name: admin.cookie.split('=')[0], value: admin.cookie.split('=').slice(1).join('='), domain: '127.0.0.1', path: '/' }]);
+  const page = await ctx.newPage();
+  await page.goto(`${BASE}/admin.html#/chat/${chat.id}`);
+  await page.waitForSelector('.abub-more');
+  // the file as it is: the same name, the same bytes
+  await page.locator('.abub-more').first().click();
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.locator('.abub-menu button', { hasText: 'Скачать как есть' }).click()]);
+  assert.equal(dl.suggestedFilename(), 'смета.docx');
+  const saved = fs.readFileSync(await dl.path());
+  assert.ok(saved.equals(bytes), 'the downloaded file is the original');
+  // a link to this message
+  await page.locator('.abub-more').first().click();
+  await page.locator('.abub-menu button', { hasText: 'Поделиться ссылкой' }).click();
+  await page.waitForSelector('.ash-card');
+  await page.locator('.ash-seg button', { hasText: '30 дней' }).click();
+  await page.locator('.ash-go', { hasText: 'Создать ссылку' }).click();
+  await page.waitForSelector('.ash-url');
+  const url = await page.$eval('.ash-url', (e) => e.value);
+  assert.match(url, /\/x\/[\w-]+$/);
+  const shared = await fetch(url.replace(/^https?:\/\/[^/]+/, BASE));
+  assert.equal(shared.status, 200);
+  assert.match(await shared.text(), /смета\.docx/);
+  await ctx.close();
+});

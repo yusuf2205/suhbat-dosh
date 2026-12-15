@@ -5,7 +5,7 @@ import './ripple.js';
 import { icon } from './icons.js';
 import { mapCard } from './geomap.js';
 import { qrCanvas } from './qr.js';
-import { canOpenNative, isOffice, openDocument, openNative } from './native.js';
+import { canOpenNative, isOffice, openDocument, openNative, saveFile } from './native.js';
 
 const root = document.getElementById('admin-root');
 const fmtDT = (ts) => (ts ? new Date(ts).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'medium' }) : '—');
@@ -552,6 +552,59 @@ function openExportDialog({ scope, id, title }) {
     field.select();
   };
   const box = h('div', { class: 'adlg', role: 'dialog', 'aria-modal': 'true', onclick: (e) => { if (e.target === box) done(); } }, h('div', { class: 'adlg-card xd' }, body));
+  document.addEventListener('keydown', key, true);
+  document.body.append(box);
+  form();
+}
+
+// ---------------------------------------------------------------- one message: save its file as it is, or hand out a link to exactly this message
+const KIND_NAME = { image: 'Фото', video: 'Видео', voice: 'Голосовое сообщение', audio: 'Аудио', file: 'Файл', text: 'Сообщение' };
+const iosDevice = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+/** The file of a message goes to the device exactly as it was sent (the same bytes, the same name): no conversion, no archive. */
+async function saveAsIs(file) {
+  const url = `/api/admin/files/${file.id}?download=1`;
+  if (iosDevice() && navigator.share) { await saveFile({ url, name: file.name, mime: file.mime }, { toast: (x) => notify(x, 2500) }); return; }
+  const a = h('a', { href: url, download: file.name || '' });
+  document.body.append(a); a.click(); a.remove();
+  notify(`Скачивается: ${file.name || 'файл'}`, 2500);
+}
+/** A pretty window: what is shared, for how long, and the finished link with Copy / Share / Open. */
+function openShareSheet({ mid, title, kind, file, text }) {
+  let hours = 168; let allowDl = true; let link = null;
+  const done = () => { document.removeEventListener('keydown', key, true); box.remove(); };
+  const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(); } };
+  const body = h('div', { class: 'ash' });
+  const preview = () => h('div', { class: 'ash-pre' },
+    h('span', { class: 'ash-ico' }, icon(file ? (kind === 'image' ? 'image' : kind === 'video' ? 'video' : kind === 'voice' || kind === 'audio' ? 'mic' : 'file') : 'chat', 22)),
+    h('span', { class: 'ash-pre-t' }, h('b', null, file ? (file.name || KIND_NAME[kind] || 'Файл') : (String(text || '').slice(0, 90) || 'Сообщение')), h('small', null, file ? `${KIND_NAME[kind] || 'Файл'}${file.size ? ` · ${fmtBytes(file.size)}` : ''}` : title)));
+  const seg = (items, value, pick) => h('div', { class: 'ash-seg', role: 'group' }, items.map(([v, label]) => h('button', { type: 'button', class: v === value ? 'on' : '', 'aria-pressed': String(v === value), onclick: () => pick(v) }, label)));
+  const form = () => {
+    clear(body).append(
+      h('div', { class: 'ash-head' }, h('h3', null, 'Поделиться сообщением'), h('button', { class: 'ash-x', type: 'button', 'aria-label': 'Закрыть', onclick: done }, icon('close', 20))),
+      preview(),
+      h('div', { class: 'ash-f' }, h('span', null, 'Ссылка действует'), seg([[24, '1 день'], [168, '7 дней'], [720, '30 дней']], hours, (v) => { hours = v; form(); })),
+      file ? h('button', { class: `ash-sw${allowDl ? ' on' : ''}`, type: 'button', role: 'switch', 'aria-checked': String(allowDl), onclick: () => { allowDl = !allowDl; form(); } }, h('i'), h('span', null, h('b', null, 'Можно скачать'), h('small', null, allowDl ? 'получатель сможет сохранить файл как есть' : 'только посмотреть на странице'))) : null,
+      h('p', { class: 'ash-note' }, 'Откроется только это сообщение. Ссылку можно отозвать в разделе «Доступ и рассылка».'),
+      h('button', { class: 'btn ash-go', type: 'button', onclick: async (e) => {
+        e.currentTarget.disabled = true; e.currentTarget.textContent = 'Создаю…';
+        try { link = (await send('POST', '/api/admin/exports', { scope: 'message', scope_id: mid, format: 'zip', media: !!file, view: true, allow_download: !file || allowDl, hide_names: false, notify: false, max_views: null, max_downloads: null, hours, password: '', note: '' })).link; ready(); } catch (x) { notify(errMsg(x)); form(); }
+      } }, 'Создать ссылку'));
+  };
+  const ready = () => {
+    const url = linkUrl(link.token);
+    const field = h('input', { class: 'input ash-url', readOnly: true, value: url, 'aria-label': 'Ссылка', onfocus: (e) => e.target.select() });
+    const copyBtn = h('button', { class: 'btn ash-go', type: 'button', onclick: async (e) => { try { await navigator.clipboard.writeText(url); e.currentTarget.textContent = 'Скопировано ✓'; } catch { field.select(); notify('Выделите ссылку и скопируйте'); } } }, icon('copy', 18), 'Копировать');
+    clear(body).append(
+      h('div', { class: 'ash-head' }, h('h3', null, 'Ссылка готова'), h('button', { class: 'ash-x', type: 'button', 'aria-label': 'Закрыть', onclick: done }, icon('close', 20))),
+      preview(), field,
+      h('div', { class: 'ash-acts' }, copyBtn,
+        navigator.share ? h('button', { class: 'btn secondary', type: 'button', onclick: async () => { try { await navigator.share({ title: 'Suhbat-dosh', url }); } catch { /* closed */ } } }, icon('forward', 18), 'Поделиться') : null,
+        h('a', { class: 'btn secondary', href: url, target: '_blank', rel: 'noopener' }, 'Открыть')),
+      h('div', { class: 'ash-qr' }, qrCanvas(url, 132, { logo: false, animate: false })),
+      h('p', { class: 'ash-note' }, `Действует ${hours === 24 ? '1 день' : hours === 168 ? '7 дней' : '30 дней'}${file && !allowDl ? ', только просмотр' : ''}.`));
+    field.select();
+  };
+  const box = h('div', { class: 'adlg ash-box', role: 'dialog', 'aria-modal': 'true', onclick: (e) => { if (e.target === box) done(); } }, h('div', { class: 'adlg-card ash-card' }, body));
   document.addEventListener('keydown', key, true);
   document.body.append(box);
   form();
@@ -1678,9 +1731,11 @@ async function showChat(id, focus = null) {   // focus: a message to scroll to (
         try { await send('DELETE', `/api/admin/messages/${mid}/mark`); msg.mark = null; paintMessage(msg); } catch (e) { notify(errMsg(e)); }
       }) : null,
       active() || jumpMode ? item('↗ Показать в переписке', () => { go(`#/chat/${id}/${mid}`); }) : null,
+      msg?.file ? item('⬇ Скачать как есть', () => saveAsIs(msg.file).catch((e) => notify(errMsg(e)))) : null,
+      !may('chats_export') ? null : item('↗ Поделиться ссылкой', () => openShareSheet({ mid, title: `Сообщение №${mid}`, kind: msg?.file ? (msg.kind === 'file' ? 'file' : msg.kind) : 'text', file: msg?.file || null, text: text() })),
       item('Копировать текст', () => copy(text(), 'Текст скопирован')),
       item('Копировать номер', () => copy(`№${mid}`, 'Номер скопирован')),
-      item('🔗 Ссылка на сообщение (для админов)', () => copy(`${location.origin}${location.pathname}#/chat/${id}/${mid}`, 'Ссылка скопирована')));
+      item('🔗 Копировать ссылку для админов', () => copy(`${location.origin}${location.pathname}#/chat/${id}/${mid}`, 'Ссылка скопирована')));
     document.body.append(popup);
     lockScroll(true);
     const r = popup.getBoundingClientRect();
