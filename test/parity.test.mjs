@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocket } from 'ws';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const PORT = 21990;
+const PORT = 21994;
 const BASE = `http://127.0.0.1:${PORT}`;
 let server;
 before(async () => {

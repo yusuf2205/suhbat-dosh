@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const PORT = 21200; // its own range of ten ports: test files run side by side
+const PORT = 21996;
 const BASE = `http://127.0.0.1:${PORT}`;
 let server;
 before(async () => {

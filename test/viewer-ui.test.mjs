@@ -144,6 +144,7 @@ test('the photo viewer: opens out of the picture, zooms, turns pages, closes wit
     assert.deepEqual(await page.$$eval('.media-btn img', (l) => l.map((i) => getComputedStyle(i).visibility)), ['visible', 'visible', 'visible']);
 
     // the cross closes with a flight back, too
+    await wait(700);   // a touch right after a fling only stops the scroll (as on a phone) and makes no tap
     await (await page.$$('.media-btn'))[2].tap();
     await page.waitForSelector('.viewer .viewer-img');
     await wait(450);

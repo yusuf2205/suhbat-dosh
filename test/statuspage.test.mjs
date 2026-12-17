@@ -38,7 +38,7 @@ test('the page and its data are open without an account', async () => {
   const { spawn } = await import('node:child_process');
   const { fileURLToPath } = await import('node:url');
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-  const PORT = 21974, BASE = `http://127.0.0.1:${PORT}`;
+  const PORT = 21995, BASE = `http://127.0.0.1:${PORT}`;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'st2-'));
   fs.writeFileSync(path.join(dir, 'outages.log'), `${Date.now() - 3600000}|${Date.now() - 3000000}|eth0|1\n`);
   const env = { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', NODE_ENV: 'development', OTP_MODE: 'dev', LOG_LEVEL: 'error', DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'st2d-')), NETCTL_DIR: dir };
