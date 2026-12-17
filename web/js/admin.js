@@ -989,7 +989,7 @@ const isSticker = (f) => /^sticker[.]/.test(f.name || '') || f.mime === 'video/w
 
 function player(media) {
   media.addEventListener('loadedmetadata', () => { media.playbackRate = currentSpeed(); });
-  return h('div', { class: 'abub-player' }, media);
+  return h('div', { class: 'abub-player' }, media, media.tagName === 'VIDEO' ? h('button', { class: 'abub-expand', type: 'button', title: 'Открыть крупно', 'aria-label': 'Открыть крупно' }, '⤢') : null);
 }
 
 // Videos are loaded, and the short looping ones (stickers, GIFs) are played, only while they are near the screen: a conversation with hundreds of them
@@ -1296,15 +1296,20 @@ function lockScroll(on) {
 }
 window.addEventListener('hashchange', () => { scrollLocks = 0; document.documentElement.classList.remove('adm-locked'); });
 
-/** One picture at full size, with the arrows and Esc: all the pictures of the conversation that are loaded. */
+/** Pictures and videos at full size, like in Telegram: swipe sideways for the next, swipe down to close, double tap zooms a picture
+ *  (a third tap puts it back); in a video a double tap at the side winds 10 s back or forward (every next tap adds 10 s more), in the middle it pauses. */
 function openLightbox(imgs, start, onGoto) {
   let i = start;
   lockScroll(true);
   const turns = new Map(); // picture -> degrees; a turned picture stays turned while the window is open
   let z = 1; let px = 0; let py = 0;   // zoom and shift of the picture (two fingers zoom, one finger moves a zoomed picture, a double tap toggles)
   const pic = h('img', { class: 'alb-img', alt: '' });
+  const vid = h('video', { class: 'alb-img alb-vid', controls: true, playsinline: true, preload: 'metadata', hidden: true });
   const cap = h('div', { class: 'alb-cap' });
+  const hint = h('div', { class: 'alb-seek', hidden: true });
+  const isVid = () => imgs[i]?.tagName === 'VIDEO';
   const paintTurn = () => {
+    if (isVid()) { pic.style.transform = ''; return; }
     const deg = turns.get(i) || 0;
     const side = deg % 180 !== 0;
     pic.style.transform = deg || z !== 1 ? `translate(${px}px, ${py}px) scale(${z}) rotate(${deg}deg)` : '';
@@ -1312,37 +1317,59 @@ function openLightbox(imgs, start, onGoto) {
     pic.style.maxWidth = side ? '86vh' : '';
     pic.style.maxHeight = side ? '92vw' : '';
   };
-  const turn = (d) => { turns.set(i, (((turns.get(i) || 0) + d) % 360 + 360) % 360); paintTurn(); };
-  const show = () => { z = 1; px = 0; py = 0; pic.src = imgs[i].src; cap.textContent = `${i + 1} / ${imgs.length}`; paintTurn(); };
+  const turn = (d) => { if (isVid()) return; turns.set(i, (((turns.get(i) || 0) + d) % 360 + 360) % 360); paintTurn(); };
+  const srcOf = (el) => el.currentSrc || el.src;
+  const show = () => {
+    z = 1; px = 0; py = 0;
+    vid.pause();
+    if (isVid()) {
+      pic.hidden = true; vid.hidden = false;
+      vid.src = srcOf(imgs[i]);
+      vid.play().catch(() => { /* the browser wants a touch first: the controls are there */ });
+    } else {
+      vid.hidden = true; pic.hidden = false;
+      vid.removeAttribute('src');
+      pic.src = srcOf(imgs[i]);
+    }
+    cap.textContent = `${i + 1} / ${imgs.length}`;
+    hint.hidden = true;
+    paintTurn();
+  };
   let closed = false;
-  const close = () => { if (closed) return; closed = true; lockScroll(false); root.remove(); document.removeEventListener('keydown', key, true); };
+  const close = () => { if (closed) return; closed = true; vid.pause(); vid.removeAttribute('src'); lockScroll(false); root.remove(); document.removeEventListener('keydown', key, true); };
   const go = (d) => { i = (i + d + imgs.length) % imgs.length; show(); };
   const key = (e) => {
-    if (e.key === 'Escape') { e.stopPropagation(); close(); } else if (e.key === 'ArrowRight') go(1); else if (e.key === 'ArrowLeft') go(-1);
+    if (e.key === 'Escape') { e.stopPropagation(); close(); } else if (e.key === 'ArrowRight' && !(isVid() && e.target === vid)) go(1); else if (e.key === 'ArrowLeft' && !(isVid() && e.target === vid)) go(-1);
     else if (e.key === 'r' || e.key === 'R' || e.key === 'к' || e.key === 'К') turn(e.shiftKey ? -90 : 90);
   };
-  const root = h('div', { class: 'alb', role: 'dialog', 'aria-modal': 'true', onclick: (e) => { if (e.target === root) close(); } },
+  const root = h('div', { class: 'alb', role: 'dialog', 'aria-modal': 'true', onclick: (e) => { if (e.target === root && e.pointerType !== 'touch') close(); } },
     h('button', { class: 'alb-btn alb-prev', type: 'button', 'aria-label': 'Назад', onclick: () => go(-1) }, '‹'),
-    pic,
+    pic, vid, hint,
     h('button', { class: 'alb-btn alb-next', type: 'button', 'aria-label': 'Вперёд', onclick: () => go(1) }, '›'),
     h('button', { class: 'alb-btn alb-turn', type: 'button', 'aria-label': 'Повернуть на 90°', title: 'Повернуть на 90° (R)', onclick: () => turn(90) }, '⟳'),
-    h('a', { class: 'alb-btn alb-open', href: '#', target: '_blank', rel: 'noopener', onclick: (e) => { e.currentTarget.href = imgs[i].src; } }, 'Открыть отдельно'),
+    h('a', { class: 'alb-btn alb-open', href: '#', target: '_blank', rel: 'noopener', onclick: (e) => { e.currentTarget.href = srcOf(imgs[i]); } }, 'Открыть отдельно'),
     onGoto ? h('button', { class: 'alb-btn alb-goto', type: 'button', onclick: () => { const mid = Number(imgs[i].closest?.('.abub')?.dataset.id); if (mid) { close(); onGoto(mid); } } }, '↗ Перейти к сообщению') : null,
     h('button', { class: 'alb-btn alb-close', type: 'button', 'aria-label': 'Закрыть', onclick: close }, '✕'),
     cap);
+  const say = (text) => { hint.textContent = text; hint.hidden = false; clearTimeout(say.t); say.t = setTimeout(() => { hint.hidden = true; }, 700); };
+
   // the fingers: two zoom (like in Telegram), one moves a zoomed picture or, when it is not zoomed, a swipe goes to the next or the previous one
   const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
   let pinch = null; let drag = null; let swipeFrom = null;
+  let taps = { n: 0, t: 0, x: 0, y: 0, side: 0 }; let lastTouch = 0;
+  const inControls = (y) => isVid() && y > innerHeight * 0.8;   // the bar of the video answers to the finger itself
   root.addEventListener('touchstart', (e) => {
+    lastTouch = Date.now();
     pic.style.transition = 'none';
     if (e.touches.length === 2) { pinch = { d: dist(e.touches), z }; drag = null; swipeFrom = null; }
     else if (e.touches.length === 1) {
-      if (z > 1) drag = { x: e.touches[0].clientX - px, y: e.touches[0].clientY - py };
-      else swipeFrom = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() };
+      const p = e.touches[0];
+      if (z > 1) drag = { x: p.clientX - px, y: p.clientY - py };
+      if (!inControls(p.clientY) && !e.target.closest?.('.alb-btn')) swipeFrom = { x: p.clientX, y: p.clientY, t: Date.now(), z };
     }
   }, { passive: true });
   root.addEventListener('touchmove', (e) => {
-    if (e.touches.length === 2 && pinch) {
+    if (e.touches.length === 2 && pinch && !isVid()) {
       e.preventDefault();
       z = Math.min(6, Math.max(1, pinch.z * (dist(e.touches) / pinch.d)));
       if (z === 1) { px = 0; py = 0; }
@@ -1354,22 +1381,45 @@ function openLightbox(imgs, start, onGoto) {
       paintTurn();
     }
   }, { passive: false });
+  const tapped = (x, y) => {
+    const now = Date.now();
+    taps = (now - taps.t < 380 && Math.hypot(x - taps.x, y - taps.y) < 50) ? { ...taps, n: taps.n + 1, t: now } : { n: 1, t: now, x, y, side: 0 };
+    if (isVid()) {
+      const third = x < innerWidth / 3 ? -1 : x > (innerWidth * 2) / 3 ? 1 : 0;
+      if (taps.n >= 2 && inControls(y)) return;
+      if (taps.n === 2 && third === 0) { if (vid.paused) vid.play().catch(() => {}); else vid.pause(); return; }
+      if (taps.n >= 2 && third !== 0) {
+        if (taps.side && taps.side !== third) { taps.n = 2; }   // the other side: start again
+        taps.side = third;
+        const secs = 10 * (taps.n - 1);
+        vid.currentTime = Math.max(0, Math.min(vid.duration || 1e9, vid.currentTime + third * 10));
+        say(`${third < 0 ? '−' : '+'}${secs} с`);
+      }
+    } else if (taps.n === 2) {
+      if (z > 1) { z = 1; px = 0; py = 0; } else { z = 2.5; px = -(z - 1) * (x - innerWidth / 2); py = -(z - 1) * (y - innerHeight / 2); }
+      paintTurn();
+    } else if (taps.n >= 3) { z = 1; px = 0; py = 0; paintTurn(); taps.n = 0; }
+  };
   root.addEventListener('touchend', (e) => {
     pic.style.transition = '';
     if (e.touches.length < 2) pinch = null;
     if (e.touches.length === 0) {
       drag = null;
+      const p = e.changedTouches[0];
       if (z < 1.05) { z = 1; px = 0; py = 0; paintTurn(); }
-      if (swipeFrom && z === 1) {
-        const p = e.changedTouches[0];
-        const dx = p.clientX - swipeFrom.x;
-        if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(p.clientY - swipeFrom.y) * 1.8 && Date.now() - swipeFrom.t < 700) go(dx < 0 ? 1 : -1);
+      let swiped = false;
+      if (swipeFrom) {
+        const dx = p.clientX - swipeFrom.x; const dy = p.clientY - swipeFrom.y; const ms = Date.now() - swipeFrom.t;
+        if (swipeFrom.z === 1 && z === 1 && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.3 && ms < 900) { go(dx < 0 ? 1 : -1); swiped = true; }
+        else if (swipeFrom.z === 1 && z === 1 && dy > 110 && dy > Math.abs(dx) * 1.5 && ms < 900) { close(); swiped = true; }
+        else if (Math.abs(dx) < 14 && Math.abs(dy) < 14 && ms < 350 && !e.target.closest?.('.alb-btn') && !(e.target === vid && inControls(p.clientY))) tapped(p.clientX, p.clientY);
       }
+      if (swiped) taps.n = 0;
       swipeFrom = null;
     }
   }, { passive: true });
-  pic.addEventListener('dblclick', () => { if (z > 1) { z = 1; px = 0; py = 0; } else z = 2.5; paintTurn(); });
-  root.addEventListener('wheel', (e) => { e.preventDefault(); z = Math.min(6, Math.max(1, z * (e.deltaY < 0 ? 1.15 : 1 / 1.15))); if (z === 1) { px = 0; py = 0; } paintTurn(); }, { passive: false });
+  pic.addEventListener('dblclick', () => { if (Date.now() - lastTouch < 800) return; if (z > 1) { z = 1; px = 0; py = 0; } else z = 2.5; paintTurn(); });
+  root.addEventListener('wheel', (e) => { if (isVid()) return; e.preventDefault(); z = Math.min(6, Math.max(1, z * (e.deltaY < 0 ? 1.15 : 1 / 1.15))); if (z === 1) { px = 0; py = 0; } paintTurn(); }, { passive: false });
   document.addEventListener('keydown', key, true);
   document.body.append(root);
   show();
@@ -1586,10 +1636,11 @@ async function showChat(id, focus = null) {   // focus: a message to scroll to (
   });
   // a picture opens large, with the arrows, instead of a new tab
   list.addEventListener('click', (e) => {
-    const img = e.target.closest?.('img.abub-img');
+    const big = e.target.closest?.('.abub-expand');
+    const img = big ? big.parentElement.querySelector('video') : e.target.closest?.('img.abub-img');
     if (!img) return;
     e.preventDefault();
-    const imgs = [...list.querySelectorAll('img.abub-img')];
+    const imgs = [...list.querySelectorAll('img.abub-img, video.abub-vid:not(.abub-motion)')];
     openLightbox(imgs, imgs.indexOf(img), gotoMessage);
   });
   // "Go to the message" (like in Telegram): from a picture, a video or a file of a filtered list back to its place in the conversation
