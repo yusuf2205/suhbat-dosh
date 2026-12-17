@@ -130,9 +130,9 @@ test('admin on a phone: categories with subsections, swiping through all the sec
     // on a phone a table is a list of cards: nothing scrolls sideways, so a swipe goes on to the next section
     assert.equal(await page.$eval('table.t', (e) => getComputedStyle(e).display), 'block', 'the table is drawn as cards');
     const seen = [];
-    for (let i = 0; i < 9; i++) { await swipe(page, '.adm-view', -150); await page.waitForTimeout(600); seen.push(await page.evaluate(() => location.hash)); }
-    assert.deepEqual(seen, ['#/admins', '#/reports', '#/chats', '#/journal', '#/server', '#/access', '#/quality', '#/quality', '#/quality']);
-    for (let i = 0; i < 12; i++) { await swipe(page, '.adm-view', 150); await page.waitForTimeout(450); }
+    for (let i = 0; i < 10; i++) { await swipe(page, '.adm-view', -150); await page.waitForTimeout(600); seen.push(await page.evaluate(() => location.hash)); }
+    assert.deepEqual(seen, ['#/admins', '#/reports', '#/chats', '#/trash', '#/journal', '#/server', '#/access', '#/quality', '#/quality', '#/quality']);
+    for (let i = 0; i < 13; i++) { await swipe(page, '.adm-view', 150); await page.waitForTimeout(450); }
     assert.equal(await page.evaluate(() => location.hash), '#/overview', 'and back to the first one');
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }

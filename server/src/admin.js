@@ -9,7 +9,7 @@ import { audit, getUser, memberIds, messageOut } from './service.js';
 import { filePath, removeFile } from './files.js';
 import { playableFor } from './playable.js';
 import fs from 'node:fs';
-import { listTrash, restoreTrash } from './trash.js';
+import { TRASH_DAYS, listTrash, purgeOne, restoreTrash, trashTotals } from './trash.js';
 import { getRule, preview as cleanPreview, runAutoclean, saveRule, state as cleanState } from './autoclean.js';
 import { EVENTS } from '../../shared/contracts.js';
 import { ROOM_MAX_TOP, roomMax } from './groupcalls.js';
@@ -465,7 +465,22 @@ admin.get('/chats/:id/hits', (req, res) => {
 admin.get('/trash', (req, res) => {
   const chat = req.query.chat_id ? int(req.query.chat_id, 'chat_id') : null;
   if (chat && chatHiddenFrom(chat, req.user)) throw new HttpError(404, 'not_found');
-  res.json({ trash: listTrash(chat).filter((t) => !chatHiddenFrom(t.chat_id, req.user)) });
+  const term = req.query.q ? str(String(req.query.q), 'q', { max: 64 }) : '';
+  const before = req.query.before ? int(req.query.before, 'before', { min: 1 }) : null;
+  const r = listTrash({ chatId: chat, term, before, limit: 50 });
+  const items = r.items.filter((t) => !chatHiddenFrom(t.chat_id, req.user)).map((t) => {
+    const c = q.get('SELECT type, title FROM chats WHERE id = ?', t.chat_id);
+    const peers = c?.type === 'direct' ? q.all('SELECT u.name FROM members m JOIN users u ON u.id = m.user_id WHERE m.chat_id = ?', t.chat_id).map((x) => x.name) : null;
+    return { ...t, chat_title: peers ? peers.join(' ↔ ') : c?.title || `#${t.chat_id}`, author: t.sender_id ? getUser(t.sender_id)?.name || null : t.import_author, deleted_by_name: t.deleted_by ? getUser(t.deleted_by)?.name || null : null };
+  });
+  res.json({ trash: items, items, more: r.more, totals: trashTotals(), days: TRASH_DAYS });
+});
+admin.delete('/trash/:id', (req, res) => {
+  const id = int(req.params.id, 'id');
+  const t = q.get('SELECT chat_id FROM trash WHERE id = ?', id);
+  if (t && chatHiddenFrom(t.chat_id, req.user)) throw new HttpError(404, 'not_found');
+  purgeOne(id, req.user.id, req.ip);
+  res.json({ ok: true });
 });
 admin.post('/trash/:id/restore', (req, res) => {
   const id = int(req.params.id, 'id');

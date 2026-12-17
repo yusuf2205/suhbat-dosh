@@ -35,6 +35,7 @@ const RULES = [
   ['POST', /^\/messages\/\d+\/mark$/, 'chats_read'],
   ['GET', /^\/trash$/, 'chats_read'],
   ['POST', /^\/trash\/\d+\/restore$/, 'chats_export'],
+  ['DELETE', /^\/trash\/\d+$/, 'chats_export'],
   ['DELETE', /^\/messages\/\d+\/mark$/, 'chats_read'],
   ['GET', /^\/chats\/\d+\/export$/, 'chats_export'],
   ['GET', /^\/exports(\/now)?$/, 'chats_export'],

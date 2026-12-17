@@ -64,3 +64,28 @@ test('a deleted message and its file come back with the same number', { timeout:
   assert.equal((await call(admin.cookie, 'POST', `/api/admin/trash/${text.id}/restore`)).status, 404);
   assert.ok([401, 403, 404].includes((await call(b.cookie, 'GET', '/api/admin/trash')).status));
 });
+
+test('the trash lists everything from all chats, finds by words, and a message can be thrown away for good', { timeout: 60_000 }, async () => {
+  const admin = await login('+998900000001', 'Админ');
+  const a = await login('+998902220011', 'Гулнора');
+  const b = await login('+998902220012', 'Отабек');
+  const chat = (await call(a.cookie, 'POST', '/api/chats/direct', { user_id: b.data.user.id })).data.chat;
+  const m1 = (await call(a.cookie, 'POST', `/api/chats/${chat.id}/messages`, { text: 'Пароль от склада 4471', client_id: 'trash-1000001' })).data.message;
+  const m2 = (await call(a.cookie, 'POST', `/api/chats/${chat.id}/messages`, { text: 'Увидимся завтра', client_id: 'trash-1000002' })).data.message;
+  await call(a.cookie, 'DELETE', `/api/messages/${m1.id}`);
+  await call(a.cookie, 'DELETE', `/api/messages/${m2.id}`);
+  const all = (await call(admin.cookie, 'GET', '/api/admin/trash')).data;
+  assert.ok(all.items.length >= 2);
+  assert.ok(all.totals.count >= 2);
+  assert.equal(all.days, 30);
+  const one = all.items.find((t) => t.id === m1.id);
+  assert.equal(one.author, 'Гулнора');
+  assert.match(one.chat_title, /Гулнора/);
+  const found = (await call(admin.cookie, 'GET', `/api/admin/trash?q=${encodeURIComponent('ПАРОЛЬ')}`)).data.items;
+  assert.deepEqual(found.map((t) => t.id), [m1.id], 'finds by words, whatever the letter case');
+  // for good: gone from the trash and cannot be restored
+  assert.equal((await call(admin.cookie, 'DELETE', `/api/admin/trash/${m1.id}`)).status, 200);
+  assert.equal((await call(admin.cookie, 'POST', `/api/admin/trash/${m1.id}/restore`)).status, 404);
+  assert.equal((await call(admin.cookie, 'GET', `/api/admin/trash?q=${encodeURIComponent('пароль')}`)).data.items.length, 0);
+  assert.ok([401, 403, 404].includes((await call(b.cookie, 'DELETE', `/api/admin/trash/${m2.id}`)).status));
+});

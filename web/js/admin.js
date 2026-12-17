@@ -575,9 +575,9 @@ function openExportDialog({ scope, id, title }) {
         h('button', { class: 'btn secondary', type: 'button', onclick: done }, 'Закрыть'),
         h('a', { class: 'btn secondary', href: '#', title: 'Скачать себе, без ссылки', onclick: (e) => { e.currentTarget.href = `/api/admin/exports/now?${new URLSearchParams(spec())}`; } }, 'Скачать себе'),
         h('button', { class: 'btn', type: 'button', onclick: async (e) => {
-          e.currentTarget.disabled = true; err.textContent = '';
-          if (!cView.i.checked && !cDl.i.checked) { err.textContent = 'Включите хотя бы одно: показать на странице или разрешить скачивание'; e.currentTarget.disabled = false; return; }
-          try { const r = await send('POST', '/api/admin/exports', { ...spec(), ...options(), hours: Number(val(ttl)), password: pass.value, note: note.value }); created(r.link); } catch (x) { err.textContent = errMsg(x); e.currentTarget.disabled = false; }
+          const btn = e.currentTarget; btn.disabled = true; err.textContent = '';
+          if (!cView.i.checked && !cDl.i.checked) { err.textContent = 'Включите хотя бы одно: показать на странице или разрешить скачивание'; btn.disabled = false; return; }
+          try { const r = await send('POST', '/api/admin/exports', { ...spec(), ...options(), hours: Number(val(ttl)), password: pass.value, note: note.value }); created(r.link); } catch (x) { err.textContent = errMsg(x); btn.disabled = false; }
         } }, 'Создать ссылку')));
   };
   const created = (l) => {
@@ -1421,9 +1421,10 @@ async function openChatSummary(id, title, onAuthor) {
 function restoreBtn(mid, trashed, done) {
   if (!trashed?.includes(Number(mid)) || !may('chats_export')) return null;
   return h('button', { class: 'btn small secondary', type: 'button', onclick: async (e) => {
+    const btn = e.currentTarget;   // after an await the event no longer has its target
     if (!(await askConfirm('Вернуть это сообщение в чат? Его снова увидят участники.', 'Вернуть', false))) return;
-    e.currentTarget.disabled = true;
-    try { await send('POST', `/api/admin/trash/${mid}/restore`); notify('Сообщение возвращено в чат'); done(); } catch (x) { notify(x.message === 'already_there' ? 'Оно уже на месте' : x.message === 'chat_gone' ? 'Чата больше нет' : errMsg(x)); e.currentTarget.disabled = false; }
+    btn.disabled = true;
+    try { await send('POST', `/api/admin/trash/${mid}/restore`); notify('Сообщение возвращено в чат'); done(); } catch (x) { notify(x.message === 'already_there' ? 'Оно уже на месте' : x.message === 'chat_gone' ? 'Чата больше нет' : errMsg(x)); btn.disabled = false; }
   } }, icon('reply', 14), 'Вернуть');
 }
 async function showChat(id, focus = null) {   // focus: a message to scroll to (a search result)
@@ -1945,6 +1946,62 @@ async function showChat(id, focus = null) {   // focus: a message to scroll to (
   requestAnimationFrame(() => { toEnd(); setTimeout(() => { if (stick) toEnd(); }, 300); });
 }
 
+/** The trash: everything people deleted that is still kept, from all chats; put back or throw away for good. */
+async function viewTrash() {
+  await loadDirectories();
+  const search = h('input', { class: 'as-input', type: 'search', placeholder: 'Слова из удалённого сообщения', 'aria-label': 'Поиск в корзине' });
+  const list = h('div', { class: 'trl' });
+  const head = h('p', { class: 'muted' });
+  const more = h('button', { class: 'btn secondary', type: 'button', hidden: true }, 'Показать ещё');
+  let before = null;
+  let term = '';
+  let days = 30;
+  const left = (t) => { const d = Math.max(0, Math.ceil((t - Date.now()) / 86400_000)); return d === 0 ? 'удалится сегодня' : `осталось ${d} дн.`; };
+  const KIND = { image: 'Фото', video: 'Видео', voice: 'Голосовое', audio: 'Аудио', file: 'Файл', location: 'Геопозиция', call: 'Звонок' };
+  const card = (t) => {
+    const node = h('div', { class: 'trc' },
+      h('div', { class: 'trc-top' },
+        h('b', { class: 'ellipsis' }, t.chat_title),
+        h('small', { class: 'muted' }, `удалено ${fmtShort(t.deleted_at)}${t.deleted_by_name ? ` · ${t.deleted_by_name}` : ''}`)),
+      h('div', { class: 'trc-who muted' }, `${t.author || 'Автор неизвестен'} · отправлено ${fmtShort(t.sent_at)}`),
+      h('div', { class: 'trc-body' }, t.file ? h('span', { class: 'trc-file' }, icon(t.kind === 'image' ? 'image' : t.kind === 'video' ? 'video' : t.kind === 'voice' || t.kind === 'audio' ? 'mic' : 'file', 16), ' ', h('a', { href: `/api/admin/files/${t.file.id}`, target: '_blank', rel: 'noopener' }, t.file.name || KIND[t.kind] || 'Файл'), h('small', { class: 'muted' }, ` ${fmtBytes(t.file.size)}`)) : null,
+        t.text ? h('p', null, t.text) : (!t.file ? h('p', { class: 'muted' }, KIND[t.kind] || 'Сообщение') : null)),
+      h('div', { class: 'trc-foot' },
+        h('small', { class: 'muted' }, left(t.purge_at)),
+        h('span', { class: 'trc-acts' },
+          h('button', { class: 'btn small secondary', type: 'button', onclick: () => go(`#/chat/${t.chat_id}`) }, 'К чату'),
+          !may('chats_export') ? null : h('button', { class: 'btn small', type: 'button', onclick: async (e) => {
+            const btn = e.currentTarget;   // after an await the event no longer has its target
+            if (!(await askConfirm('Вернуть это сообщение в чат? Его снова увидят участники.', 'Вернуть', false))) return;
+            btn.disabled = true;
+            try { await send('POST', `/api/admin/trash/${t.id}/restore`); node.remove(); notify('Сообщение возвращено в чат'); } catch (x) { notify(x.message === 'already_there' ? 'Оно уже на месте' : x.message === 'chat_gone' ? 'Чата больше нет' : errMsg(x)); btn.disabled = false; }
+          } }, icon('reply', 14), 'Вернуть'),
+          !may('chats_export') ? null : h('button', { class: 'btn small danger-o', type: 'button', onclick: async (e) => {
+            const btn = e.currentTarget;   // after an await the event no longer has its target
+            if (!(await askConfirm('Удалить насовсем? Сообщение и его файл будут стёрты, вернуть их будет нельзя.', 'Удалить'))) return;
+            btn.disabled = true;
+            try { await send('DELETE', `/api/admin/trash/${t.id}`); node.remove(); notify('Удалено насовсем'); } catch (x) { notify(errMsg(x)); btn.disabled = false; }
+          } }, icon('trash', 14), 'Насовсем'))));
+    return node;
+  };
+  async function load(reset) {
+    if (reset) { before = null; clear(list); }
+    let r;
+    try { r = await get(`/api/admin/trash?q=${encodeURIComponent(term)}${before ? `&before=${before}` : ''}`); } catch (e) { clear(list).append(h('p', { class: 'muted' }, errMsg(e))); return; }
+    days = r.days;
+    head.textContent = r.totals.count ? `В корзине ${r.totals.count} сообщ.${r.totals.bytes ? ` · файлы ${fmtBytes(r.totals.bytes)}` : ''} · хранятся ${days} дн., потом стираются сами` : `Корзина пуста. Что удалят люди, лежит здесь ${days} дн. и может быть возвращено.`;
+    if (!r.items.length && reset) list.append(h('p', { class: 'muted' }, term ? 'Ничего не найдено' : 'Здесь пока ничего нет'));
+    list.append(...r.items.map(card));
+    if (r.items.length) before = r.items.at(-1).deleted_at;
+    more.hidden = !r.more;
+  }
+  more.addEventListener('click', () => load(false));
+  let timer = 0;
+  search.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { term = search.value.trim(); load(true); }, 350); });
+  await load(true);
+  setView(h('div', { class: 'achat-tools' }, h('div', { class: 'at-row' }, h('label', { class: 'as-search' }, h('span', { class: 'as-ico', 'aria-hidden': 'true' }, '⌕'), search))), head, list, more);
+}
+
 async function viewJournal() {
   await loadDirectories();
   const actor = h('select', { class: 'input' }, h('option', { value: '' }, 'Все пользователи'),
@@ -2302,10 +2359,11 @@ async function autocleanPanel() {
       d.last ? h('p', { class: 'muted' }, `Последний раз: ${fmtDT(d.last.at)} · удалено ${d.last.files} файлов, ${fmtBytes(d.last.bytes)}${d.last.forced ? ' (вручную)' : ''}`) : null,
       h('div', { class: 'toolbar' },
         h('button', { class: 'btn danger-o', type: 'button', onclick: async (e) => {
+          const btn = e.currentTarget;   // after an await the event no longer has its target
           const p = (await get('/api/admin/autoclean')).preview;
           if (!p.files) { notify('Под правило ничего не подходит'); return; }
           if (!(await askConfirm(`Удалить сейчас до ${fmtBytes(Math.min(p.bytes, 20 * 1024 ** 3))} файлов (самые старые)? Это нельзя отменить. Сообщения останутся, без вложений.`, 'Очистить'))) return;
-          e.currentTarget.disabled = true;
+          btn.disabled = true;
           try { const x = await send('POST', '/api/admin/autoclean/run', { confirm: true }); notify(x.files ? `Удалено ${x.files} файлов, освобождено ${fmtBytes(x.bytes)}` : 'Нечего удалять'); } catch (x) { notify(errMsg(x)); }
           paint();
         } }, 'Очистить сейчас')));
@@ -2468,9 +2526,9 @@ function stopLive() {
   state.live = null;
 }
 
-const VIEWS = { admins: viewAdmins, overview: viewOverview, users: viewUsers, chats: viewChats, journal: viewJournal, access: viewAccess, server: viewServer, quality: viewQuality, reports: viewReports };
+const VIEWS = { admins: viewAdmins, overview: viewOverview, users: viewUsers, chats: viewChats, journal: viewJournal, trash: viewTrash, access: viewAccess, server: viewServer, quality: viewQuality, reports: viewReports };
 /** Which right opens which part of the console. */
-const TAB_RIGHT = { overview: ['overview'], users: ['users_view'], chats: ['chats_read'], journal: ['journal'], access: ['access', 'bridge'], server: ['server'], quality: ['quality'], reports: ['reports'] };
+const TAB_RIGHT = { overview: ['overview'], users: ['users_view'], chats: ['chats_read'], trash: ['chats_read'], journal: ['journal'], access: ['access', 'bridge'], server: ['server'], quality: ['quality'], reports: ['reports'] };
 const tabAllowed = (k) => (k === 'admins' ? state.owner : (TAB_RIGHT[k] || []).some(may));
 
 const PRESETS = [
@@ -2587,6 +2645,7 @@ const TABS = {
   overview: ['Обзор', 'grid', 'Состояние сервера и активность'],
   users: ['Пользователи', 'users', 'Все аккаунты, сессии и действия'],
   chats: ['Чаты и переписка', 'chat', 'Просмотр переписки, правок и удалённого'],
+  trash: ['Корзина', 'trash', 'Удалённые сообщения: их можно вернуть'],
   journal: ['Журнал действий', 'list', 'Кто, что и когда сделал'],
   access: ['Доступ и рассылка', 'key', 'Регистрация, приглашения, сообщения всем'],
   server: ['Сервер и копии', 'disk', 'Нагрузка, диск и резервные копии'],
@@ -2598,7 +2657,7 @@ const TABS = {
 const GROUPS = [
   ['Обзор', 'grid', ['overview']],
   ['Люди', 'users', ['users', 'admins', 'reports']],
-  ['Переписка', 'chat', ['chats', 'journal']],
+  ['Переписка', 'chat', ['chats', 'trash', 'journal']],
   ['Система', 'disk', ['server', 'access', 'quality']],
 ];
 const groupOf = (tab) => GROUPS.find(([, , tabs]) => tabs.includes(tab));

@@ -31,13 +31,33 @@ const stillUsedElsewhere = (m) => !!(q.get('SELECT 1 AS x FROM messages WHERE fi
 /** Did trashMessage keep the file? Then the caller must not remove it. */
 export const keepsFile = (messageId) => !!q.get('SELECT 1 AS x FROM trash WHERE id = ? AND file_id IS NOT NULL', messageId);
 
-export function listTrash(chatId, limit = 200) {
-  return q.all(`SELECT id, chat_id, sender_id, deleted_at, deleted_by, row_json, file_id, purge_at FROM trash ${chatId ? 'WHERE chat_id = ?' : ''} ORDER BY deleted_at DESC LIMIT ?`, ...(chatId ? [chatId] : []), limit)
-    .map((r) => {
-      const m = JSON.parse(r.row_json);
-      const f = r.file_id ? q.get('SELECT id, name, size, mime FROM files WHERE id = ?', r.file_id) : null;
-      return { id: r.id, chat_id: r.chat_id, sender_id: r.sender_id, deleted_at: r.deleted_at, deleted_by: r.deleted_by, purge_at: r.purge_at, kind: m.kind, text: m.text, sent_at: m.created_at, file: f };
-    });
+/** The kept messages, newest deleted first. Filters: a chat, words in the text, only before a time (the next page). */
+export function listTrash({ chatId = null, term = '', before = null, limit = 50 } = {}) {
+  const where = []; const args = [];
+  if (chatId) { where.push('chat_id = ?'); args.push(chatId); }
+  if (before) { where.push('deleted_at < ?'); args.push(before); }
+  if (term) { where.push("lc(json_extract(row_json, '$.text')) LIKE ? ESCAPE '\\'"); args.push(`%${term.toLowerCase().replace(/[\\%_]/g, (c) => `\\${c}`)}%`); }
+  const rows = q.all(`SELECT id, chat_id, sender_id, deleted_at, deleted_by, row_json, file_id, purge_at FROM trash ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY deleted_at DESC LIMIT ?`, ...args, limit + 1);
+  const items = rows.slice(0, limit).map((r) => {
+    const m = JSON.parse(r.row_json);
+    const f = r.file_id ? q.get('SELECT id, name, size, mime FROM files WHERE id = ?', r.file_id) : null;
+    return { id: r.id, chat_id: r.chat_id, sender_id: r.sender_id, import_author: m.import_author || null, deleted_at: r.deleted_at, deleted_by: r.deleted_by, purge_at: r.purge_at, kind: m.kind, text: m.text, sent_at: m.created_at, file: f };
+  });
+  return { items, more: rows.length > limit };
+}
+export function trashTotals() {
+  const t = q.get('SELECT COUNT(*) AS n, MIN(purge_at) AS next FROM trash');
+  const bytes = q.get('SELECT COALESCE(SUM(f.size), 0) AS n FROM trash t JOIN files f ON f.id = t.file_id').n;
+  return { count: t.n, bytes, next_purge: t.next };
+}
+
+/** Throw one kept message away for good now (and its file, if nothing else uses it). */
+export function purgeOne(id, adminId, ip) {
+  const t = q.get('SELECT * FROM trash WHERE id = ?', id);
+  if (!t) throw new HttpError(404, 'not_found');
+  q.run('DELETE FROM trash WHERE id = ?', id);
+  if (t.file_id && !stillUsed(t.file_id)) { q.run('DELETE FROM files WHERE id = ?', t.file_id); removeFile(t.file_id); }
+  audit(adminId, 'admin.trash_purge', { chat_id: t.chat_id, target_type: 'message', target_id: id, ip, details: { author: t.sender_id } });
 }
 
 /** Put a message back where it was, with the same number, and tell the people of the chat. */

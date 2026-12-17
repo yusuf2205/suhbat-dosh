@@ -53,7 +53,11 @@ async function call(cookie, method, url, body) {
   const r = await fetch(BASE + url, { method, headers: { ...(cookie ? { cookie } : {}), ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
   return { status: r.status, data: await r.json().catch(() => ({})), cookie: (r.headers.get('set-cookie') || '').split(';')[0] };
 }
-const login = async (phone, name) => { const a = await call('', 'POST', '/api/auth/request', { phone }); return call('', 'POST', '/api/auth/verify', { phone, code: a.data.dev_code, name }); };
+const logins = new Map();   // the code for one phone may be asked only a few times: one sign-in per person for the whole file
+const login = async (phone, name) => {
+  if (!logins.has(phone)) { const a = await call('', 'POST', '/api/auth/request', { phone }); logins.set(phone, await call('', 'POST', '/api/auth/verify', { phone, code: a.data.dev_code, name })); }
+  return logins.get(phone);
+};
 
 let server; let browser;
 before(async () => {
@@ -160,4 +164,26 @@ test('on a wide screen a person opens at the side of the list (quota, block); on
   await p2.locator('tr.click', { hasText: 'Бекзод' }).click();
   await p2.waitForFunction(() => /#\/user\/\d+/.test(location.hash));
   await ph.close();
+});
+
+test('the trash page: a deleted message is there and comes back with one button', { skip: !canRun, timeout: 60_000 }, async () => {
+  const admin = await login('+998900000001', 'Админ');
+  const a = await login('+998901110031', 'Сарвар');
+  const b = await login('+998901110032', 'Умида');
+  const chat = (await call(a.cookie, 'POST', '/api/chats/direct', { user_id: b.data.user.id })).data.chat;
+  const m = (await call(a.cookie, 'POST', `/api/chats/${chat.id}/messages`, { text: 'Встреча перенесена на пятницу', client_id: 'trash-ui-000001' })).data.message;
+  await call(a.cookie, 'DELETE', `/api/messages/${m.id}`);
+  const ctx = await browser.newContext({ viewport: { width: 1300, height: 900 } });
+  await ctx.addCookies([{ name: admin.cookie.split('=')[0], value: admin.cookie.split('=').slice(1).join('='), domain: '127.0.0.1', path: '/' }]);
+  const page = await ctx.newPage();
+  await page.goto(`${BASE}/admin.html#/trash`);
+  await page.waitForSelector('.trc');
+  assert.match(await page.locator('.trc', { hasText: 'Встреча перенесена' }).innerText(), /Сарвар/);
+  await page.locator('.trc', { hasText: 'Встреча перенесена' }).locator('button', { hasText: 'Вернуть' }).click();
+  await page.locator('.adlg button', { hasText: 'Вернуть' }).last().click();
+  let back = [];
+  for (let i = 0; i < 40 && !back.includes('Встреча перенесена на пятницу'); i++) { await new Promise((r) => setTimeout(r, 250)); back = (await call(b.cookie, 'GET', `/api/chats/${chat.id}/messages`)).data.messages.map((x) => x.text); }
+  assert.ok(back.includes('Встреча перенесена на пятницу'), 'the message is back in the chat');
+  assert.equal(await page.locator('.trc', { hasText: 'Встреча перенесена' }).count(), 0, 'and it left the trash page');
+  await ctx.close();
 });

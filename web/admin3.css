@@ -232,3 +232,16 @@ table.t tr.click.sel td { background: var(--brand-soft, #f3f4f6); }
 .acl-f { display: flex; flex-direction: column; gap: 6px; }
 .acl-f > span { font-size: .9rem; color: var(--muted, #6b7280); }
 .acl-prev { padding: 10px 12px; border-radius: 12px; background: var(--brand-soft, #f3f4f6); margin: 0; }
+
+/* ---- the trash page */
+.trl { display: grid; gap: 10px; margin: 12px 0; }
+.trc { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; background: var(--card, #fff); border: 1px solid var(--line, #e6e8ec); border-radius: 16px; }
+.trc-top { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+.trc-top b { min-width: 0; }
+.trc-who { font-size: .85rem; }
+.trc-body p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.trc-file { display: inline-flex; align-items: center; gap: 4px; }
+.trc-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.trc-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 640px) { .trc-top { flex-direction: column; gap: 2px; } .trc-acts { width: 100%; } .trc-acts .btn { flex: 1; justify-content: center; } }
+.trc-acts .btn { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
