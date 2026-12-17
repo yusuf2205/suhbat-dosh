@@ -65,7 +65,9 @@ function applyTheme() {
   if (S.prefs.palette && S.prefs.palette !== 'gold') document.documentElement.dataset.palette = S.prefs.palette; else delete document.documentElement.dataset.palette;
   document.documentElement.style.setProperty('--text-scale', String(S.prefs.textScale || 1));
   // compact interface: on small screens (a phone of 320x480 points and the like) or when switched on; the real screen size is used, so the keyboard does not toggle it
-  const small = Math.min(screen.width, screen.height) <= 360 && Math.max(screen.width, screen.height) <= 700;
+  // (a 3.5" phone may report 360x540 or 427x640 instead of 320x480, so a short screen of a near-square shape counts too)
+  const lo = Math.min(screen.width, screen.height); const hi = Math.max(screen.width, screen.height);
+  const small = (lo <= 360 && hi <= 700) || (hi <= 720 && lo / hi >= 0.64);
   document.documentElement.classList.toggle('compact-ui', S.prefs.compact === 'on' || ((S.prefs.compact || 'auto') === 'auto' && small));
 }
 mq.addEventListener?.('change', applyTheme);
