@@ -1006,7 +1006,8 @@ a, .btn.link, .chat-head .sub.live, .pinbar b, .unread-div, .sender, .quote b, .
 .gp-row .icon-btn { color: var(--brand-text); }
 .gp-row .icon-btn:disabled { opacity: .3; }
 .gp-play { background: var(--brand-soft); border-radius: 50% !important; }
-.gp-title { flex: 1; min-width: 0; padding: 0 10px; font-size: .92rem; }
+.gp-title { flex: 1; min-width: 0; padding: 0 10px; font-size: .92rem; border: 0; background: none; color: inherit; font-family: inherit; text-align: left; cursor: pointer; }
+.gplayer { cursor: pointer; }
 .gp-time { color: var(--muted); font-size: .82rem; font-variant-numeric: tabular-nums; margin-right: 6px; white-space: nowrap; }
 .gp-speed { border: 1px dashed var(--brand-text); background: none; color: var(--brand-text); border-radius: 8px; padding: 2px 6px; font: inherit; font-weight: 800; font-size: .82rem; cursor: pointer; margin-right: 4px; }
 .gp-prog { height: 3px; background: var(--line); }

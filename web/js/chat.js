@@ -46,7 +46,7 @@ import { openViewer, openMediaPanel } from './viewer.js';
 import { makeThumb } from './thumbs.js';
 import { prefetch } from './mediacache.js';
 import { autoPhotosOn } from './downloads.js';
-import { voiceNode, encodeWave } from './voice.js';
+import { voiceNode, encodeWave, setJumpHandler } from './voice.js';
 import { canOpenNative, isOffice, openInSystem, openNative, prefetchNative } from './native.js';
 import { fileIcon } from './fileicons.js';
 import { ensureMediaPermission, openAppSettings, showMediaProblem } from './mediaaccess.js';
@@ -385,7 +385,7 @@ export async function jumpToLatest() {
   holdBottom();   // pictures of the last messages arrive later and would push the end out of view
 }
 
-export async function jumpTo(chatId, msgId) {
+export async function jumpTo(chatId, msgId) {   // the top player calls this on a tap
   if (S.active !== chatId) await openChat(chatId);
   letGo();   // going to a certain message, not to the end
   const b = bucket(chatId);
@@ -405,6 +405,8 @@ export async function jumpTo(chatId, msgId) {
   n?.scrollIntoView({ block: 'center' });
   setTimeout(() => { highlightId = null; renderMessages(); }, 1800);
 }
+
+setJumpHandler(jumpTo);
 
 async function loadMembers(id) {
   try {

@@ -13,6 +13,14 @@ let audio = null;
 let current = null; // message being played
 let speed = currentSpeed();
 let bar = null;
+let vnote = null;      // a round video message that is playing: { m, el }
+let goTo = null;       // set by the chat: opens the chat and scrolls to a message
+
+/** The chat tells the player how to reach a message (keeps this file free of a circular import). */
+export function setJumpHandler(fn) { goTo = fn; }
+const playing = () => (vnote ? vnote.m : current);
+const media = () => (vnote ? vnote.el : audio);
+function goToCurrent() { const m = playing(); if (m && goTo) goTo(m.chat_id, m.id); }
 
 // ---------------------------------------------------------------- waveform data
 /** 0..1 loudness samples -> compact base64url string sent with the message. */
@@ -142,6 +150,7 @@ function neighbour(m, dir) {
 }
 
 export function toggleMessage(m, { at = 0 } = {}) {
+  dropNote();
   const a = ensureAudio();
   if (current?.id === m.id) {
     if (a.paused) a.play().catch(() => {}); else a.pause();
@@ -169,7 +178,30 @@ function cycleSpeed() {
   updateBar();
 }
 
+/** A round video message started: it takes the top bar, the voice player stops. */
+export function noteStarted(m, el) {
+  if (vnote?.el === el) { updateBar(); return; }
+  closePlayer();
+  vnote = { m, el };
+  showBar();
+}
+/** The round video stopped being the current one (ended, or another one began). */
+export function noteEnded(el) {
+  if (vnote?.el === el) closePlayer();
+}
+export function noteTick(el) { if (vnote?.el === el) updateBar(); }
+function dropNote() {
+  if (!vnote) return;
+  const { el } = vnote;
+  vnote = null;
+  el.pause();
+  bar?.remove(); bar = null;
+  document.body.classList.remove('has-gplayer');
+  window.removeEventListener('resize', placeBar);
+}
+
 export function closePlayer() {
+  dropNote();
   if (audio) { audio.pause(); audio.removeAttribute('src'); audio.load(); }
   if (current) { nodes.get(current.id)?.setPlaying(false); nodes.get(current.id)?.setProgress(0, -1); }
   current = null;
@@ -187,15 +219,16 @@ function senderOf(m) {
 
 function showBar() {
   if (!bar) {
-    const title = h('div', { class: 'gp-title ellipsis' });
+    const title = h('button', { class: 'gp-title ellipsis', type: 'button', 'aria-label': t('voice.goto'), title: t('voice.goto') });
     const prev = h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('voice.prev'), onclick: () => { const p = neighbour(current, -1); if (p) toggleMessage(p); } }, icon('prev', 20));
-    const play = h('button', { class: 'icon-btn gp-play', type: 'button', 'aria-label': t('voice.play'), onclick: () => current && toggleMessage(current) }, icon('play', 22));
+    const play = h('button', { class: 'icon-btn gp-play', type: 'button', 'aria-label': t('voice.play'), onclick: () => { if (vnote) { if (vnote.el.paused) vnote.el.play().catch(() => {}); else vnote.el.pause(); } else if (current) toggleMessage(current); } }, icon('play', 22));
     const next = h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('voice.next'), onclick: () => { const n = neighbour(current, 1); if (n) toggleMessage(n); } }, icon('next', 20));
     const time = h('span', { class: 'gp-time' }, '0:00');
     const sp = h('button', { class: 'gp-speed', type: 'button', 'aria-label': t('voice.speed'), onclick: cycleSpeed }, `${speed}x`);
     const close = h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('common.close'), onclick: closePlayer }, icon('close', 18));
     const prog = h('div', { class: 'gp-prog' }, h('i'));
     bar = h('div', { class: 'gplayer', role: 'region', 'aria-label': t('voice.player') }, h('div', { class: 'gp-row' }, prev, play, next, title, time, sp, close), prog);
+    bar.addEventListener('click', (e) => { if (!e.target.closest('button:not(.gp-title)')) goToCurrent(); });   // a tap on the player goes to the message
     bar._r = { title, play, time, sp, prog: prog.firstChild, prev, next };
     document.body.append(bar);
     document.body.classList.add('has-gplayer');
@@ -215,16 +248,19 @@ function placeBar() {
 }
 
 function updateBar() {
-  if (!bar || !current || !audio) return;
+  const m = playing();
+  const a = media();
+  if (!bar || !m || !a) return;
   placeBar();
   const r = bar._r;
-  const when = new Date(current.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  r.title.replaceChildren(h('b', null, senderOf(current) || t('voice.player')), ` ${when}`);
-  r.play.replaceChildren(icon(audio.paused ? 'play' : 'pause', 22));
-  const d = audio.duration || current.duration || 0;
-  r.time.textContent = `${fmt(audio.currentTime)} / ${fmt(d)}`;
+  const when = new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  r.title.replaceChildren(h('b', null, senderOf(m) || t('voice.player')), ` ${when}`);
+  r.play.replaceChildren(icon(a.paused ? 'play' : 'pause', 22));
+  const d = (Number.isFinite(a.duration) && a.duration) || m.duration || 0;
+  r.time.textContent = `${fmt(a.currentTime)} / ${fmt(d)}`;
   r.sp.textContent = `${speed}x`;
-  r.prog.style.width = `${d ? Math.min(100, (audio.currentTime / d) * 100) : 0}%`;
-  r.prev.disabled = !neighbour(current, -1);
-  r.next.disabled = !neighbour(current, 1);
+  r.sp.hidden = !!vnote;
+  r.prog.style.width = `${d ? Math.min(100, (a.currentTime / d) * 100) : 0}%`;
+  r.prev.disabled = !!vnote || !neighbour(m, -1);
+  r.next.disabled = !!vnote || !neighbour(m, 1);
 }

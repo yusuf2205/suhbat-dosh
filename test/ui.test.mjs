@@ -347,10 +347,18 @@ test('messenger: voice messages have a waveform and a round button, the player g
     assert.equal(await page.$$eval('.voice .voice-wave i', (b) => b.length > 20), true, 'a waveform');
     await page.locator('.voice .voice-play').first().click();
     await page.waitForSelector('.gplayer');
-    if (process.env.UI_SHOT2) await page.screenshot({ path: process.env.UI_SHOT2 });
+    if (process.env.UI_SHOT2) { await page.waitForTimeout(500); await page.screenshot({ path: process.env.UI_SHOT2 }); }
     const box = await page.locator('.voice .voice-wave').first().boundingBox();
     await page.mouse.click(box.x + box.width * 0.98, box.y + box.height / 2);
     await page.waitForFunction(() => { const v = document.querySelectorAll('.voice'); return !v[0].classList.contains('playing') && v[1]?.classList.contains('playing'); }, null, { timeout: 8000 });
+    // a tap on the player goes to the message that is playing, even when the chat was scrolled away
+    await page.evaluate(() => { const l = document.querySelector('.messages'); l.scrollTop = l.scrollHeight; });
+    await page.waitForTimeout(300);
+    await page.locator('.gplayer .gp-title').click();
+    await page.waitForFunction(() => {
+      const el = document.querySelector('.voice.playing'); if (!el) return false;
+      const r = el.getBoundingClientRect(); return r.top >= 40 && r.bottom <= innerHeight;
+    }, null, { timeout: 5000 });
     // another chat: the player stays and goes on
     await page.goBack().catch(() => {});
     await page.waitForSelector('.chatlist .ci', { state: 'attached' });

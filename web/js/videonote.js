@@ -6,6 +6,7 @@ import { t } from './i18n.js';
 import { icon } from './icons.js';
 import { toast } from './ui.js';
 import { openLayer, closeLayer } from './backnav.js';
+import { noteStarted, noteEnded, noteTick } from './voice.js';
 
 const MAX_S = 60;
 export const isVideoNote = (m) => m?.kind === 'video' && /^circle\./i.test(m.file?.name || '');
@@ -130,16 +131,17 @@ export function recordVideoNote({ onRecording } = {}) {
 }
 
 /** A received circle: tap to play with sound, tap again to pause. */
-export function videoNoteNode(m) {
+export function videoNoteNode(m) {   // plays in the same top bar as the voice messages
   const f = m.file;
   const v = h('video', { class: 'vn-msg-video', src: f.url ? `${f.url}#t=0.1` : '', preload: 'metadata', playsInline: true, loop: false });
   const ring = h('div', { class: 'vn-ring' });
   const dur = h('span', { class: 'vn-dur' }, m.duration ? `${Math.floor(m.duration / 60)}:${String(m.duration % 60).padStart(2, '0')}` : '');
   const wrap = h('button', { class: 'vn-msg', type: 'button', 'aria-label': t('vnote.title') }, v, ring, dur);
   v.addEventListener('timeupdate', () => { if (v.duration) ring.style.setProperty('--p', `${(v.currentTime / v.duration) * 360}deg`); });
-  v.addEventListener('ended', () => { wrap.classList.remove('playing'); v.currentTime = 0; ring.style.setProperty('--p', '0deg'); });
-  v.addEventListener('pause', () => wrap.classList.remove('playing'));
-  v.addEventListener('play', () => { wrap.classList.add('playing'); clear(dur); });
+  v.addEventListener('ended', () => { noteEnded(v); wrap.classList.remove('playing'); v.currentTime = 0; ring.style.setProperty('--p', '0deg'); });
+  v.addEventListener('timeupdate', () => noteTick(v));
+  v.addEventListener('pause', () => { wrap.classList.remove('playing'); noteTick(v); });
+  v.addEventListener('play', () => { wrap.classList.add('playing'); clear(dur); noteStarted(m, v); });
   wrap.onclick = () => {
     if (v.paused) {
       // only one circle plays at a time
