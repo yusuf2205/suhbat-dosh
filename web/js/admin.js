@@ -987,6 +987,16 @@ document.addEventListener('suhbat:phone', async (e) => {
 const isMotion = (f) => /^(gif|sticker)[.]/.test(f.name || '') || f.mime === 'video/webm';
 const isSticker = (f) => /^sticker[.]/.test(f.name || '') || f.mime === 'video/webm' || f.mime === 'image/webp';
 
+/** The place of a picture is kept before it arrives (its size is known), so the conversation does not jump while the pictures load. */
+function sized(img, f) {
+  const w = Number(f?.width); const hh = Number(f?.height);
+  if (w > 0 && hh > 0 && !isSticker(f)) {
+    img.style.aspectRatio = `${w} / ${hh}`;
+    img.style.width = `${Math.round(Math.min(w, (320 * w) / hh, 340))}px`;
+  }
+  return img;
+}
+
 function player(media) {
   media.addEventListener('loadedmetadata', () => { media.playbackRate = currentSpeed(); });
   return h('div', { class: 'abub-player' }, media, media.tagName === 'VIDEO' ? h('button', { class: 'abub-expand', type: 'button', title: 'Открыть крупно', 'aria-label': 'Открыть крупно' }, '⤢') : null);
@@ -1233,7 +1243,7 @@ function messageNode(m, ctx, prev) {
     m.forward_from ? h('div', { class: 'abub-quote' }, `Переслано от ${m.forward_from}`) : '',
     m.reply_to ? h('div', { class: 'abub-quote' }, h('b', null, m.reply_to.sender_name || 'сообщение'), ' ', ...richText(m.reply_to.text)) : '',
     m.kind === 'call' ? h('div', { class: 'abub-text' }, `📞 Звонок: ${m.text.replace(':video', ' (видео)')}${m.duration ? `, ${m.duration} с` : ''}`) : '',
-    m.file && m.kind === 'image' ? h('a', { href: `/api/admin/files/${m.file.id}`, target: '_blank', rel: 'noopener' }, h('img', { class: `abub-img${isSticker(m.file) ? ' abub-sticker' : ''}`, src: `/api/admin/files/${m.file.id}`, alt: '', loading: 'lazy' })) : '',
+    m.file && m.kind === 'image' ? h('a', { href: `/api/admin/files/${m.file.id}`, target: '_blank', rel: 'noopener' }, sized(h('img', { class: `abub-img${isSticker(m.file) ? ' abub-sticker' : ''}`, src: `/api/admin/files/${m.file.id}`, alt: '', loading: 'lazy' }), m.file)) : '',
     m.file && (m.kind === 'voice' || m.kind === 'audio') ? voiceBubble(m) : '',
     m.file && m.kind === 'video' && isMotion(m.file) ? lazyVideo(h('video', { class: 'abub-vid abub-motion', autoplay: !nearScreen, muted: true, loop: true, playsinline: true, src: `/api/admin/files/${m.file.id}` })) : '',
     m.file && m.kind === 'video' && !isMotion(m.file) ? h('div', { class: 'abub-video' }, player(lazyVideo(h('video', { class: 'abub-vid', controls: true, preload: 'metadata', playsinline: true, src: `/api/admin/files/${m.file.id}` }))), h('a', { class: 'abub-dl', href: `/api/admin/files/${m.file.id}`, target: '_blank', rel: 'noopener' }, `${m.file.name} (${fmtBytes(m.file.size)})`)) : '',

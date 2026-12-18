@@ -66,6 +66,8 @@ before(async () => {
   for (const [i, rgb] of [[0, [200, 60, 60]], [1, [60, 160, 80]], [2, [60, 90, 200]]]) {
     const r = await fetch(`${BASE}/api/chats/${chatId}/files?name=p${i}.png`, { method: 'POST', headers: { cookie: a.cookie, 'content-type': 'image/png' }, body: png(300, 200, rgb) });
     assert.equal(r.status, 201);
+    const fid = (await r.json()).message.file.id;   // the size of the picture is known from its preview, as it is for pictures sent from the app
+    await fetch(`${BASE}/api/files/${fid}/thumb?w=300&h=200`, { method: 'POST', headers: { cookie: a.cookie, 'content-type': 'image/png' }, body: png(30, 20, rgb) });
   }
   const mp4 = makeVideo(dir);
   if (mp4) {
@@ -149,5 +151,18 @@ test('admin viewer on a phone: in a video a double tap at the side winds 10 s, e
     await tap(page, 195, 300); await page.waitForTimeout(80); await tap(page, 195, 300);
     assert.notEqual(await page.$eval('.alb-vid', (v) => v.paused), paused0, 'a double tap in the middle pauses or plays');
     assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+test('admin chat: a picture keeps its place before it arrives, so opening a conversation does not jump', { skip: !canRun, timeout: 120_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 });
+  await ctx.addCookies(cookiesOf(admin));
+  const page = await ctx.newPage();
+  try {
+    await page.goto(`${BASE}/admin.html#/chat/${chatId}`);
+    await page.waitForSelector('img.abub-img', { timeout: 20000 });
+    const st = await page.$eval('img.abub-img', (i) => ({ ar: i.style.aspectRatio, w: i.style.width }));
+    assert.equal(st.ar.replace(/\s/g, ''), '300/200', 'the place of the picture is reserved from its size');
+    assert.ok(parseInt(st.w, 10) > 0, 'with a width');
   } finally { await ctx.close(); }
 });
