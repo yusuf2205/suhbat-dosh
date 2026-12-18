@@ -383,11 +383,17 @@ function sweep() {
   if (orphans.length) log('info', 'unattached uploads kept', { count: orphans.length });
   try { purgeTrash(); } catch (e) { log('warn', 'trash purge failed', { err: e.message }); }
 }
-setTimeout(sweep, 2000).unref();   // after the start: its queries over all files must not delay it
-setInterval(sweep, 3600_000).unref();
+// RESTORE_TEST=1: a restored copy of the database is booted only to see that it answers (scripts/restore-full.sh): nothing is started in the
+// background and nothing is sent anywhere
+const RESTORE_TEST = process.env.RESTORE_TEST === '1';
+if (!RESTORE_TEST) {
+  setTimeout(sweep, 2000).unref();   // after the start: its queries over all files must not delay it
+  setInterval(sweep, 3600_000).unref();
+}
 
 server.listen(config.port, config.host, () => {
-  log('info', 'suhbat started', { port: config.port, otp_mode: config.otpMode, telegram: !!config.telegramToken, production: config.production });
+  log('info', 'suhbat started', { port: config.port, otp_mode: config.otpMode, telegram: !!config.telegramToken, production: config.production, restore_test: RESTORE_TEST });
+  if (RESTORE_TEST) return;
   startBot();
   setWsCounter(connectionCount);
   startMonitors();
