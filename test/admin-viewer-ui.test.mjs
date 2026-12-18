@@ -164,5 +164,11 @@ test('admin chat: a picture keeps its place before it arrives, so opening a conv
     const st = await page.$eval('img.abub-img', (i) => ({ ar: i.style.aspectRatio, w: i.style.width }));
     assert.equal(st.ar.replace(/\s/g, ''), '300/200', 'the place of the picture is reserved from its size');
     assert.ok(parseInt(st.w, 10) > 0, 'with a width');
+    if (hasVideo) {
+      await page.waitForSelector('video.abub-vid');
+      const v = await page.$eval('video.abub-vid', (e) => ({ ar: e.style.aspectRatio, w: e.style.width, h: Math.round(e.getBoundingClientRect().height) }));
+      assert.ok(Math.abs(parseFloat(v.ar) - 16 / 9) < 0.01 && v.w === '320px', `a video keeps a 16:9 box before its size is known: ${JSON.stringify(v)}`);
+      assert.ok(v.h >= 170 && v.h <= 185, `and it has the height already: ${v.h}`);
+    }
   } finally { await ctx.close(); }
 });

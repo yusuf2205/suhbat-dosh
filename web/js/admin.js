@@ -997,6 +997,15 @@ function sized(img, f) {
   return img;
 }
 
+/** A video keeps its box before it loads (its real shape when known, else 16:9 with black bars), so the conversation does not jump. */
+function sizedVideo(v, f) {
+  const w = Number(f?.width); const hh = Number(f?.height);
+  const ratio = w > 0 && hh > 0 ? w / hh : 16 / 9;
+  v.style.aspectRatio = String(ratio);
+  v.style.width = `${Math.round(Math.min(320, 360 * ratio))}px`;
+  return v;
+}
+
 function player(media) {
   media.addEventListener('loadedmetadata', () => { media.playbackRate = currentSpeed(); });
   return h('div', { class: 'abub-player' }, media, media.tagName === 'VIDEO' ? h('button', { class: 'abub-expand', type: 'button', title: 'Открыть крупно', 'aria-label': 'Открыть крупно' }, '⤢') : null);
@@ -1246,7 +1255,7 @@ function messageNode(m, ctx, prev) {
     m.file && m.kind === 'image' ? h('a', { href: `/api/admin/files/${m.file.id}`, target: '_blank', rel: 'noopener' }, sized(h('img', { class: `abub-img${isSticker(m.file) ? ' abub-sticker' : ''}`, src: `/api/admin/files/${m.file.id}`, alt: '', loading: 'lazy' }), m.file)) : '',
     m.file && (m.kind === 'voice' || m.kind === 'audio') ? voiceBubble(m) : '',
     m.file && m.kind === 'video' && isMotion(m.file) ? lazyVideo(h('video', { class: 'abub-vid abub-motion', autoplay: !nearScreen, muted: true, loop: true, playsinline: true, src: `/api/admin/files/${m.file.id}` })) : '',
-    m.file && m.kind === 'video' && !isMotion(m.file) ? h('div', { class: 'abub-video' }, player(lazyVideo(h('video', { class: 'abub-vid', controls: true, preload: 'metadata', playsinline: true, src: `/api/admin/files/${m.file.id}` }))), h('a', { class: 'abub-dl', href: `/api/admin/files/${m.file.id}`, target: '_blank', rel: 'noopener' }, `${m.file.name} (${fmtBytes(m.file.size)})`)) : '',
+    m.file && m.kind === 'video' && !isMotion(m.file) ? h('div', { class: 'abub-video' }, player(lazyVideo(sizedVideo(h('video', { class: 'abub-vid', controls: true, preload: 'metadata', playsinline: true, src: `/api/admin/files/${m.file.id}`, poster: m.file.thumb || undefined }), m.file))), h('a', { class: 'abub-dl', href: `/api/admin/files/${m.file.id}`, target: '_blank', rel: 'noopener' }, `${m.file.name} (${fmtBytes(m.file.size)})`)) : '',
     m.file && !['image', 'voice', 'audio', 'video'].includes(m.kind) ? h('div', { class: 'abub-text' }, kindIcon, ' ', h('a', { href: `/api/admin/files/${m.file.id}`, target: '_blank', rel: 'noopener', onclick: (e) => { if (viewable(m.file)) { e.preventDefault(); viewOffice(m.file); return; } if (isOffice(m.file)) { e.preventDefault(); openDocument({ url: `/api/admin/files/${m.file.id}`, name: m.file.name, mime: m.file.mime, id: m.file.id }, { toast: (x) => notify(x, 2500) }); return; } if (!canOpenNative()) return; e.preventDefault(); openNative({ url: `/api/admin/files/${m.file.id}`, name: m.file.name, mime: m.file.mime, id: m.file.id }).then((ok) => { if (!ok) window.open(`/api/admin/files/${m.file.id}`, '_blank', 'noopener'); }); } }, m.file.name), ` (${fmtBytes(m.file.size)}) `, h('a', { class: 'abub-dl', href: `/api/admin/files/${m.file.id}?download=1`, download: m.file.name, title: 'Скачать файл' }, '⬇ скачать')) : '',
     m.kind === 'location' ? locationLine(m.text) : '',
     m.kind === 'contact' ? contactCard(m) : '',
