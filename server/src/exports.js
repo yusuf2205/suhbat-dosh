@@ -241,7 +241,7 @@ const link = (r) => {
 };
 
 const limitOf = (v, name) => (v === null || v === undefined || v === '' ? null : int(v, name, { min: 1, max: 10000 }));
-export async function createLink(adminId, b) {
+export function createLink(adminId, b) {
   const scope = b.scope === 'user' ? 'user' : b.scope === 'message' ? 'message' : 'chat';
   const scopeId = int(b.scope_id, 'scope_id');
   const about = describeScope(scope, scopeId);
@@ -258,7 +258,7 @@ export async function createLink(adminId, b) {
     `INSERT INTO export_links (token, scope, scope_id, title, format, media, since, until, note, created_by, created_at, expires_at, max_downloads, pass_hash, view, allow_download, max_views, hide_names, notify)
      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     token, scope, scopeId, about.title, format, format === 'zip' && b.media ? 1 : 0, since, until, str(String(b.note ?? ''), 'note', { max: 200 }), adminId, now(), now() + hours * 3600_000,
-    limitOf(b.max_downloads, 'max_downloads'), pass ? await hashPassword(pass) : null, view ? 1 : 0, allow ? 1 : 0, limitOf(b.max_views, 'max_views'), b.hide_names ? 1 : 0, b.notify ? 1 : 0,
+    limitOf(b.max_downloads, 'max_downloads'), pass ? hashPassword(pass) : null, view ? 1 : 0, allow ? 1 : 0, limitOf(b.max_views, 'max_views'), b.hide_names ? 1 : 0, b.notify ? 1 : 0,
   );
   return link(q.get('SELECT * FROM export_links WHERE token = ?', token));
 }
@@ -372,11 +372,11 @@ exportsPublic.get('/x/:token', (req, res) => {
 <form method="post" action="/x/${esc(r.token)}/get">${r.pass_hash ? '<p><input type="password" name="p" placeholder="Пароль" autocomplete="off" required></p>' : ''}<p><button type="submit">Скачать</button></p></form>`);
 });
 
-exportsPublic.post('/x/:token/open', express.urlencoded({ extended: false, limit: '2kb' }), async (req, res) => {
+exportsPublic.post('/x/:token/open', express.urlencoded({ extended: false, limit: '2kb' }), (req, res) => {
   if (!rateLimit(`xopen:${req.ip}`, 30, 600_000)) return page(res, 429, '<h1>Слишком много попыток</h1><p>Подождите несколько минут.</p>');
   const r = live(req.params.token);
   if (!r || !r.view) return dead(res);
-  if (r.pass_hash && !(await verifyPassword(String(req.body?.p ?? ''), r.pass_hash))) return page(res, 403, passForm(r, 'Неверный пароль.'));
+  if (r.pass_hash && !verifyPassword(String(req.body?.p ?? ''), r.pass_hash)) return page(res, 403, passForm(r, 'Неверный пароль.'));
   openPage(req, res, r);
 });
 
@@ -411,7 +411,7 @@ exportsPublic.post('/x/:token/get', express.urlencoded({ extended: false, limit:
   if (!r.allow_download) return page(res, 403, '<h1>Скачивание отключено</h1><p>Содержимое можно только посмотреть на странице.</p>');
   // a page that was already opened (with its password) carries a signed key; otherwise the password is asked
   const unlocked = r.view && signed(r.token, Number(req.body?.e), 'dl', req.body?.k) && Number(req.body.e) > Date.now();
-  if (r.pass_hash && !unlocked && !(await verifyPassword(String(req.body?.p ?? ''), r.pass_hash))) return page(res, 403, `<h1>${esc(r.title)}</h1><p>Неверный пароль.</p><p><a href="/x/${esc(r.token)}">Попробовать ещё раз</a></p>`);
+  if (r.pass_hash && !unlocked && !verifyPassword(String(req.body?.p ?? ''), r.pass_hash)) return page(res, 403, `<h1>${esc(r.title)}</h1><p>Неверный пароль.</p><p><a href="/x/${esc(r.token)}">Попробовать ещё раз</a></p>`);
   // the count is taken at once and under the limit: two people with the last download cannot both get it
   const t = q.run('UPDATE export_links SET downloads = downloads + 1, last_download_at = ? WHERE id = ? AND revoked_at IS NULL AND expires_at > ? AND (max_downloads IS NULL OR downloads < max_downloads)', now(), r.id, now());
   if (!t.changes) return dead(res);

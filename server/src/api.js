@@ -64,8 +64,7 @@ import { normalizeFocus } from '../../shared/focus.js';
 import { normalizeWork, workOpen } from '../../shared/work.js';
 import { transcribe, transcriberReady } from './transcribe.js';
 import { activeFor as activeGroupCalls } from './groupcalls.js';
-import { hashPassword, verifyPassword, weakReason } from './passwords.js';
-import { authLimit } from './authlimit.js';
+import { hashPassword, verifyPassword } from './passwords.js';
 import { assertQuota, checkSpam, safety } from './safety.js';
 import { recordClient } from './timing.js';
 import { currentIceServers } from './turn.js';
@@ -96,22 +95,14 @@ export function authenticate(req) {
   if (!s || now() - s.last_active > config.sessionTtlMs) return null;
   const user = getUser(s.user_id);
   if (!user || user.banned_at) return null;
-  // an administrator's session is the most valuable thing a thief can get: it ends after a shorter time away (ADMIN_SESSION_DAYS)
-  if (user.is_admin && now() - s.last_active > config.adminSessionTtlMs) return null;
   // a device that signed in once stays signed in: use renews both the server record and the cookie (once a day)
   const renew = now() - s.last_active > 24 * 3600_000;
   if (now() - s.last_active > 60_000) q.run('UPDATE sessions SET last_active = ? WHERE id = ?', now(), s.id);
   return { user, session: s, token, renew };
 }
 
-// The address of the client. Behind a proxy only what the proxy itself wrote can be believed: Cloudflare's own header (it replaces
-// whatever the client sent), otherwise Express's count from the right of X-Forwarded-For (TRUST_PROXY_HOPS). The first entry of that
-// header is written by the client, so it is never used: anyone could pick a new "address" for every attempt and so skip every limit.
 function ip(req) {
-  if (!config.trustProxy) return req.socket.remoteAddress || '';
-  const cf = String(req.headers['cf-connecting-ip'] || '').trim();
-  if (cf && cf.length <= 45 && /^[0-9a-fA-F:.]+$/.test(cf)) return cf;
-  return req.ip || req.socket.remoteAddress || '';
+  return config.trustProxy ? (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.ip : req.socket.remoteAddress || '';
 }
 
 const aud = (req, action, o = {}) => audit(o.actor ?? req.user?.id ?? null, action, { ...o, ip: ip(req) });
@@ -198,7 +189,7 @@ api.post('/auth/verify', (req, res) => {
   if (config.otpMode !== 'dev') throw new HttpError(403, 'otp_disabled');
   const phone = normalizePhone(req.body?.phone);
   const code = str(req.body?.code, 'code', { min: 6, max: 6 });
-  if (!authLimit(`verify-ip:${ip(req)}`, config.otpPerIp * 3, 600_000)) throw new HttpError(429, 'too_many_requests');
+  if (!rateLimit(`verify-ip:${ip(req)}`, config.otpPerIp * 3, 600_000)) throw new HttpError(429, 'too_many_requests');
   const otp = q.get('SELECT * FROM otp_codes WHERE phone = ?', phone);
   if (!otp || otp.expires_at < now()) throw new HttpError(400, 'invalid_code');
   if (otp.attempts >= config.otpMaxAttempts) {
@@ -232,31 +223,30 @@ api.post('/auth/verify', (req, res) => {
 
 const LOGIN_RE = /^[A-Za-z][A-Za-z0-9_]{4,31}$/;
 const PASSWORD_MIN = 8;
-const goodPassword = (v, ...personal) => {
+const goodPassword = (v) => {
   const p = String(v ?? '');
-  if (p.length < PASSWORD_MIN || p.length > 200 || weakReason(p, ...personal)) throw new HttpError(400, 'weak_password');
+  if (p.length < PASSWORD_MIN || p.length > 200) throw new HttpError(400, 'weak_password');
   return p;
 };
 
 // the one sign-in form: login (username) + password; administrators may use their admin login here as well
 const NET_PROBE = process.env.NETBOT_SECRET || '';
-api.post('/auth/login', async (req, res) => {
+api.post('/auth/login', (req, res) => {
   const login = str(String(req.body?.login ?? ''), 'login', { min: 1, max: 64 }).replace(/^@/, '').toLowerCase();
   const password = str(String(req.body?.password ?? ''), 'password', { min: 1, max: 200 });
-  // per address AND login: a stranger cannot lock the owner out by failing on purpose. The high limit on the login alone only stops a spread-out guess.
-  if (!authLimit(`login-ip:${ip(req)}`, 20, 600_000) || !authLimit(`login:${ip(req)}:${login}`, 8, 600_000) || !authLimit(`login-any:${login}`, 60, 600_000)) throw new HttpError(429, 'too_many_requests');
+  if (!rateLimit(`login-ip:${ip(req)}`, 20, 600_000) || !rateLimit(`login:${login}`, 8, 600_000)) throw new HttpError(429, 'too_many_requests');
   let user = q.get('SELECT * FROM users WHERE username = ? COLLATE NOCASE', login);
   let via = 'password';
   // an administrator may type the password of the console with the own @login too (and it may be the same as the ordinary one)
-  let ok = !!(user?.is_admin && user.admin_pass) && await verifyPassword(password, user.admin_pass);
+  let ok = !!(user?.is_admin && user.admin_pass) && verifyPassword(password, user.admin_pass);
   if (ok) via = 'admin_password';
-  else ok = !!user?.pw_hash && await verifyPassword(password, user.pw_hash);
+  else ok = !!user?.pw_hash && verifyPassword(password, user.pw_hash);
   if (!ok) {
     const adm = q.get('SELECT * FROM users WHERE admin_login = ? AND is_admin = 1', login);
-    if (adm && await verifyPassword(password, adm.admin_pass)) { user = adm; ok = true; via = 'admin_password'; }
+    if (adm && verifyPassword(password, adm.admin_pass)) { user = adm; ok = true; via = 'admin_password'; }
   }
   if (!ok) {
-    if (!user?.pw_hash) await verifyPassword(password, null); // same work for unknown logins
+    if (!user?.pw_hash) verifyPassword(password, null); // same work for unknown logins
     if (NET_PROBE && req.headers['x-probe'] === NET_PROBE) throw new HttpError(401, 'invalid_credentials');   // the check of the NAS bot: the sign-in works, and it is not a failed attempt
     aud(req, 'auth.login_failed', { actor: null, details: { login } });
     loginFailed(ip(req), login, !!(user?.is_admin || q.get('SELECT 1 AS x FROM users WHERE admin_login = ?', login)));
@@ -281,13 +271,13 @@ api.post('/auth/register/code', async (req, res) => {
   res.json({ ok: true, ttl: 600 });
 });
 
-api.post('/auth/register', async (req, res) => {
+api.post('/auth/register', (req, res) => {
   if (!rateLimit(`reg-ip:${ip(req)}`, 10, 3600_000)) throw new HttpError(429, 'too_many_requests');
   const inv = gateRegistration(req.body?.invite);
   const name = str(req.body?.name, 'name', { min: 1, max: LIMITS.NAME_MAX });
   const username = str(String(req.body?.username ?? ''), 'username', { min: 1, max: LIMITS.USERNAME_MAX }).replace(/^@/, '');
   if (!LOGIN_RE.test(username)) throw new HttpError(400, 'invalid_username');
-  const password = goodPassword(req.body?.password, username, name);
+  const password = goodPassword(req.body?.password);
   if (q.get('SELECT 1 AS x FROM users WHERE username = ? COLLATE NOCASE', username)) throw new HttpError(409, 'username_taken');
   // an e-mail address is mandatory and must be proven with the mailed code
   let email = null;
@@ -298,7 +288,7 @@ api.post('/auth/register', async (req, res) => {
   }
   const r = q.run(
     'INSERT INTO users (phone, name, username, pw_hash, email, email_verified_at, last_seen, created_at) VALUES (?,?,?,?,?,?,?,?)',
-    `login:${username.toLowerCase()}`, name, username, await hashPassword(password), email, email ? now() : null, now(), now(),
+    `login:${username.toLowerCase()}`, name, username, hashPassword(password), email, email ? now() : null, now(), now(),
   );
   const user = getUser(Number(r.lastInsertRowid));
   consumeInvite(inv);
@@ -307,15 +297,14 @@ api.post('/auth/register', async (req, res) => {
   res.status(201).json({ user: selfUser(user) });
 });
 
-api.post('/auth/admin-login', async (req, res) => {
+api.post('/auth/admin-login', (req, res) => {
   const login = str(String(req.body?.login ?? ''), 'login', { min: 1, max: 64 }).toLowerCase();
   const password = str(String(req.body?.password ?? ''), 'password', { min: 1, max: 200 });
-  // the failures of a stranger count against his own address only: failing on purpose cannot lock the administrator out of the console
-  if (!authLimit(`adminlogin-ip:${ip(req)}`, 10, 600_000) || !authLimit(`adminlogin:${ip(req)}:${login}`, 5, 600_000) || !authLimit(`adminlogin-any:${login}`, 40, 600_000)) throw new HttpError(429, 'too_many_requests');
+  if (!rateLimit(`adminlogin-ip:${ip(req)}`, 10, 600_000) || !rateLimit(`adminlogin:${login}`, 5, 600_000)) throw new HttpError(429, 'too_many_requests');
   const name = login.replace(/^@/, '');
   const user = q.get('SELECT * FROM users WHERE admin_login = ? AND is_admin = 1', name)
     || q.get('SELECT * FROM users WHERE username = ? COLLATE NOCASE AND is_admin = 1 AND admin_pass IS NOT NULL', name);
-  const ok = await verifyPassword(password, user?.admin_pass);
+  const ok = verifyPassword(password, user?.admin_pass);
   if (!user || !ok) {
     aud(req, 'auth.admin_login_failed', { actor: null, details: { login } });
     loginFailed(ip(req), login, true);
@@ -347,7 +336,7 @@ api.post('/auth/email/request', async (req, res) => {
 
 api.post('/auth/email/verify', (req, res) => {
   if (!emailEnabled()) throw new HttpError(404, 'email_disabled');
-  if (!authLimit(`mailv-ip:${ip(req)}`, 30, 600_000)) throw new HttpError(429, 'too_many_requests');
+  if (!rateLimit(`mailv-ip:${ip(req)}`, 30, 600_000)) throw new HttpError(429, 'too_many_requests');
   const email = normalizeEmail(req.body?.email);
   const code = str(req.body?.code, 'code', { min: 6, max: 6 });
   let user = q.get('SELECT * FROM users WHERE email = ?', email);
@@ -608,13 +597,13 @@ function broadcastProfile(userId) {
 
 api.get('/me', (req, res) => res.json({ user: selfUser(req.user) }));
 
-api.post('/me/password', async (req, res) => {
+api.post('/me/password', (req, res) => {
   const me = getUser(req.user.id);
   if (!rateLimit(`setpw:${me.id}`, 10, 600_000)) throw new HttpError(429, 'too_many_requests');
   // just signed in with a code from the own mail: that is the proof, the forgotten password is not asked for
   const byMail = !!q.get("SELECT 1 AS x FROM sessions WHERE id = ? AND via = 'email' AND created_at > ?", req.session.id, now() - 30 * 60_000);
-  if (me.pw_hash && !byMail && !(await verifyPassword(String(req.body?.current_password ?? ''), me.pw_hash))) throw new HttpError(403, 'wrong_password');
-  const next = goodPassword(req.body?.new_password, me.username, req.body?.username, me.name);
+  if (me.pw_hash && !byMail && !verifyPassword(String(req.body?.current_password ?? ''), me.pw_hash)) throw new HttpError(403, 'wrong_password');
+  const next = goodPassword(req.body?.new_password);
   let username = me.username;
   if (!username) {
     username = String(req.body?.username ?? '').replace(/^@/, '').trim();
@@ -622,7 +611,7 @@ api.post('/me/password', async (req, res) => {
     if (q.get('SELECT 1 AS x FROM users WHERE username = ? COLLATE NOCASE AND id != ?', username, me.id)) throw new HttpError(409, 'username_taken');
     q.run('UPDATE users SET username = ? WHERE id = ?', username, me.id);
   }
-  q.run('UPDATE users SET pw_hash = ? WHERE id = ?', await hashPassword(next), me.id);
+  q.run('UPDATE users SET pw_hash = ? WHERE id = ?', hashPassword(next), me.id);
   aud(req, 'auth.password_set');
   res.json({ user: selfUser(getUser(me.id)) });
 });
@@ -896,12 +885,12 @@ wireNotify({ postMessage, pushChat });
 wireDirectory({ pushChat });
 wireExtras({ pushChat, e2eNeed });
 wireForum({ postMessage, pushChat });
-wireFeatures({ postMessage, assertCanPost });
-wireMini({ postMessage, assertCanPost });
-wireTasks({ postMessage, assertCanPost });
-wireDeals({ postMessage, assertCanPost });
-wireApprovals({ postMessage, assertCanPost });
-wireNotes({ postMessage, assertCanPost });
+wireFeatures({ postMessage });
+wireMini({ postMessage });
+wireTasks({ postMessage });
+wireDeals({ postMessage });
+wireApprovals({ postMessage });
+wireNotes({ postMessage });
 
 api.get('/chats', (req, res) => res.json({ chats: listChats(req.user.id) }));
 
@@ -1352,8 +1341,6 @@ api.post('/chats/:id/messages', (req, res) => {
     const src = getMessage(int(b.forward_of, 'forward_of'));
     if (!src || !membership(src.chat_id, req.user.id)) throw new HttpError(404, 'not_found');
     if (isSecretChat(src.chat_id) || isSecretChat(chat.id) || src.once) throw new HttpError(403, 'secret_no_forward');
-    // a file the sender shared for a limited time: a copy in another chat would keep it open for good
-    if (src.access_until && src.sender_id !== req.user.id) throw new HttpError(403, 'forward_forbidden');
     const sender = src.sender_id ? getUser(src.sender_id)?.name : null;
     text = src.text;
     kind = ['poll', 'event', 'miniapp', 'task', 'note', 'deal'].includes(src.kind) ? 'text' : src.kind;
@@ -1580,7 +1567,7 @@ api.post('/chats/:id/stickers', async (req, res) => {
     emoji = String.fromCodePoint(...cp.split('_').map((x) => parseInt(x, 16)));
   } else {
     // a sticker of a set the person has, or one of their own
-    const s = b.set_item_id !== undefined ? setItemFor(req.user.id, int(b.set_item_id, 'set_item_id')) : q.get('SELECT * FROM stickers WHERE id = ? AND user_id = ?', int(b.sticker_id, 'sticker_id'), req.user.id);
+    const s = b.set_item_id !== undefined ? setItemFor(req.user.id, int(b.set_item_id, 'set_item_id')) : q.get('SELECT * FROM stickers WHERE id = ?', int(b.sticker_id, 'sticker_id'));
     if (!s) throw new HttpError(404, 'not_found');
     fileId = s.file_id;
     emoji = s.emoji;
@@ -1856,7 +1843,7 @@ api.post('/files/:id/thumb', async (req, res) => {
 // shared media / files / links of a chat (the "Media & files" panel)
 api.get('/chats/:id/media', (req, res) => {
   const id = int(req.params.id, 'id');
-  const floor = Math.max(0, requireMember(id, req.user.id).cleared_before || 0); // "clear history" hides these too
+  requireMember(id, req.user.id);
   const kind = oneOf(String(req.query.kind || 'media'), 'kind', ['media', 'files', 'links']);
   const beforeId = int(req.query.before, 'before', { optional: true });
   const at = beforeId === undefined ? { sql: '1', args: [] } : place(beforeId, '<');
@@ -1865,7 +1852,7 @@ api.get('/chats/:id/media', (req, res) => {
     : kind === 'files' ? "kind IN ('file','audio')"
       : "kind = 'text' AND text LIKE '%http%'";
   const rows = q.all(
-    `SELECT * FROM messages WHERE chat_id = ? AND id > ? AND ${at.sql} AND ${where} ORDER BY created_at DESC, id DESC LIMIT ?`, id, floor, ...at.args, limit + 1,
+    `SELECT * FROM messages WHERE chat_id = ? AND ${at.sql} AND ${where} ORDER BY created_at DESC, id DESC LIMIT ?`, id, ...at.args, limit + 1,
   );
   const page = rows.slice(0, limit).map((r) => {
     const m = messageOut(r);

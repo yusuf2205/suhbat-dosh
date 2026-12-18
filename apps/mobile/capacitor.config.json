@@ -5,13 +5,13 @@
   "backgroundColor": "#fbc700",
   "appendUserAgent": "SuhbatShell/mobile SuhbatApp/0.2.26",
   "server": {
-    "cleartext": false,
+    "cleartext": true,
     "allowNavigation": [
       "*"
     ]
   },
   "android": {
-    "allowMixedContent": false,
+    "allowMixedContent": true,
     "webContentsDebuggingEnabled": false
   },
   "ios": {

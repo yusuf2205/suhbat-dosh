@@ -61,11 +61,7 @@ export const config = {
   maxUploadBytes: (Number(env.MAX_UPLOAD_MB) || 5120) * 1024 * 1024,
   cookieSecure: bool(env.COOKIE_SECURE, production),
   trustProxy: bool(env.TRUST_PROXY, false),
-  // how many reverse proxies stand between the internet and the server (Caddy = 1; Cloudflare in front of Caddy = 2)
-  proxyHops: Math.max(1, Math.min(5, Number(env.TRUST_PROXY_HOPS) || 1)),
   sessionTtlMs: 365 * 24 * 3600 * 1000,
-  // an administrator who has been away this long signs in again (ordinary accounts stay signed in)
-  adminSessionTtlMs: (Number(env.ADMIN_SESSION_DAYS) || 14) * 24 * 3600 * 1000,
   logLevel: env.LOG_LEVEL || 'info',
   telegramToken: env.TELEGRAM_BOT_TOKEN || '',
   telegramApiBase: (env.TELEGRAM_API_BASE || 'https://api.telegram.org').replace(/\/$/, ''),

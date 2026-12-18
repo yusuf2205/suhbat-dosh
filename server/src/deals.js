@@ -38,7 +38,7 @@ deals.post('/chats/:id/deals', (req, res) => {
   const id = int(req.params.id, 'id');
   const me = requireMember(id, req.user.id);
   const chat = q.get('SELECT * FROM chats WHERE id = ?', id);
-  host.assertCanPost(chat, me, req.user.id); // channel read-only, restricted members, blocked private chats, read-only mirrors
+  if (chat.type === 'channel' && me.role === 'member') throw new HttpError(403, 'channel_readonly');
   if (isEncrypted(id)) throw new HttpError(403, 'secret_no_tasks');
   if (!rateLimit(`deal:${req.user.id}`, 30, 60_000)) throw new HttpError(429, 'slow_down');
   const title = str(req.body?.title, 'title', { min: 1, max: 300 });
@@ -76,7 +76,6 @@ deals.post('/deals/:id/agree', (req, res) => {
 deals.post('/deals/:id/done', (req, res) => {
   const d = load(int(req.params.id, 'id'));
   const me = requireMember(d.chat_id, req.user.id);
-  host.assertCanPost(q.get('SELECT * FROM chats WHERE id = ?', d.chat_id), me, req.user.id); // a deal nobody owns is open to every member, but not to a restricted one or a channel reader
   if (!(d.owner_id === req.user.id || d.creator_id === req.user.id || d.owner_id === null || me.role !== 'member')) throw new HttpError(403, 'forbidden');
   const done = req.body?.done === undefined ? !d.done : req.body.done === true;
   q.run('UPDATE deals SET done = ?, done_at = ? WHERE id = ?', done ? 1 : 0, done ? now() : null, d.id);

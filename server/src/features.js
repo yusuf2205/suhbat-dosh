@@ -14,7 +14,7 @@ import {
 import { serviceMessage } from './notify.js';
 import { searchMessages } from './search.js';
 
-let host = { postMessage: null, assertCanPost: null };
+let host = { postMessage: null };
 export function wireFeatures(h) { host = h; }
 
 export const features = express.Router();
@@ -139,8 +139,7 @@ features.get('/scheduled', (req, res) => {
 
 features.post('/chats/:id/schedule', (req, res) => {
   const id = int(req.params.id, 'id');
-  const me = requireMember(id, req.user.id);
-  host.assertCanPost(q.get('SELECT * FROM chats WHERE id = ?', id), me, req.user.id); // the same rules as for a message sent now
+  requireMember(id, req.user.id);
   if (q.get('SELECT COUNT(*) AS n FROM scheduled WHERE user_id = ?', req.user.id).n >= 100) throw new HttpError(400, 'too_many_scheduled');
   const text = str(req.body?.text, 'text', { min: 1, max: LIMITS.TEXT_MAX });
   const at = parseWhen(req.body?.send_at);
@@ -197,8 +196,6 @@ function runDue() {
         serviceMessage(s.user_id, `⏰ Напоминание: ${s.text}`);
       } else if (membership(s.chat_id, s.user_id)) {
         const chat = q.get('SELECT * FROM chats WHERE id = ?', s.chat_id);
-        // rights may have changed since it was scheduled (restricted, blocked, channel): then it is dropped, not sent
-        host.assertCanPost(chat, membership(s.chat_id, s.user_id), s.user_id);
         const replyTo = s.reply_to && q.get('SELECT 1 AS x FROM messages WHERE id = ? AND chat_id = ?', s.reply_to, s.chat_id) ? s.reply_to : null;
         host.postMessage({ chat, user, text: s.text, replyTo, silent: !!s.silent });
       }
@@ -220,7 +217,7 @@ features.post('/chats/:id/polls', (req, res) => {
   const id = int(req.params.id, 'id');
   const me = requireMember(id, req.user.id);
   const chat = q.get('SELECT * FROM chats WHERE id = ?', id);
-  host.assertCanPost(chat, me, req.user.id); // channel read-only, restricted members, blocked private chats, read-only mirrors
+  if (chat.type === 'channel' && me.role === 'member') throw new HttpError(403, 'channel_readonly');
   if (!rateLimit(`poll:${req.user.id}`, 10, 60_000)) throw new HttpError(429, 'slow_down');
   const question = str(req.body?.question, 'question', { min: 1, max: 255 });
   const raw = Array.isArray(req.body?.options) ? req.body.options : [];
@@ -301,7 +298,7 @@ features.post('/chats/:id/events', (req, res) => {
   const id = int(req.params.id, 'id');
   const me = requireMember(id, req.user.id);
   const chat = q.get('SELECT * FROM chats WHERE id = ?', id);
-  host.assertCanPost(chat, me, req.user.id); // channel read-only, restricted members, blocked private chats, read-only mirrors
+  if (chat.type === 'channel' && me.role === 'member') throw new HttpError(403, 'channel_readonly');
   if (!rateLimit(`event:${req.user.id}`, 20, 60_000)) throw new HttpError(429, 'slow_down');
   const title = str(req.body?.title, 'title', { min: 1, max: 120 });
   const description = str(req.body?.description || '', 'description', { max: 500 });

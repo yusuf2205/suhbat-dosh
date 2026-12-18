@@ -54,8 +54,7 @@ for (const p of config.superAdminPhones) q.run('UPDATE users SET is_admin = 1, a
 
 const app = express();
 app.disable('x-powered-by');
-// a number, not `true`: with `true` Express believes the first (client-written) entry of X-Forwarded-For
-if (config.trustProxy) app.set('trust proxy', config.proxyHops);
+if (config.trustProxy) app.set('trust proxy', true);
 
 // ---- security headers
 app.use((req, res, next) => {
@@ -101,7 +100,7 @@ app.use((req, res, next) => {
   next();
 });
 
-const hostOf = (req) => (config.trustProxy && String(req.headers['x-forwarded-host'] || '').split(',').pop().trim()) || req.headers.host;
+const hostOf = (req) => (config.trustProxy && req.headers['x-forwarded-host']) || req.headers.host;
 const originOk = (req) => {
   const o = req.headers.origin;
   if (!o) return true; // non-browser clients; cookies are SameSite=Strict anyway
@@ -343,16 +342,7 @@ attach(server, {
     handleDirect(userId, m, ws);
   },
   onSocketClose: lanGone,
-  // the same rule as ip() in api.js: Cloudflare's header, else the entry the nearest trusted proxy wrote (counted from the right), never the client's own first entry
-  clientIp: (req) => {
-    if (config.trustProxy) {
-      const cf = String(req.headers['cf-connecting-ip'] || '').trim();
-      if (cf) return cf;
-      const list = String(req.headers['x-forwarded-for'] || '').split(',').map((x) => x.trim()).filter(Boolean);
-      if (list.length) return list[Math.max(0, list.length - config.proxyHops)];
-    }
-    return req.socket.remoteAddress || '';
-  },
+  clientIp: (req) => (config.trustProxy ? String(req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || '').split(',')[0].trim() : '') || req.socket.remoteAddress || '',
   onOffline(userId) {
     handleOffline(userId);
     leaveGroupCall(userId);

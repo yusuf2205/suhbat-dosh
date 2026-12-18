@@ -37,12 +37,9 @@ if (params.has('change')) {
 
 function normalize(v) {
   let s = v.trim();
-  if (!/^https?:\/\//i.test(s)) s = `https://${s}`;
+  if (!/^https?:\/\//i.test(s)) s = `http://${s}`;
   const u = new URL(s);
   if (!['http:', 'https:'].includes(u.protocol)) throw new Error('protocol');
-  // plain http is for the phone itself and for a *.local name only (the app refuses it for anything else): passwords and cookies must not travel in the clear
-  const local = u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '10.0.2.2' || u.hostname.endsWith('.local');
-  if (u.protocol === 'http:' && !local) throw new Error('https_required');
   return u.origin;
 }
 
@@ -59,10 +56,8 @@ document.getElementById('f').addEventListener('submit', async (e) => {
     clearTimeout(timer);
     localStorage.setItem(KEY, origin);
     location.replace(origin);
-  } catch (e) {
-    err.textContent = e.message === 'https_required'
-      ? 'Нужен адрес с https:// / https:// manzil kerak'
-      : 'Не удаётся подключиться / Ulanib bo‘lmadi';
+  } catch {
+    err.textContent = 'Не удаётся подключиться / Ulanib bo‘lmadi';
     btn.disabled = false;
   }
 });
