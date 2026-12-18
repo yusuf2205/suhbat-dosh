@@ -1352,6 +1352,8 @@ api.post('/chats/:id/messages', (req, res) => {
     const src = getMessage(int(b.forward_of, 'forward_of'));
     if (!src || !membership(src.chat_id, req.user.id)) throw new HttpError(404, 'not_found');
     if (isSecretChat(src.chat_id) || isSecretChat(chat.id) || src.once) throw new HttpError(403, 'secret_no_forward');
+    // a file the sender shared for a limited time: a copy in another chat would keep it open for good
+    if (src.access_until && src.sender_id !== req.user.id) throw new HttpError(403, 'forward_forbidden');
     const sender = src.sender_id ? getUser(src.sender_id)?.name : null;
     text = src.text;
     kind = ['poll', 'event', 'miniapp', 'task', 'note', 'deal'].includes(src.kind) ? 'text' : src.kind;
@@ -1578,7 +1580,7 @@ api.post('/chats/:id/stickers', async (req, res) => {
     emoji = String.fromCodePoint(...cp.split('_').map((x) => parseInt(x, 16)));
   } else {
     // a sticker of a set the person has, or one of their own
-    const s = b.set_item_id !== undefined ? setItemFor(req.user.id, int(b.set_item_id, 'set_item_id')) : q.get('SELECT * FROM stickers WHERE id = ?', int(b.sticker_id, 'sticker_id'));
+    const s = b.set_item_id !== undefined ? setItemFor(req.user.id, int(b.set_item_id, 'set_item_id')) : q.get('SELECT * FROM stickers WHERE id = ? AND user_id = ?', int(b.sticker_id, 'sticker_id'), req.user.id);
     if (!s) throw new HttpError(404, 'not_found');
     fileId = s.file_id;
     emoji = s.emoji;
@@ -1854,7 +1856,7 @@ api.post('/files/:id/thumb', async (req, res) => {
 // shared media / files / links of a chat (the "Media & files" panel)
 api.get('/chats/:id/media', (req, res) => {
   const id = int(req.params.id, 'id');
-  requireMember(id, req.user.id);
+  const floor = Math.max(0, requireMember(id, req.user.id).cleared_before || 0); // "clear history" hides these too
   const kind = oneOf(String(req.query.kind || 'media'), 'kind', ['media', 'files', 'links']);
   const beforeId = int(req.query.before, 'before', { optional: true });
   const at = beforeId === undefined ? { sql: '1', args: [] } : place(beforeId, '<');
@@ -1863,7 +1865,7 @@ api.get('/chats/:id/media', (req, res) => {
     : kind === 'files' ? "kind IN ('file','audio')"
       : "kind = 'text' AND text LIKE '%http%'";
   const rows = q.all(
-    `SELECT * FROM messages WHERE chat_id = ? AND ${at.sql} AND ${where} ORDER BY created_at DESC, id DESC LIMIT ?`, id, ...at.args, limit + 1,
+    `SELECT * FROM messages WHERE chat_id = ? AND id > ? AND ${at.sql} AND ${where} ORDER BY created_at DESC, id DESC LIMIT ?`, id, floor, ...at.args, limit + 1,
   );
   const page = rows.slice(0, limit).map((r) => {
     const m = messageOut(r);
