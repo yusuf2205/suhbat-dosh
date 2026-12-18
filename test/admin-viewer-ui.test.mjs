@@ -164,6 +164,9 @@ test('admin chat: a picture keeps its place before it arrives, so opening a conv
     const st = await page.$eval('img.abub-img', (i) => ({ ar: i.style.aspectRatio, w: i.style.width }));
     assert.equal(st.ar.replace(/\s/g, ''), '300/200', 'the place of the picture is reserved from its size');
     assert.ok(parseInt(st.w, 10) > 0, 'with a width');
+    // on a phone the bar of a personal chat shows the phone number of each side (it was hidden while reading)
+    const phones = await page.$$eval('.achat-who .acw-contact', (l) => l.filter((e) => getComputedStyle(e).display !== 'none').map((e) => e.textContent));
+    assert.deepEqual(phones.sort(), ['+998900031011', '+998900031012'], 'both numbers are on the screen');
     if (hasVideo) {
       await page.waitForSelector('video.abub-vid');
       const v = await page.$eval('video.abub-vid', (e) => ({ ar: e.style.aspectRatio, w: e.style.width, h: Math.round(e.getBoundingClientRect().height) }));

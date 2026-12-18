@@ -623,7 +623,7 @@ html.adm-locked, html:has(.adlg), html:has(.alb) { overflow: hidden; }
   html.adm-reading .achat-who { margin: 0 0 8px; padding: 6px 8px; gap: 6px; row-gap: 4px; border-radius: 14px; }
   html.adm-reading .acw-main { gap: 6px; align-items: center; }
   html.adm-reading .acw-side small:not(.acw-contact) { display: none; }
-  html.adm-reading .achat-who small.acw-contact { display: none; }
+  html.adm-reading .achat-who small.acw-contact { display: block; margin: 0; font-size: .68rem; line-height: 1.2; white-space: nowrap; }   /* the number stays: who is who is the first thing the reader looks for */
   html.adm-reading .acw-and { margin-top: 0; }
   html.adm-reading .acw-side a, html.adm-reading .acw-side b { -webkit-line-clamp: 1; }
   html.adm-reading .acw-side.right { text-align: right; }
