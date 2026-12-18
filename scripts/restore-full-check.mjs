@@ -24,12 +24,12 @@ if (!up) { bad('the app starts on the restored database', 'no answer in 4 minute
   const lastMsg = db.prepare('SELECT MAX(created_at) t FROM messages').get().t;
   ok('the database holds the people and the messages', `${users} people, ${messages} messages, newest ${Math.round((Date.now() - lastMsg) / 3600000)} h old`);
   try {
-    // a person with an ordinary sign-in by code; if everybody here is an administrator (they need a password), the flag is taken off in THIS COPY
+    // a person with an ordinary sign-in by code; if the only account with a phone is an administrator (it needs a password), the flag is taken off in THIS COPY
     // (the folder of the database is the scratch copy of scripts/restore-full.sh; the flag is only touched when RESTORE_TEST=1)
     let user = db.prepare("SELECT id, phone FROM users WHERE is_bot = 0 AND is_admin = 0 AND phone GLOB '+[0-9]*' ORDER BY last_seen DESC LIMIT 1").get();
     if (!user && process.env.RESTORE_TEST === '1') {
       user = db.prepare("SELECT id, phone FROM users WHERE is_bot = 0 AND phone GLOB '+[0-9]*' ORDER BY last_seen DESC LIMIT 1").get();
-      if (user) { const w = new DatabaseSync(process.env.RESTORE_DB || '/db/suhbat.db'); w.exec('PRAGMA busy_timeout = 10000'); w.prepare('UPDATE users SET is_admin = 0 WHERE id = ?').run(user.id); w.close(); notes.push('everybody was an administrator: the flag was taken off one account in the copy to sign in by code'); }
+      if (user) { const w = new DatabaseSync(process.env.RESTORE_DB || '/db/suhbat.db'); w.exec('PRAGMA busy_timeout = 10000'); w.prepare('UPDATE users SET is_admin = 0 WHERE id = ?').run(user.id); w.close(); notes.push('no ordinary account signs in by phone code (people here use a login): the administrator flag was taken off the one phone account in the copy to sign in by code'); }
     }
     const a = await call('POST', '/api/auth/request', { phone: user.phone });
     const v = await call('POST', '/api/auth/verify', { phone: user.phone, code: a.data.dev_code, name: 'Restore check' });
