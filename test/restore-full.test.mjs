@@ -44,7 +44,7 @@ test('a restored copy comes up in the restore-test mode, people sign in, chats a
   s = await up({ ...env0(), DATA_DIR: dir, DB_DIR: scratch, RESTORE_TEST: '1' });
   try {
     assert.match(s.log(), /"restore_test":true/, 'the app knows it is only a test');
-    const r = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', 'scripts/restore-full-check.mjs'], { cwd: root, env: { ...env0(), RESTORE_DB: path.join(scratch, 'suhbat.db') }, encoding: 'utf8', timeout: 60_000 });
+    const r = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', 'scripts/restore-full-check.mjs'], { cwd: root, env: { ...env0(), RESTORE_DB: path.join(scratch, 'suhbat.db'), RESTORE_TEST: '1' }, encoding: 'utf8', timeout: 60_000 });
     assert.equal(r.status, 0, `the check failed:\n${r.stdout}\n${r.stderr}`);
     assert.match(r.stdout, /"ok":true/);
     assert.match(r.stdout, /the newest messages of a chat are read/);
