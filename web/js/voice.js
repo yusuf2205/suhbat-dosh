@@ -14,6 +14,7 @@ let current = null; // message being played
 let speed = currentSpeed();
 let bar = null;
 let vnote = null;      // a round video message that is playing: { m, el }
+let follow = null;     // keeps the bar under the header of whatever chat is open (also while paused)
 let goTo = null;       // set by the chat: opens the chat and scrolls to a message
 
 /** The chat tells the player how to reach a message (keeps this file free of a circular import). */
@@ -196,6 +197,7 @@ function dropNote() {
   vnote = null;
   el.pause();
   bar?.remove(); bar = null;
+  clearInterval(follow);
   document.body.classList.remove('has-gplayer');
   window.removeEventListener('resize', placeBar);
 }
@@ -207,6 +209,7 @@ export function closePlayer() {
   current = null;
   bar?.remove();
   bar = null;
+  clearInterval(follow);
   document.body.classList.remove('has-gplayer');
   window.removeEventListener('resize', placeBar);
 }
@@ -233,6 +236,8 @@ function showBar() {
     document.body.append(bar);
     document.body.classList.add('has-gplayer');
     window.addEventListener('resize', placeBar);
+    clearInterval(follow);
+    follow = setInterval(() => { if (bar) updateBar(); }, 400);   // a chat opened or closed while it is paused moves the header
   }
   updateBar();
 }
@@ -254,7 +259,9 @@ function updateBar() {
   placeBar();
   const r = bar._r;
   const when = new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  r.title.replaceChildren(h('b', null, senderOf(m) || t('voice.player')), ` ${when}`);
+  const other = S.active !== m.chat_id ? S.chats.get(m.chat_id) : null;   // playing in another chat: say which
+  const where = other ? ` · ${other.title || other.peer?.name || ''}` : '';
+  r.title.replaceChildren(h('b', null, senderOf(m) || t('voice.player')), ` ${when}${where}`);
   r.play.replaceChildren(icon(a.paused ? 'play' : 'pause', 22));
   const d = (Number.isFinite(a.duration) && a.duration) || m.duration || 0;
   r.time.textContent = `${fmt(a.currentTime)} / ${fmt(d)}`;

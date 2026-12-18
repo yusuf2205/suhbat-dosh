@@ -363,6 +363,13 @@ test('messenger: voice messages have a waveform and a round button, the player g
     await page.goBack().catch(() => {});
     await page.waitForSelector('.chatlist .ci', { state: 'attached' });
     assert.ok(await page.$('.gplayer'), 'the player is still there after leaving the chat');
+    // pause it, go back into the chat where it plays: the bar sits right under the header there (it must not be left where the list was)
+    await page.click('.gplayer .gp-play');
+    await page.click(`.ci[data-chat-id="${seed.chat}"]`);
+    await page.waitForSelector('.chat-head');
+    await page.waitForTimeout(600);
+    const pos = await page.evaluate(() => ({ head: document.querySelector('.chat-head').getBoundingClientRect().bottom, bar: document.querySelector('.gplayer')?.getBoundingClientRect().top }));
+    assert.ok(pos.bar !== undefined && Math.abs(pos.bar - pos.head) < 3, `the bar is under the header of its chat: ${JSON.stringify(pos)}`);
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
