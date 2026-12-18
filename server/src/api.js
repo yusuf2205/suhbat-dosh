@@ -896,12 +896,12 @@ wireNotify({ postMessage, pushChat });
 wireDirectory({ pushChat });
 wireExtras({ pushChat, e2eNeed });
 wireForum({ postMessage, pushChat });
-wireFeatures({ postMessage });
-wireMini({ postMessage });
-wireTasks({ postMessage });
-wireDeals({ postMessage });
-wireApprovals({ postMessage });
-wireNotes({ postMessage });
+wireFeatures({ postMessage, assertCanPost });
+wireMini({ postMessage, assertCanPost });
+wireTasks({ postMessage, assertCanPost });
+wireDeals({ postMessage, assertCanPost });
+wireApprovals({ postMessage, assertCanPost });
+wireNotes({ postMessage, assertCanPost });
 
 api.get('/chats', (req, res) => res.json({ chats: listChats(req.user.id) }));
 

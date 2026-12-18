@@ -29,7 +29,7 @@ approvals.post('/chats/:id/approvals', (req, res) => {
   const id = int(req.params.id, 'id');
   const me = requireMember(id, req.user.id);
   const chat = q.get('SELECT * FROM chats WHERE id = ?', id);
-  if (chat.type === 'channel' && me.role === 'member') throw new HttpError(403, 'channel_readonly');
+  host.assertCanPost(chat, me, req.user.id); // channel read-only, restricted members, blocked private chats, read-only mirrors
   if (isEncrypted(id)) throw new HttpError(403, 'secret_no_tasks');
   if (chat.imported_from === 'tgbridge') throw new HttpError(400, 'bridge_text_only');
   if (!rateLimit(`approval:${req.user.id}`, 20, 60_000)) throw new HttpError(429, 'slow_down');

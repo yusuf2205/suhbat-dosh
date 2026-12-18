@@ -6,6 +6,7 @@ import { HttpError, int, now, rateLimit } from './util.js';
 import { emit } from './realtime.js';
 import { EVENTS } from '../../shared/contracts.js';
 import { getMessage, isEncrypted, memberIds, messageOut, requireMember } from './service.js';
+import { isOwner } from './adminperms.js';
 
 export const aifix = express.Router();
 
@@ -64,7 +65,11 @@ aifix.post('/ai/correct', (req, res) => {
   if (b.kind === 'transcribe') {
     const m = getMessage(int(b.message_id, 'message_id'));
     if (!m) throw new HttpError(404, 'not_found');
-    requireMember(m.chat_id, req.user.id);
+    const me = requireMember(m.chat_id, req.user.id);
+    // the corrected text is shown to the whole chat: not by a channel reader or a restricted member, nor in a chat where a block stands
+    const chat = q.get('SELECT * FROM chats WHERE id = ?', m.chat_id);
+    if (chat.type === 'channel' && me.role === 'member') throw new HttpError(403, 'channel_readonly');
+    if (me.role === 'member' && !me.can_send) throw new HttpError(403, 'restricted');
     if (isEncrypted(m.chat_id)) throw new HttpError(403, 'secret_no_transcribe');
     const tr = q.get('SELECT * FROM transcripts WHERE message_id = ? AND status = \'done\'', m.id);
     if (!tr) throw new HttpError(404, 'not_found');
@@ -81,7 +86,8 @@ aifix.post('/ai/correct', (req, res) => {
 });
 
 // ------------------------------------------------------------------ administrators: glossary, frequent corrections, export
-const needAdmin = (req, _res, next) => (req.user?.is_admin ? next() : next(new HttpError(403, 'forbidden')));
+// the glossary and the exported corrections (people's own words) belong to the main administrator, like any console route nobody has handed out
+const needAdmin = (req, _res, next) => (isOwner(req.user) ? next() : next(new HttpError(403, 'forbidden')));
 
 aifix.get('/ai/admin/glossary', needAdmin, (_req, res) => {
   res.json({ items: q.all('SELECT id, kind, lang, term_from, term_to FROM ai_glossary ORDER BY kind, lang, term_from') });

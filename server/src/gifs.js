@@ -88,6 +88,8 @@ export function makeGifs(host) {
     const m = getMessage(int(req.body?.message_id, 'message_id'));
     if (!m) throw new HttpError(404, 'not_found');
     requireMember(m.chat_id, req.user.id);
+    // a one-time video, or a file opened for a limited time, must not be kept and sent on from "saved GIFs"
+    if (m.once || (m.access_until && m.sender_id !== req.user.id)) throw new HttpError(403, 'gif_not_savable');
     const f = m.file_id ? q.get('SELECT * FROM files WHERE id = ?', m.file_id) : null;
     if (!f || !(f.mime === 'image/gif' || f.mime === 'image/webp' || /^video\//.test(f.mime))) throw new HttpError(415, 'gif_invalid');
     return keep(req, res, f.id);

@@ -725,7 +725,9 @@ admin.get('/files/:id', async (req, res) => {
   const f = q.get('SELECT * FROM files WHERE id = ?', str(req.params.id, 'id', { min: 8, max: 40 }));
   if (!f || !fs.existsSync(filePath(f.id))) throw new HttpError(404, 'not_found');
   if (f.chat_id) hiddenChat(req, f.chat_id);
-  for (const m of q.all('SELECT DISTINCT chat_id FROM messages WHERE file_id = ?', f.id)) hiddenChat(req, m.chat_id);
+  const used = q.all('SELECT DISTINCT chat_id FROM messages WHERE file_id = ?', f.id);
+  for (const m of used) hiddenChat(req, m.chat_id);
+  if (!f.chat_id && !used.length && !isOwner(req.user)) throw new HttpError(403, 'no_permission'); // belongs to no chat: a story, a profile picture
   audit(req.user.id, 'admin.view_file', { target_type: 'file', target_id: f.id, ip: req.ip, details: { name: f.name } });
   const ext = (String(f.name).split('.').pop() || '').toLowerCase();
   const inlineMedia = /^(image\/(jpeg|png|gif|webp)|audio\/|video\/)/.test(f.mime);

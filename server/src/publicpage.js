@@ -42,7 +42,7 @@ publicPage.get('/c/:slug', (req, res) => {
   if (!chat) { res.status(404).type('html').send('<!doctype html><meta charset="utf-8"><title>404</title><link rel="stylesheet" href="/c-page.css"><main class="pp"><h1>Канал не найден</h1><p><a href="/">Suhbat-dosh</a></p></main>'); return; }
   const before = Number(req.query.before) > 0 ? Number(req.query.before) : Number.MAX_SAFE_INTEGER;
   const rows = q.all(
-    `SELECT * FROM messages WHERE chat_id = ? AND id < ? AND kind IN ('text','image','video','file') AND once = 0 AND (text != '' OR file_id IS NOT NULL)
+    `SELECT * FROM messages WHERE chat_id = ? AND id < ? AND thread_of IS NULL AND kind IN ('text','image','video','file') AND once = 0 AND (text != '' OR file_id IS NOT NULL)
      ORDER BY id DESC LIMIT 31`, chat.id, before);
   const more = rows.length > 30;
   const posts = rows.slice(0, 30);
@@ -74,7 +74,7 @@ publicPage.get('/c/:slug/f/:fid', (req, res) => {
   const fid = String(req.params.fid || '');
   if (!chat || !/^[\w-]{8,40}$/.test(fid)) { res.status(404).end(); return; }
   const f = q.get(
-    `SELECT f.* FROM files f JOIN messages m ON m.file_id = f.id WHERE f.id = ? AND m.chat_id = ? AND m.once = 0 AND m.kind IN ('image','video')`, fid, chat.id);
+    `SELECT f.* FROM files f JOIN messages m ON m.file_id = f.id WHERE f.id = ? AND m.chat_id = ? AND m.thread_of IS NULL AND m.once = 0 AND m.kind IN ('image','video')`, fid, chat.id);
   if (!f || !/^(image\/(jpeg|png|gif|webp)|video\/)/.test(f.mime) || !fs.existsSync(filePath(fid))) { res.status(404).end(); return; }
   res.setHeader('Content-Type', f.mime);
   res.setHeader('Content-Disposition', 'inline');

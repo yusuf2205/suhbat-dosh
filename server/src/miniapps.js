@@ -29,7 +29,7 @@ mini.post('/chats/:id/mini', (req, res) => {
   const id = int(req.params.id, 'id');
   const me = requireMember(id, req.user.id);
   const chat = q.get('SELECT * FROM chats WHERE id = ?', id);
-  if (chat.type === 'channel' && me.role === 'member') throw new HttpError(403, 'channel_readonly');
+  host.assertCanPost(chat, me, req.user.id); // channel read-only, restricted members, blocked private chats, read-only mirrors
   if (!rateLimit(`mini:${req.user.id}`, 20, 60_000)) throw new HttpError(429, 'slow_down');
   const type = req.body?.type;
   if (!['checklist', 'expenses'].includes(type)) throw new HttpError(400, 'invalid_input');
@@ -45,7 +45,8 @@ mini.post('/chats/:id/mini', (req, res) => {
 mini.post('/mini/:id/op', (req, res) => {
   if (!rateLimit(`miniop:${req.user.id}`, 120, 60_000)) throw new HttpError(429, 'slow_down');
   const a = load(int(req.params.id, 'id'));
-  requireMember(a.chat_id, req.user.id);
+  const me = requireMember(a.chat_id, req.user.id);
+  host.assertCanPost(q.get('SELECT * FROM chats WHERE id = ?', a.chat_id), me, req.user.id); // a read-only channel or a restricted member cannot change it
   const data = JSON.parse(a.data);
   const op = req.body?.op;
   const members = new Set(memberIds(a.chat_id));

@@ -45,7 +45,7 @@ tasks.post('/chats/:id/tasks', (req, res) => {
   const id = int(req.params.id, 'id');
   const me = requireMember(id, req.user.id);
   const chat = q.get('SELECT * FROM chats WHERE id = ?', id);
-  if (chat.type === 'channel' && me.role === 'member') throw new HttpError(403, 'channel_readonly');
+  host.assertCanPost(chat, me, req.user.id); // channel read-only, restricted members, blocked private chats, read-only mirrors
   if (isEncrypted(id)) throw new HttpError(403, 'secret_no_tasks');
   if (!rateLimit(`task:${req.user.id}`, 40, 60_000)) throw new HttpError(429, 'slow_down');
   const title = str(req.body?.title, 'title', { min: 1, max: 200 });
@@ -78,6 +78,7 @@ function canEdit(k, me, uid) {
 tasks.post('/tasks/:id/toggle', (req, res) => {
   const k = load(int(req.params.id, 'id'));
   const me = requireMember(k.chat_id, req.user.id);
+  host.assertCanPost(q.get('SELECT * FROM chats WHERE id = ?', k.chat_id), me, req.user.id); // an unassigned task is open to every member, but not to a restricted one or a channel reader
   if (!canEdit(k, me, req.user.id)) throw new HttpError(403, 'forbidden');
   const done = req.body?.done === undefined ? !k.done : !!req.body.done;
   q.run('UPDATE tasks SET done = ?, done_at = ?, done_by = ? WHERE id = ?', done ? 1 : 0, done ? now() : null, done ? req.user.id : null, k.id);
@@ -88,6 +89,7 @@ tasks.post('/tasks/:id/toggle', (req, res) => {
 tasks.patch('/tasks/:id', (req, res) => {
   const k = load(int(req.params.id, 'id'));
   const me = requireMember(k.chat_id, req.user.id);
+  host.assertCanPost(q.get('SELECT * FROM chats WHERE id = ?', k.chat_id), me, req.user.id); // same
   if (!canEdit(k, me, req.user.id)) throw new HttpError(403, 'forbidden');
   const b = req.body || {};
   if (b.title !== undefined) {

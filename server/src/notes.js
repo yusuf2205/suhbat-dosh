@@ -50,7 +50,7 @@ notes.post('/chats/:id/notes', (req, res) => {
   const id = int(req.params.id, 'id');
   const me = requireMember(id, req.user.id);
   const chat = q.get('SELECT * FROM chats WHERE id = ?', id);
-  if (chat.type === 'channel' && me.role === 'member') throw new HttpError(403, 'channel_readonly');
+  host.assertCanPost(chat, me, req.user.id); // channel read-only, restricted members, blocked private chats, read-only mirrors
   if (isEncrypted(id)) throw new HttpError(403, 'secret_no_notes');
   if (!rateLimit(`note:${req.user.id}`, 20, 60_000)) throw new HttpError(429, 'slow_down');
   const title = str(req.body?.title, 'title', { min: 1, max: 80 });
@@ -83,7 +83,8 @@ notes.get('/notes/:id', (req, res) => {
 notes.post('/notes/:id/op', (req, res) => {
   if (!rateLimit(`noteop:${req.user.id}`, 600, 60_000)) throw new HttpError(429, 'slow_down');
   const n0 = load(int(req.params.id, 'id'));
-  requireMember(n0.chat_id, req.user.id);
+  const me = requireMember(n0.chat_id, req.user.id);
+  host.assertCanPost(q.get('SELECT * FROM chats WHERE id = ?', n0.chat_id), me, req.user.id); // a read-only channel or a restricted member cannot rewrite the note
   const b = req.body || {};
   const base = int(b.rev, 'rev', { min: 0 });
   const pos = int(b.pos, 'pos', { min: 0 });
@@ -153,7 +154,8 @@ notes.get('/notes/:id/versions/:rev', (req, res) => {
 notes.post('/notes/:id/restore', (req, res) => {
   if (!rateLimit(`noterestore:${req.user.id}`, 30, 3600_000)) throw new HttpError(429, 'slow_down');
   const n0 = load(int(req.params.id, 'id'));
-  requireMember(n0.chat_id, req.user.id);
+  const me = requireMember(n0.chat_id, req.user.id);
+  host.assertCanPost(q.get('SELECT * FROM chats WHERE id = ?', n0.chat_id), me, req.user.id); // same rule as for an edit
   const rev = int(req.body?.rev, 'rev', { min: 0 });
   const done = tx(() => {
     const n = load(n0.id);
