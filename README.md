@@ -74,6 +74,8 @@ docker compose exec suhbat node scripts/restore-check.mjs   # проверка �
 | `MAX_UPLOAD_MB` | лимит одного файла | `50` |
 | `COOKIE_SECURE` | Secure-cookie и HSTS | `true` в production |
 | `TRUST_PROXY` | доверять `X-Forwarded-*` от вашего прокси | `false` |
+| `TRUST_PROXY_HOPS` | сколько прокси стоит перед сервером (Caddy или прокси NAS = 1); адрес клиента берётся с правого края `X-Forwarded-For`, за Cloudflare — из `CF-Connecting-IP` | `1` |
+| `ADMIN_SESSION_DAYS` | через сколько дней без захода сеанс администратора заканчивается (у обычных аккаунтов сеанс не истекает) | `14` |
 | `PORT`, `HOST`, `DATA_DIR` | сеть и каталог данных | `3000`, `0.0.0.0`, `./data` |
 | `BIND_ADDRESS`, `HOST_PORT`, `DOMAIN` | публикация порта / домен для Caddy (compose) | `127.0.0.1`, `3000` |
 | `BACKUP_DIR`, `BACKUP_KEEP` | каталог и число хранимых копий | `./backups`, `14` |

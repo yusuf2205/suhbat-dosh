@@ -15,7 +15,7 @@ import { EVENTS } from '../../shared/contracts.js';
 import { ROOM_MAX_TOP, roomMax } from './groupcalls.js';
 import { REGISTRATION_MODES, createInvite, getSetting, registrationMode, setSetting } from './access.js';
 import { broadcast } from './notify.js';
-import { hashPassword, verifyPassword } from './passwords.js';
+import { hashPassword, verifyPassword, weakReason } from './passwords.js';
 import { DEFAULT_QUOTA_MB, quotaFor, safetyAdmin, usedBytes } from './safety.js';
 import { transcriberReady } from './transcribe.js';
 import { translatorReady } from './translate.js';
@@ -567,9 +567,9 @@ admin.get('/exports/now', async (req, res) => {
   audit(req.user.id, 'admin.export_data', { target_type: spec.scope, target_id: String(spec.scope_id), chat_id: spec.scope === 'chat' ? spec.scope_id : null, ip: req.ip, details: { title: about.title, format: spec.format, media: spec.media } });
   await streamExport(res, { ...spec, viewer: req.user });
 });
-admin.post('/exports', (req, res) => {
+admin.post('/exports', async (req, res) => {
   exportAllowed(req, exportSpec(req.body || {}));
-  const l = createLink(req.user.id, req.body || {});
+  const l = await createLink(req.user.id, req.body || {});
   audit(req.user.id, 'admin.export_link', { target_type: l.scope, target_id: String(l.scope_id), chat_id: l.scope === 'chat' ? l.scope_id : null, ip: req.ip, details: { title: l.title, format: l.format, media: l.media, expires_at: l.expires_at, view: l.view, allow_download: l.allow_download, max_views: l.max_views, max_downloads: l.max_downloads, password: l.password } });
   res.status(201).json({ link: l });
 });
@@ -771,7 +771,7 @@ admin.post('/users/:id/logout', (req, res) => {
 });
 
 /** A forgotten password: the main administrator gives a new one (shown once, never written to the journal); the old sessions end. */
-admin.post('/users/:id/password', (req, res) => {
+admin.post('/users/:id/password', async (req, res) => {
   ownerOnly(req);
   const u = target(req);
   if (u.id === req.user.id) throw new HttpError(400, 'cannot_self');
@@ -780,7 +780,7 @@ admin.post('/users/:id/password', (req, res) => {
   if (!u.username) throw new HttpError(400, 'no_login');
   const abc = 'abcdefghjkmnpqrstuvwxyz23456789';
   const password = Array.from({ length: 12 }, () => abc[crypto.randomInt(abc.length)]).join('');
-  q.run('UPDATE users SET pw_hash = ? WHERE id = ?', hashPassword(password), u.id);
+  q.run('UPDATE users SET pw_hash = ? WHERE id = ?', await hashPassword(password), u.id);
   for (const s of q.all('SELECT id FROM sessions WHERE user_id = ? AND revoked = 0', u.id)) dropSession(s.id);
   q.run('UPDATE sessions SET revoked = 1 WHERE user_id = ?', u.id);
   audit(req.user.id, 'admin.reset_password', { target_type: 'user', target_id: String(u.id), ip: req.ip });
@@ -1057,14 +1057,15 @@ admin.get('/credentials', (req, res) => {
   res.json({ login: u.admin_login || null, has_password: !!u.admin_pass });
 });
 
-admin.put('/credentials', (req, res) => {
+admin.put('/credentials', async (req, res) => {
   const me = getUser(req.user.id);
   const login = str(String(req.body?.login ?? ''), 'login', { min: 4, max: 64 }).toLowerCase();
   const password = str(String(req.body?.password ?? ''), 'password', { min: 10, max: 200 });
   if (!/^[a-z0-9._-]{4,64}$/.test(login)) throw new HttpError(400, 'invalid_login');
-  if (me.admin_pass && !verifyPassword(String(req.body?.current_password ?? ''), me.admin_pass)) throw new HttpError(403, 'wrong_password');
+  if (weakReason(password, login, me.name)) throw new HttpError(400, 'weak_password');
+  if (me.admin_pass && !(await verifyPassword(String(req.body?.current_password ?? ''), me.admin_pass))) throw new HttpError(403, 'wrong_password');
   try {
-    q.run('UPDATE users SET admin_login = ?, admin_pass = ? WHERE id = ?', login, hashPassword(password), me.id);
+    q.run('UPDATE users SET admin_login = ?, admin_pass = ? WHERE id = ?', login, await hashPassword(password), me.id);
   } catch (e) {
     if (/UNIQUE/.test(e.message)) throw new HttpError(409, 'login_taken');
     throw e;

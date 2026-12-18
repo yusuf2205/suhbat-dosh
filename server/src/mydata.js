@@ -53,12 +53,12 @@ mydata.get('/me/activity', (req, res) => {
  * Delete my account. Personal chats and the files in them go; my messages in groups and channels stay, shown as a
  * deleted user (as in the admin tool). The password (when set) and the word DELETE are required.
  */
-mydata.delete('/me', (req, res) => {
+mydata.delete('/me', async (req, res) => {
   if (!rateLimit(`erase:${req.user.id}`, 5, 3600_000)) throw new HttpError(429, 'slow_down');
   const u = getUser(req.user.id);
   if (u.is_admin) throw new HttpError(400, 'cannot_ban_admin'); // the administrator account is removed from the admin panel
   if (req.body?.confirm !== 'DELETE') throw new HttpError(400, 'invalid_input');
-  if (u.pw_hash && !verifyPassword(String(req.body?.password || ''), u.pw_hash)) throw new HttpError(403, 'wrong_password');
+  if (u.pw_hash && !(await verifyPassword(String(req.body?.password || ''), u.pw_hash))) throw new HttpError(403, 'wrong_password');
   const chats = q.all("SELECT c.id FROM chats c JOIN members m ON m.chat_id = c.id WHERE m.user_id = ? AND c.type = 'direct'", u.id).map((r) => r.id);
   const watchers = new Map(chats.map((id) => [id, memberIds(id).filter((x) => x !== u.id)]));
   const fileIds = [];

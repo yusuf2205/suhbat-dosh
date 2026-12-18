@@ -86,7 +86,7 @@ drive.get('/drive/:id/shares', (req, res) => {
   res.json({ shares: q.all('SELECT * FROM drive_shares WHERE user_id = ? AND file_id = ? ORDER BY created_at DESC LIMIT 50', req.user.id, r.file_id).map((s) => shareOut(s)) });
 });
 
-drive.post('/drive/:id/share', (req, res) => {
+drive.post('/drive/:id/share', async (req, res) => {
   if (!rateLimit(`share:${req.user.id}`, 30, 3600_000)) throw new HttpError(429, 'slow_down');
   const r = q.get('SELECT * FROM drive_items WHERE id = ? AND user_id = ?', int(req.params.id, 'id'), req.user.id);
   if (!r) throw new HttpError(404, 'not_found');
@@ -99,7 +99,7 @@ drive.post('/drive/:id/share', (req, res) => {
   const token = rid(18);
   q.run(
     'INSERT INTO drive_shares (token, user_id, file_id, pw_hash, expires_at, max_downloads, created_at) VALUES (?,?,?,?,?,?,?)',
-    token, req.user.id, r.file_id, pw ? hashPassword(pw) : null, hours ? now() + Math.round(hours * 3600_000) : null, maxDl, now(),
+    token, req.user.id, r.file_id, pw ? await hashPassword(pw) : null, hours ? now() + Math.round(hours * 3600_000) : null, maxDl, now(),
   );
   audit(req.user.id, 'drive.share', { target_type: 'file', target_id: r.file_id, details: { password: !!pw, hours, max_downloads: maxDl } });
   res.status(201).json({ share: shareOut(q.get('SELECT * FROM drive_shares WHERE token = ?', token)) });
@@ -151,12 +151,12 @@ publicShare.get('/:token/meta', (req, res) => {
 const keys = new Map(); // one-time download keys: key -> { token, until }
 setInterval(() => { for (const [k, v] of keys) if (v.until < Date.now()) keys.delete(k); }, 60_000).unref();
 
-publicShare.post('/:token/unlock', (req, res) => {
+publicShare.post('/:token/unlock', async (req, res) => {
   const t = String(req.params.token || '').slice(0, 64);
   if (!rateLimit(`su:${ipOf(req)}:${t}`, 10, 10 * 60_000)) throw new HttpError(429, 'slow_down');
   const s = liveShare(t);
   if (!s) return res.status(404).json({ error: 'gone' });
-  if (s.pw_hash && !verifyPassword(String(req.body?.password || ''), s.pw_hash)) return res.status(403).json({ error: 'wrong_password' });
+  if (s.pw_hash && !(await verifyPassword(String(req.body?.password || ''), s.pw_hash))) return res.status(403).json({ error: 'wrong_password' });
   const key = rid(18);
   keys.set(key, { token: t, until: Date.now() + 5 * 60_000 });
   return res.json({ url: `/api/s/${t}/dl?k=${key}` });

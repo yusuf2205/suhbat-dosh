@@ -21,6 +21,7 @@ function userOfToken(token) {
   const s = q.get('SELECT * FROM sessions WHERE token_hash = ? AND revoked = 0', sha256(token));
   if (!s || now() - s.last_active > config.sessionTtlMs) return null;
   const u = getUser(s.user_id);
+  if (u?.is_admin && now() - s.last_active > config.adminSessionTtlMs) return null; // an administrator's session ends sooner (see authenticate in api.js)
   return u && !u.banned_at ? { user: u, session: s } : null;
 }
 
