@@ -1,4 +1,4 @@
-// Walkie-talkie (push to talk) in a group: one person speaks at a time, the voice goes out in short pieces over the WebSocket to the members who are
+// Walkie-talkie (push to talk) in a group or in a chat of two: one person speaks at a time, the voice goes out in short pieces over the WebSocket to the members who are
 // in the air and within the chosen distance of the speaker (1, 3 or 10 km, or everybody). The positions live only in this process's memory, only while
 // the person is in the air, and are never sent to anybody (the speaker is told just how many people hear them). A finished transmission is kept in the
 // group as a quiet voice message, so it can be listened to again and gets a transcript like any other voice message.
@@ -6,7 +6,9 @@ import fs from 'node:fs';
 import { q } from './db.js';
 import { emit } from './realtime.js';
 import { log, now, rid } from './util.js';
-import { getUser, membership } from './service.js';
+import { getUser, membership, memberIds } from './service.js';
+
+const memberCount = (chatId) => memberIds(chatId).length;
 import { filePath, readHead, removeFile, sniff } from './files.js';
 import { getHost } from './bots.js';
 import { transcribeAuto } from './transcribe.js';
@@ -55,7 +57,8 @@ const announce = (chatId, s) => emit([...s.air.keys()], info(chatId, s));
 
 function allowed(chatId, userId) {
   const chat = q.get('SELECT * FROM chats WHERE id = ?', chatId);
-  if (!chat || chat.type !== 'group' || chat.e2e) return null;
+  if (!chat || !['group', 'direct'].includes(chat.type) || chat.e2e) return null;
+  if (chat.type === 'direct' && memberCount(chatId) !== 2) return null;   // the chat with oneself (saved messages) has no one to talk to
   if (q.get('SELECT 1 AS x FROM secret_chats WHERE chat_id = ?', chatId)) return null;
   const mem = membership(chatId, userId);
   if (!mem || mem.banned) return null;

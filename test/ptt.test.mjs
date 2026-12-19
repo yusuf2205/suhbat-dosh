@@ -152,3 +152,20 @@ test('the window: one holds the button, the other sees who speaks and hears the 
     assert.ok(msgs.filter((m) => m.kind === 'voice').length >= 2, 'the transmission was kept');
   } finally { await browser.close(); }
 });
+
+test('a chat of two works too: one speaks, the other hears; a stranger cannot join it', async () => {
+  const direct = (await call(users.a.cookie, 'POST', '/api/chats/direct', { user_id: users.d.data.user.id })).data.chat;
+  for (const k of ['a', 'd']) socks[k].send({ type: 'ptt.join', chat_id: direct.id });
+  socks.b.send({ type: 'ptt.join', chat_id: direct.id });
+  await sleep(300);
+  assert.equal(socks.b.of('ptt.error').at(-1)?.code, 'forbidden', 'a third person is refused');
+  socks.d.send({ type: 'ptt.talk', chat_id: direct.id, range: 0 });
+  await sleep(200);
+  socks.d.send({ type: 'ptt.audio', chat_id: direct.id, seq: 0, d: piece(1200) });
+  await sleep(300);
+  assert.equal(socks.a.of('ptt.audio').filter((e) => e.chat_id === direct.id).length, 1);
+  socks.d.send({ type: 'ptt.end', chat_id: direct.id });
+  // the chat with oneself has no one to talk to
+  const mine = (await call(users.a.cookie, 'GET', '/api/chats')).data.chats.find((c) => c.saved);
+  if (mine) { socks.a.send({ type: 'ptt.join', chat_id: mine.id }); await sleep(200); assert.equal(socks.a.of('ptt.error').at(-1)?.chat_id, mine.id); }
+});
