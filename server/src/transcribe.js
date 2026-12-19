@@ -69,6 +69,16 @@ async function pump() {
   } finally { running = false; }
 }
 
+/** Put a voice message into the queue by itself (the walkie-talkie does it for every transmission); quietly does nothing when the transcriber is away. */
+export async function transcribeAuto(messageId, userId) {
+  try {
+    if (!(await transcriberAvailable())) return;
+    q.run("INSERT OR IGNORE INTO transcripts (message_id, status, requested_by, created_at, updated_at) VALUES (?, 'pending', ?, ?, ?)", messageId, userId, now(), now());
+    queue.push({ messageId, lang: '' });
+    pump();
+  } catch (e) { log('warn', 'auto transcript', { err: String(e.message).slice(0, 80) }); }
+}
+
 /** After a restart: jobs that were still pending go back into the queue. */
 export function resumeTranscriptions() {
   for (const r of q.all("SELECT message_id FROM transcripts WHERE status = 'pending' ORDER BY created_at")) queue.push({ messageId: r.message_id, lang: '' });

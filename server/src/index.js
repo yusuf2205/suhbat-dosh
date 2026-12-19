@@ -27,6 +27,7 @@ import { startNetLog } from './netlog.js';
 import { publicStatusCached } from './statuspage.js';
 import { noteRequest, startNetWatch } from './netwatch.js';
 import { handleGroupSignal, leave as leaveGroupCall } from './groupcalls.js';
+import { handlePtt, pttGone } from './ptt.js';
 import { handleDirect, lanGone } from './nearby.js';
 import { ensureBotFather } from './botfather.js';
 import { startTurn } from './turn.js';
@@ -342,6 +343,9 @@ attach(server, {
   onGroupSignal(userId, m) {
     handleGroupSignal(userId, m);
   },
+  onPtt(userId, m) {
+    handlePtt(userId, m);
+  },
   onDirect(userId, m, ws) {
     handleDirect(userId, m, ws);
   },
@@ -350,6 +354,7 @@ attach(server, {
   onOffline(userId) {
     handleOffline(userId);
     leaveGroupCall(userId);
+    pttGone(userId);
     q.run('UPDATE users SET last_seen = ? WHERE id = ?', now(), userId);
     broadcastPresence(userId);
   },

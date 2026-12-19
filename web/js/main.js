@@ -241,6 +241,7 @@ function showMaintenance() {
 async function onWs(ev) {
   if (typeof ev.type === 'string' && ev.type.startsWith('call.')) return handleCallEvent(ev);
   if (typeof ev.type === 'string' && ev.type.startsWith('gcall.')) return handleGroupCallEvent(ev);
+  if (typeof ev.type === 'string' && ev.type.startsWith('ptt.')) return S.ptt?.(ev);   // the walkie-talkie window listens only while it is open
   if (ev.type === 'direct.signal') return handleDirectSignal(ev);
   if (typeof ev.type === 'string' && ev.type.startsWith('direct.lan.')) return handleLanEvent(ev);
   switch (ev.type) {

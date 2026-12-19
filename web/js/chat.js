@@ -2303,6 +2303,7 @@ function chatMoreMenu(anchor) {
       ...(!c.imported && featureOn('rooms') ? [{ label: t('room.title'), onClick: () => joinGroupCall(c.id, false, { room: true }) }] : []),
       { icon: 'phone', label: t('gcall.audio'), onClick: () => joinGroupCall(c.id, false) },
       { icon: 'video', label: t('gcall.video'), onClick: () => joinGroupCall(c.id, true) },
+      ...(!c.imported && !c.e2e ? [{ icon: 'speaker', label: t('ptt.title'), onClick: () => import('./ptt.js').then((x) => x.openPtt(c)) }] : []),
     ] : []),
     { icon: 'user', label: t('chat.profile'), onClick: toggleInfo },
     { icon: 'grid', label: t('media.title'), onClick: () => openMediaPanel(c.id) },
