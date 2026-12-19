@@ -95,6 +95,7 @@ export function voiceNode(m) {
     setSpeed(v) { chip.textContent = `${v}x`; },
   };
   nodes.set(m.id, api);
+  if (current?.id !== m.id && savedPosition(m)) api.setProgress(savedPosition(m) / m.duration, savedPosition(m));
   if (current?.id === m.id) { api.setPlaying(!audio.paused); api.setProgress((audio.currentTime || 0) / (dur() || 1), audio.currentTime); }
 
   play.addEventListener('click', () => toggleMessage(m));
@@ -115,6 +116,31 @@ export function voiceNode(m) {
   return root;
 }
 
+// ---------------------------------------------------------------- remembered place of a long record
+// a record of a minute or more remembers the second it stopped at (on this device): back from another chat it goes on from there
+const POS_KEY = 'suhbat.playpos';
+const LONG = 60;
+function readPos() { try { return JSON.parse(localStorage.getItem(POS_KEY) || '{}') || {}; } catch { return {}; } }
+export function savedPosition(m) {
+  if (!m || !(m.duration >= LONG)) return 0;
+  const p = readPos()[m.id]?.[0] || 0;
+  return p > 3 && p < m.duration - 3 ? p : 0;
+}
+let lastSave = 0;
+function rememberPosition(m, sec, force = false) {
+  if (!m || !(m.duration >= LONG) || typeof m.id !== 'number') return;
+  const nowMs = Date.now();
+  if (!force && nowMs - lastSave < 2000) return;
+  lastSave = nowMs;
+  try {
+    const all = readPos();
+    if (sec > 3 && sec < m.duration - 3) all[m.id] = [Math.round(sec), nowMs]; else delete all[m.id];
+    const keys = Object.keys(all);
+    if (keys.length > 200) keys.sort((a, b) => all[a][1] - all[b][1]).slice(0, keys.length - 200).forEach((k) => delete all[k]);
+    localStorage.setItem(POS_KEY, JSON.stringify(all));
+  } catch { /* storage full or blocked: not important */ }
+}
+
 // ---------------------------------------------------------------- shared player
 function ensureAudio() {
   if (audio) return audio;
@@ -124,12 +150,14 @@ function ensureAudio() {
     if (!current) return;
     const d = audio.duration || current.duration || 0;
     nodes.get(current.id)?.setProgress(d ? audio.currentTime / d : 0, audio.currentTime);
+    rememberPosition(current, audio.currentTime);
     updateBar();
   });
   audio.addEventListener('play', () => { nodes.get(current?.id)?.setPlaying(true); updateBar(); });
-  audio.addEventListener('pause', () => { nodes.get(current?.id)?.setPlaying(false); updateBar(); });
+  audio.addEventListener('pause', () => { if (current && !audio.ended) rememberPosition(current, audio.currentTime, true); nodes.get(current?.id)?.setPlaying(false); updateBar(); });
   audio.addEventListener('ended', () => {
     const done = current;
+    rememberPosition(done, 0, true);
     nodes.get(done?.id)?.setPlaying(false);
     nodes.get(done?.id)?.setProgress(0, -1);
     const next = neighbour(done, 1);
@@ -158,13 +186,15 @@ export function toggleMessage(m, { at = 0 } = {}) {
     return;
   }
   if (current) {
+    rememberPosition(current, a.currentTime, true);
     nodes.get(current.id)?.setPlaying(false);
-    nodes.get(current.id)?.setProgress(0, -1);
+    nodes.get(current.id)?.setProgress(savedPosition(current) / (current.duration || 1) || 0, savedPosition(current) || -1);
   }
   current = m;
   a.src = m.file.url;
   a.playbackRate = speed;
-  const start = () => { if (at && a.duration) a.currentTime = at * a.duration; };
+  const resume = at ? 0 : savedPosition(m);
+  const start = () => { if (at && a.duration) a.currentTime = at * a.duration; else if (resume && a.duration) a.currentTime = Math.min(resume, a.duration - 1); };
   a.addEventListener('loadedmetadata', start, { once: true });
   a.play().catch(() => {});
   nodes.get(m.id)?.setSpeed(speed);
@@ -204,6 +234,7 @@ function dropNote() {
 
 export function closePlayer() {
   dropNote();
+  if (audio && current && !audio.ended) rememberPosition(current, audio.currentTime, true);
   if (audio) { audio.pause(); audio.removeAttribute('src'); audio.load(); }
   if (current) { nodes.get(current.id)?.setPlaying(false); nodes.get(current.id)?.setProgress(0, -1); }
   current = null;
