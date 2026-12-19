@@ -2297,6 +2297,19 @@ async function viewAccess() {
   const gcSave = h('button', { class: 'btn', type: 'button', onclick: async () => {
     try { const r = await send('PUT', '/api/admin/settings', { gcall_max: Number(gcIn.value) }); gcIn.value = r.gcall_max; gcMsg.textContent = 'Сохранено'; } catch (e) { gcMsg.textContent = errMsg(e); }
   } }, 'Сохранить');
+  const mt0 = (await get('/api/admin/maintenance').catch(() => ({}))).maintenance;
+  const mtText = h('input', { class: 'input', maxLength: 200, value: mt0?.text || '', placeholder: 'Например: Обновляем сервер, сообщения могут задерживаться', 'aria-label': 'Текст объявления' });
+  const pad = (n) => String(n).padStart(2, '0');
+  const toLocal = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+  const mtUntil = h('input', { class: 'input', type: 'datetime-local', value: mt0?.until ? toLocal(mt0.until) : '', 'aria-label': 'Показывать до' });
+  const mtMsg = h('span', { class: 'muted', role: 'status' });
+  const mtSave = async (clear) => {
+    try {
+      const r = await send('PUT', '/api/admin/maintenance', { text: clear ? '' : mtText.value, until: !clear && mtUntil.value ? new Date(mtUntil.value).getTime() : null });
+      if (clear) { mtText.value = ''; mtUntil.value = ''; }
+      mtMsg.textContent = r.maintenance ? 'Показывается у всех' : 'Убрано';
+    } catch (e) { mtMsg.textContent = errMsg(e); }
+  };
   const cred = await get('/api/admin/credentials').catch(() => ({ login: null, has_password: false }));
   const cLogin = h('input', { class: 'input', value: cred.login || '', autocomplete: 'username', autocapitalize: 'none', placeholder: 'Логин (латиница, от 4 символов)', 'aria-label': 'Логин' });
   const cNew = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', placeholder: 'Новый пароль (от 10 символов)', 'aria-label': 'Новый пароль' });
@@ -2321,6 +2334,9 @@ async function viewAccess() {
     h('div', { class: 'panel' }, h('h2', null, icon('phone', 18), 'Групповые звонки и голосовые комнаты'),
       h('p', { class: 'muted' }, `Сколько человек может быть в одном звонке или комнате (от 2 до ${st.gcall_max_top ?? 25}). Каждый участник отправляет своё видео всем остальным, поэтому при больших значениях нужен быстрый интернет у людей и на сервере TURN. Действует для новых входов, идущие звонки не прерываются.`),
       h('div', { class: 'toolbar' }, gcIn, gcSave, gcMsg)),
+    h('div', { class: 'panel' }, h('h2', null, icon('bell', 18), 'Объявление наверху'),
+      h('p', { class: 'muted' }, 'Тонкая полоса сверху у всех, кто сейчас в мессенджере (и у тех, кто зайдёт позже). Можно указать время, когда она сама исчезнет. Пустой текст убирает объявление.'),
+      h('div', { class: 'toolbar' }, mtText, mtUntil, h('button', { class: 'btn', type: 'button', onclick: () => mtSave(false) }, 'Показать'), h('button', { class: 'btn secondary', type: 'button', onclick: () => mtSave(true) }, 'Убрать'), mtMsg)),
     may('bridge') ? bridgePanel(br) : '',
     await exportsPanel(),
     h('div', { class: 'panel' }, h('h2', null, icon('lock', 18), 'Вход администратора'),

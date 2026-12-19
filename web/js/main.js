@@ -197,6 +197,7 @@ on('resync', resync);
 let polling = false;
 on('poll', async () => { if (polling) return; polling = true; try { await resync(); } finally { polling = false; } });   // the live socket does not hold on this network: the news are fetched by asking
 on('resync', lanStart);
+on('ws', (ev) => { if (ev.type === EVENTS.MAINTENANCE) { S.cfg = { ...(S.cfg || {}), maintenance: ev.maintenance }; showMaintenance(); } });
 on('ws', (ev) => { if (ev.type === EVENTS.READY && ev.build) checkForUpdate({ build: ev.build, silent: true }); });
 
 on('outbox:sent', ({ message }) => upsert(message.chat_id, message));
@@ -219,6 +220,22 @@ function notify(chat, m) {
     const n = new Notification(chatTitle(chat), { body: m.text ? m.text.slice(0, 120) : t(`msg.${m.kind === 'text' ? 'file' : m.kind}`), icon: '/icon.svg?v=2', tag: `chat-${chat.id}` });
     n.onclick = () => { window.focus(); openChat(chat.id); n.close(); };
   }
+}
+
+/** The notice of the administrator ("the server is being updated until 22:00"): a thin bar on top; it can be closed, and comes back when the words change. */
+let maintTimer = 0;
+function showMaintenance() {
+  document.getElementById('maint-bar')?.remove();
+  clearTimeout(maintTimer);
+  const mt = S.cfg?.maintenance;
+  if (!mt?.text || (mt.until && mt.until <= Date.now())) return;
+  const key = `${mt.text}|${mt.until || ''}`;
+  if (sessionStorage.getItem('suhbat.maint') === key) return;
+  const until = mt.until ? ` ${t('maint.until', { time: new Date(mt.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) })}` : '';
+  const bar = h('div', { id: 'maint-bar', class: 'maint-bar', role: 'status' }, h('span', null, mt.text + until),
+    h('button', { type: 'button', class: 'maint-x', 'aria-label': t('common.close'), onclick: () => { try { sessionStorage.setItem('suhbat.maint', key); } catch { /* private mode */ } bar.remove(); } }, '\u00d7'));
+  document.body.append(bar);
+  if (mt.until) maintTimer = setTimeout(showMaintenance, Math.min(mt.until - Date.now() + 500, 2 ** 31 - 1));
 }
 
 async function onWs(ev) {
@@ -416,7 +433,7 @@ async function enter(user) {
   paintedFor = null;
   // the settings and the chat list are asked for together, not one after the other
   await Promise.all([
-    api('GET', '/api/config').then((conf) => { S.cfg = conf; setConfig(conf); }).catch(() => { /* defaults */ }),
+    api('GET', '/api/config').then((conf) => { S.cfg = conf; setConfig(conf); showMaintenance(); }).catch(() => { /* defaults */ }),
     loadChats().catch(() => { /* offline start: list stays empty until reconnect */ }),
   ]);
   connect();

@@ -23,6 +23,12 @@ export function emit(userIds, event) {
   }
 }
 
+/** To everybody who is connected right now. */
+export function emitAll(event) {
+  const payload = JSON.stringify(event);
+  for (const set of conns.values()) for (const ws of set) if (ws.readyState === 1) ws.send(payload);
+}
+
 export function dropSession(sessionId) {
   for (const set of conns.values()) {
     for (const ws of set) {

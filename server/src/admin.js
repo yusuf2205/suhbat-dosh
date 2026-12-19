@@ -6,7 +6,8 @@ import { q, tx, place } from './db.js';
 import { HttpError, escapeLike, int, now, str } from './util.js';
 import { textCondition } from './search.js';
 import { dedupTotals, dedupState } from './dedup.js';
-import { dropSession, emit, isOnline } from './realtime.js';
+import { dropSession, emit, emitAll, isOnline } from './realtime.js';
+import { currentMaintenance, saveMaintenance } from './maintenance.js';
 import { audit, getUser, memberIds, messageOut } from './service.js';
 import { filePath, removeFile } from './files.js';
 import { playableFor } from './playable.js';
@@ -895,6 +896,15 @@ admin.put('/autoclean', (req, res) => {
 admin.post('/autoclean/run', (req, res) => {
   if (req.body?.confirm !== true) throw new HttpError(400, 'confirm_required');
   res.json(runAutoclean({ force: true, by: req.user.id, ip: req.ip }));
+});
+
+// ------------------------------------------------------------------ maintenance banner
+admin.get('/maintenance', (_req, res) => res.json({ maintenance: currentMaintenance() }));
+admin.put('/maintenance', (req, res) => {
+  const m = saveMaintenance(req.body?.text, req.body?.until);
+  audit(req.user.id, 'admin.maintenance', { ip: req.ip, details: { on: !!m, until: m?.until ?? null } });
+  emitAll({ type: EVENTS.MAINTENANCE, maintenance: m });
+  res.json({ maintenance: m });
 });
 
 // ------------------------------------------------------------------ registration, invitations

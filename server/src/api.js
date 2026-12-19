@@ -15,6 +15,7 @@ import {
   sha256, str,
 } from './util.js';
 import { dropSession, emit, isOnline } from './realtime.js';
+import { currentMaintenance } from './maintenance.js';
 import {
   chatOut, directKey, directPeerId, getMessage, getUser, isAdmin, isBlockedEitherWay, isEncrypted, listChats, memberIds,
   membership, messageOut, publicUser, refreshLastMessage, requireMember, selfUser, audit,
@@ -475,6 +476,7 @@ api.get('/config', (_req, res) => {
     registration: registrationMode(),
     dev_otp: config.otpMode === 'dev',
     ice_servers: currentIceServers(),
+    maintenance: currentMaintenance(),
   });
 });
 
