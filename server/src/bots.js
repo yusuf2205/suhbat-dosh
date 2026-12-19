@@ -216,7 +216,7 @@ setInterval(() => {
   for (const [k, v] of cbQueries) if (t - v.at > 5 * 60_000) cbQueries.delete(k);
 }, 60_000).unref();
 
-function botFromToken(token) {
+export function botFromToken(token) {
   const m = TOKEN_RE.exec(token || '');
   if (!m) return null;
   const bot = q.get('SELECT * FROM users WHERE bot_token_hash = ? AND is_bot = 1', sha256(token));

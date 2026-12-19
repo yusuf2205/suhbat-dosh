@@ -18,7 +18,8 @@ import { startSearchNorm } from './searchnorm.js';
 import { startDedup } from './dedup.js';
 import { startBridge } from './bridge.js';
 import { startWatchman } from './watchman.js';
-import { botApi } from './bots.js';
+import { botApi, getHost } from './bots.js';
+import { makeHookIn } from './hooks.js';
 import { counters, setWsCounter, startMonitors } from './ops.js';
 import { startScheduler } from './features.js';
 import { startSafetyJobs } from './safety.js';
@@ -154,6 +155,7 @@ app.use('/netctl', async (req, res) => {
 });
 
 app.use(botApi); // Telegram-style Bot API: /bot<token>/<method>
+app.use(makeHookIn({ postMessage: (a) => getHost().postMessage(a) })); // incoming webhooks of a chat: /hook/<token>
 app.use('/api', (req, res, next) => {
   res.setHeader('Cache-Control', 'no-store');
   if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !originOk(req)) {

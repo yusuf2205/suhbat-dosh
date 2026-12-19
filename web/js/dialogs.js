@@ -13,6 +13,7 @@ import { refreshTopics, topicsOf } from './topics.js';
 import { updatesSection } from './updates.js';
 import { openMediaPanel, storageSection } from './viewer.js';
 import { callSettingsSection, startCall } from './call.js';
+import { hooksSection } from './hooks.js';
 
 const fail = (e) => toast(errText(e.code));
 
@@ -208,6 +209,7 @@ export async function renderInfo(m, chatId) {
             h('button', { class: 'btn secondary', type: 'button', onclick: () => showQr(chat.title || t('info.invite'), link) }, t('qr.show')),
             h('button', { class: 'btn link', type: 'button', onclick: async () => { await api('POST', `/api/chats/${chat.id}/invite/reset`).catch(fail); draw(); } }, t('info.reset'))));
       }
+      if (isAdmin && !fromTg && !chat.e2e && ['group', 'channel'].includes(chat.type)) nodes.push(hooksSection(chat));
       if (isAdmin && !fromTg) {
         const picker = userPicker({
           exclude: new Set(members.map((x) => x.user.id)),
