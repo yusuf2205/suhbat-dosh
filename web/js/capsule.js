@@ -6,6 +6,9 @@ import { modal, toast } from './ui.js';
 
 export function openCapsule(chatId) {
   const text = h('textarea', { class: 'input', rows: 5, maxLength: 3800, placeholder: t('cap.ph'), 'aria-label': t('cap.ph') });
+  const pick = h('input', { type: 'file', accept: 'image/*,video/*,audio/*', hidden: true });
+  const picked = h('span', { class: 'muted' });
+  pick.addEventListener('change', () => { const f = pick.files?.[0]; picked.textContent = f ? `${f.name} (${Math.round(f.size / 1048576 * 10) / 10} МБ)` : ''; });
   const day = h('input', { class: 'input', type: 'date', 'aria-label': t('cap.date') });
   const addYears = (n) => { const d = new Date(); d.setFullYear(d.getFullYear() + n); return d; };
   const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -19,19 +22,26 @@ export function openCapsule(chatId) {
       h('button', { class: 'btn link', type: 'button', onclick: async () => { try { draw((await api('DELETE', `/api/scheduled/${s.id}`)).scheduled); } catch (e) { toast(errText(e.code)); } } }, t('chat.cancel')))));
   };
   api('GET', '/api/scheduled').then((r) => draw(r.scheduled)).catch(() => {});
+  let go;
   const win = modal({
     title: t('cap.new'),
-    body: [h('p', { class: 'muted' }, t('cap.hint')), text, h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap' } }, ...quick), h('label', { class: 'field' }, h('span', null, t('cap.date')), day), sealed,
-      h('button', { class: 'btn', type: 'button', onclick: async () => {
+    body: [h('p', { class: 'muted' }, t('cap.hint')), text, h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap' } }, ...quick), h('label', { class: 'field' }, h('span', null, t('cap.date')), day), h('div', { class: 'row', style: { gap: '8px', alignItems: 'center' } }, h('button', { class: 'btn secondary small', type: 'button', onclick: () => pick.click() }, t('cap.attach')), picked, pick), sealed,
+      go = h('button', { class: 'btn', type: 'button', onclick: async () => {
         const body = text.value.trim();
         const [y, m, d] = day.value.split('-').map(Number);
-        if (!body || !y) { toast(t('cap.need')); return; }
+        const file = pick.files?.[0] || null;
+        if ((!body && !file) || !y) { toast(t('cap.need')); return; }
         const at = new Date(y, m - 1, d, 9, 0, 0).getTime();
         try {
-          await api('POST', `/api/chats/${chatId}/capsule`, { text: body, send_at: at });
+          if (file) {
+            if (file.size > 300 * 1048576) { toast(t('cap.too_big')); return; }
+            go.disabled = true; go.textContent = t('cap.sending');
+            const r = await fetch(`/api/chats/${chatId}/capsule-file?name=${encodeURIComponent(file.name)}&send_at=${at}&caption=${encodeURIComponent(body)}`, { method: 'POST', headers: { 'content-type': file.type || 'application/octet-stream' }, body: file, credentials: 'same-origin' });
+            if (!r.ok) throw Object.assign(new Error('upload'), { code: (await r.json().catch(() => ({}))).error });
+          } else await api('POST', `/api/chats/${chatId}/capsule`, { text: body, send_at: at });
           win.close();
           toast(t('cap.done', { date: new Date(at).toLocaleDateString() }));
-        } catch (e) { toast(errText(e.code)); }
+        } catch (e) { go.disabled = false; go.textContent = t('cap.new'); toast(errText(e.code)); }
       } }, t('cap.new'))],
   });
   setTimeout(() => text.focus(), 50);

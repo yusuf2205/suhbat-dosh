@@ -1,5 +1,6 @@
 // User-facing extras: chat folders, scheduled messages & reminders, polls, global search, data export.
 import { awaitStillOpen } from './awaits.js';
+import { removeFile } from './files.js';
 import express from 'express';
 import { config } from './config.js';
 import { q, tx } from './db.js';
@@ -123,7 +124,7 @@ features.post('/chats/:id/sound', (req, res) => {
 });
 
 // ------------------------------------------------------------------ scheduled messages and reminders
-const schedOut = (s) => ({ id: s.id, kind: s.kind, chat_id: s.chat_id, text: s.text, reply_to: s.reply_to, send_at: s.send_at, created_at: s.created_at, silent: !!s.silent, when_online: !!s.when_online });
+const schedOut = (s) => ({ id: s.id, kind: s.kind, chat_id: s.chat_id, text: s.text, reply_to: s.reply_to, send_at: s.send_at, created_at: s.created_at, silent: !!s.silent, when_online: !!s.when_online, file: !!s.file_id });
 const scheduledOf = (uid) => q.all('SELECT * FROM scheduled WHERE user_id = ? ORDER BY send_at', uid).map(schedOut);
 const MAX_AHEAD = 366 * 86400_000;
 
@@ -189,6 +190,8 @@ features.patch('/scheduled/:id', (req, res) => {
 });
 
 features.delete('/scheduled/:id', (req, res) => {
+  const s = q.get('SELECT * FROM scheduled WHERE id = ? AND user_id = ?', int(req.params.id, 'id'), req.user.id);
+  if (s?.file_id) { q.run('DELETE FROM files WHERE id = ? AND NOT EXISTS (SELECT 1 FROM messages WHERE file_id = ?)', s.file_id, s.file_id); removeFile(s.file_id); }
   q.run('DELETE FROM scheduled WHERE id = ? AND user_id = ?', int(req.params.id, 'id'), req.user.id);
   res.json({ scheduled: q.all('SELECT * FROM scheduled WHERE user_id = ? ORDER BY send_at', req.user.id).map(schedOut) });
 });
@@ -211,7 +214,8 @@ function runDue() {
       } else if (membership(s.chat_id, s.user_id)) {
         const chat = q.get('SELECT * FROM chats WHERE id = ?', s.chat_id);
         const replyTo = s.reply_to && q.get('SELECT 1 AS x FROM messages WHERE id = ? AND chat_id = ?', s.reply_to, s.chat_id) ? s.reply_to : null;
-        host.postMessage({ chat, user, text: s.text, replyTo, silent: !!s.silent });
+        const fileOk = s.file_id && q.get('SELECT 1 AS x FROM files WHERE id = ?', s.file_id);
+        host.postMessage({ chat, user, text: s.text, replyTo, silent: !!s.silent, ...(fileOk ? { kind: s.file_kind || 'file', fileId: s.file_id, duration: s.file_duration } : {}) });
       }
     } catch (e) { log('error', 'scheduled send failed', { id: s.id, err: e.message }); }
   }

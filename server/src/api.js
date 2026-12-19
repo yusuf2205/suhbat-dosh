@@ -1777,6 +1777,35 @@ api.post('/chats/:id/files', async (req, res) => {
   res.status(201).json(out);
 });
 
+// A time capsule with a photo, a video or a recording: the file is stored now and goes out as a message on the chosen day.
+const CAPSULE_FILE_MAX = 300 * 1024 * 1024;
+api.post('/chats/:id/capsule-file', async (req, res) => {
+  const id = int(req.params.id, 'id');
+  const me = requireMember(id, req.user.id);
+  const chat = q.get('SELECT * FROM chats WHERE id = ?', id);
+  assertCanPost(chat, me, req.user.id);
+  if (isSecretChat(id) || chat.e2e) throw new HttpError(400, 'invalid_input');
+  if (!rateLimit(`upload:${req.user.id}`, 20, 60_000)) throw new HttpError(429, 'slow_down');
+  if (q.get('SELECT COUNT(*) AS n FROM scheduled WHERE user_id = ?', req.user.id).n >= 100) throw new HttpError(400, 'too_many_scheduled');
+  const at = Number(req.query.send_at);
+  if (!Number.isFinite(at) || at < now() + 86400_000 || at > now() + 10 * 366 * 86400_000) throw new HttpError(400, 'invalid_time');
+  const name = checkName(str(String(req.query.name ?? 'file'), 'name', { min: 1, max: 200 }));
+  const note = str(String(req.query.caption ?? ''), 'caption', { max: LIMITS.TEXT_MAX - 80 });
+  const duration = seconds(req.query.duration) ?? null;
+  const fid = rid(16);
+  const dest = filePath(fid);
+  const size = await receive(req, dest, Math.min(config.maxUploadBytes, CAPSULE_FILE_MAX));
+  if (size === 0) { removeFile(fid); throw new HttpError(400, 'empty_file'); }
+  try { assertQuota(req.user, size); } catch (e) { removeFile(fid); throw e; }
+  const type = sniff(readHead(dest), false);
+  if (!type || !['image', 'video', 'audio'].includes(type.kind)) { removeFile(fid); throw new HttpError(400, 'unsupported_type'); }
+  q.run('INSERT INTO files (id, owner_id, chat_id, name, mime, size, created_at) VALUES (?,?,?,?,?,?,?)', fid, req.user.id, id, name, type.mime, size, now());
+  const written = new Date().toISOString().slice(0, 10).split('-').reverse().join('.');
+  q.run("INSERT INTO scheduled (user_id, chat_id, kind, text, send_at, created_at, file_id, file_kind, file_duration) VALUES (?,?,'message',?,?,?,?,?,?)",
+    req.user.id, id, `\u23F3 Капсула времени, написана ${written}${note ? `\n\n${note}` : ''}`, Math.round(at), now(), fid, type.kind, ['video', 'audio'].includes(type.kind) ? duration : null);
+  res.status(201).json({ scheduled: q.all('SELECT * FROM scheduled WHERE user_id = ? ORDER BY send_at', req.user.id).map((s) => ({ id: s.id, chat_id: s.chat_id, text: s.text, send_at: s.send_at, kind: s.kind, file: !!s.file_id })) });
+});
+
 /** Serve a stored file. Ranges (video/audio seeking, PDF page streaming) are handled by sendFile. */
 async function sendFile(res, f, { download = false, pdfInline = false, thumb = false, noStore = false } = {}) {
   const mediaOk = /^(image\/(jpeg|png|gif|webp)|audio\/|video\/)/.test(f.mime);
