@@ -3,7 +3,7 @@
 import { S, fire, onPrefsSaved, savePrefsLocal } from './state.js';
 import { api } from './net.js';
 
-const LOCAL = new Set(['camId', 'micId', 'spkId', 'desktop', 'info', 'railWide', 'audioProcessing', 'strongNoise', 'capOk']);
+const LOCAL = new Set(['camId', 'micId', 'spkId', 'desktop', 'info', 'railWide', 'audioProcessing', 'strongNoise', 'capOk', 'dataSaver']);
 const BASE = { theme: 'auto', sound: true, desktop: false, textScale: 1, info: false };   // what a fresh device has: not worth sending
 
 let uid = null;

@@ -48,7 +48,7 @@ export function autoPhotosOn() {
 /** May this file be fetched in the background right now? kind: photo | video | file. */
 export function autoAllowed(kind, size) {
   const net = netClass();
-  if (net === 'none') return false;
+  if (net === 'none' || S.prefs.dataSaver) return false;   // the data saver: nothing is fetched until it is tapped
   const p = autoPolicy()[net];
   return !!p[kind] && size <= p.max * 1048576;
 }

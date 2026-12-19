@@ -1,8 +1,11 @@
+import { S } from './state.js';
+
 // How good the connection is right now, and who goes first when it is poor.
 // Where the browser reports the connection (Chrome, Edge, Android) it is believed; elsewhere the network counts as good.
 
 /** A slow connection (2G / 3G, "data saver", or a measured speed under about 1.5 Mbit/s). */
 export function slowNet() {
+  if (S.prefs?.dataSaver) return true;   // switched on by hand in Settings → Automatic download
   const c = typeof navigator !== 'undefined' ? navigator.connection : null;
   if (!c) return false;
   if (c.saveData) return true;

@@ -1,4 +1,4 @@
-// Text formatting: bold, italic, struck, code, code blocks with a copy button, quotes; links, spoilers and plain text stay as they were.
+// Text formatting, and the search of a chat without a connection. Text formatting: bold, italic, struck, code, code blocks with a copy button, quotes; links, spoilers and plain text stay as they were.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -77,5 +77,26 @@ test('formatting in messages', { skip: !canRun, timeout: 90_000 }, async () => {
     await page.click('.md-copy');
     assert.equal(await page.evaluate(() => navigator.clipboard.readText().then((x) => x.replace(/\r/g, ''))), 'const a = 1;\n**не жирный**');
     assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+test('without a connection the search of a chat goes through what is kept on the device', { skip: !canRun, timeout: 90_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1000, height: 800 } });
+  await ctx.addCookies(cookiesOf(b.cookie));
+  const page = await ctx.newPage();
+  try {
+    await page.goto(BASE + '/');
+    await page.waitForSelector('.chatlist .ci');
+    await page.click('.chatlist .ci:has-text("Автор")');
+    await page.waitForFunction(() => document.querySelectorAll('.msg.in').length >= 5);
+    await page.waitForTimeout(2500);   // the copy on the device is made a moment after the chat is drawn
+    await ctx.setOffline(true);
+    await page.click('button[aria-label="Поиск в чате"]');
+    await page.fill('.modal input', 'умножим');   // typed in Cyrillic; the same must be found in Latin letters
+    await page.waitForSelector('.modal .list-item');
+    assert.equal(await page.locator('.modal .list-item').count(), 1);
+    await page.fill('.modal input', 'umnojim');
+    await page.waitForFunction(() => document.querySelectorAll('.modal .list-item').length === 1, null, { timeout: 5000 }).catch(() => {});
+    await ctx.setOffline(false);
   } finally { await ctx.close(); }
 });

@@ -833,7 +833,7 @@ export function openSettings() {
     title: () => t('auto.title'),
     render() {
       const cur = netClass();
-      const nodes = [note(t('auto.hint', { net: t(`auto.net_${cur}`) }))];
+      const nodes = [note(t('auto.hint', { net: t(`auto.net_${cur}`) })), group(switchRow(t('auto.saver'), !!S.prefs.dataSaver, (v) => { S.prefs.dataSaver = v; savePrefs(); }, t('auto.saver_hint')))];
       for (const net of ['wifi', 'cellular', 'roaming']) {
         const p = autoPolicy()[net];
         const max = h('input', { class: 'input', type: 'number', min: 0, max: 2000, value: p.max, 'aria-label': t('auto.max'), style: { maxWidth: '110px' } });

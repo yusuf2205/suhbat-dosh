@@ -1,5 +1,7 @@
 import { showQr } from './qr.js';
 import { LIMITS, PRIVACY_VALUES } from '/shared/contracts.js';
+import { normalizeForSearch, queryVariants } from '/shared/search-norm.js';
+import { snapGet } from './snap.js';
 import { h, clear, debounce, uuid } from './dom.js';
 import { t, errText, LANGS, getLang } from './i18n.js';
 import { S, fire, savePrefs, chatTitle, isMuted } from './state.js';
@@ -319,7 +321,16 @@ export function openChatSearch(chatId, preset = '') {
       for (const msg of found) results.append(line(msg, term, true));
       return;
     }
-    const r = await api('GET', `/api/search/messages?q=${encodeURIComponent(term)}&chat_id=${chatId}${before ? `&before=${before}` : ''}`);
+    let r;
+    try { r = await api('GET', `/api/search/messages?q=${encodeURIComponent(term)}&chat_id=${chatId}${before ? `&before=${before}` : ''}`); } catch (e) {
+      // no connection: the same search through what is kept on the device (the latest messages of the chat), in any alphabet
+      if (e.status !== 0 && navigator.onLine !== false) throw e;
+      const kept = ((await snapGet(`m:${S.me.id}:${chatId}`)) || []).filter((x) => x.kind === 'text' && x.text && typeof x.id === 'number');
+      const want = queryVariants(term);
+      const found = kept.filter((x) => { const n = normalizeForSearch(x.text); return want.some((w) => n.includes(w)); }).sort((a, b) => b.id - a.id);
+      r = { messages: found.slice(0, 60), more: false };
+      if (mine === seq && !before) toast(t('search.offline'));
+    }
     if (mine !== seq) return;
     results.querySelector('.more')?.remove();
     if (!r.messages.length && !before) {
