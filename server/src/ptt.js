@@ -3,6 +3,7 @@
 // the person is in the air, and are never sent to anybody (the speaker is told just how many people hear them). A finished transmission is kept in the
 // group as a quiet voice message, so it can be listened to again and gets a transcript like any other voice message.
 import fs from 'node:fs';
+import express from 'express';
 import { q } from './db.js';
 import { emit } from './realtime.js';
 import { log, now, rid } from './util.js';
@@ -50,7 +51,7 @@ function hearers(s, speakerId, range) {
 }
 
 const info = (chatId, s) => ({
-  type: 'ptt.state', chat_id: chatId, listeners: s.air.size,
+  type: 'ptt.state', chat_id: chatId, listeners: s.air.size, air: [...s.air.keys()],
   speaker: s.floor ? { id: s.floor.userId, name: s.floor.name, since: s.floor.since } : null,
 });
 const announce = (chatId, s) => emit([...s.air.keys()], info(chatId, s));
@@ -94,6 +95,7 @@ function save(chatId, f) {
     const out = getHost().postMessage({ chat, user, text: '\u{1F4FB}', kind: 'voice', fileId: fid, duration: Math.max(1, Math.round(ms / 1000)), silent: true });
     const id = out?.message?.id ?? out?.id;
     if (id) transcribeAuto(id, f.userId);
+    if (out?.message) emit([...(chats.get(chatId)?.air.keys() || []), f.userId], { type: 'ptt.clip', chat_id: chatId, message: out.message });
   } catch (e) { removeFile(fid); log('warn', 'ptt save', { err: String(e.message).slice(0, 80) }); }
 }
 
@@ -169,3 +171,12 @@ export function pttGone(userId) {
 
 /** For tests and the console: how many people are in the air in a chat. */
 export const airCount = (chatId) => chats.get(chatId)?.air.size || 0;
+
+/** How many people are in the air in each of my chats (for the list of channels). */
+export const ptt = express.Router();
+ptt.get('/ptt/air', (req, res) => {
+  const mine = new Set(q.all('SELECT chat_id FROM members WHERE user_id = ? AND banned = 0', req.user.id).map((r) => r.chat_id));
+  const air = {};
+  for (const [chatId, s] of chats) if (mine.has(chatId) && s.air.size) air[chatId] = { n: s.air.size, speaker: s.floor ? s.floor.name : null };
+  res.json({ air });
+});

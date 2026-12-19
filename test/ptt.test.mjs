@@ -136,15 +136,16 @@ test('the window: one holds the button, the other sees who speaks and hears the 
   try {
     const a = await open('a', 41.300);
     const b = await open('b', 41.3045);
-    await a.selectOption('.modal.ptt select', '3');
+    await a.selectOption('.modal.ptt .ptt-range select', '3');
     await a.waitForTimeout(1500);   // the positions reach the server
     const box = await a.locator('.ptt-btn').boundingBox();
     await a.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await a.mouse.down();
     await b.waitForFunction(() => /ПРИЁМ|QABUL/.test(document.querySelector('.modal.ptt .ptt-pill')?.textContent || ''), null, { timeout: 8000 });
     assert.match(await b.locator('.modal.ptt .ptt-pill').innerText(), /A/);
-    assert.match(await a.locator('.modal.ptt .ptt-pill').innerText(), /ПЕРЕДАЧА|UZATISH/);
+    assert.match(await a.locator('.modal.ptt .ptt-pill').innerText(), /ЭФИРЕ|EFIRDASIZ/);
     await a.waitForTimeout(1500);
+    if (process.env.PTT_SHOT) { await a.setViewportSize({ width: 1300, height: 800 }); await a.waitForTimeout(300); await a.screenshot({ path: process.env.PTT_SHOT + '-a.png' }); await b.screenshot({ path: process.env.PTT_SHOT + '-b.png' }); await b.setViewportSize({ width: 340, height: 720 }); await b.waitForTimeout(300); await b.screenshot({ path: process.env.PTT_SHOT + '-b-narrow.png' }); }
     await a.mouse.up();
     await b.waitForFunction(() => /СВОБОДЕН|BO‘SH/.test(document.querySelector('.modal.ptt .ptt-pill')?.textContent || ''), null, { timeout: 8000 });
     await sleep(800);

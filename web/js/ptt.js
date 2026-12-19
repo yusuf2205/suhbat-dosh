@@ -1,13 +1,16 @@
-// Walkie-talkie of a group (push to talk). The button is held to speak (mouse, finger, Space or Enter); the voice goes out as short pieces of Opus over the
-// WebSocket to the members who are in the air within the chosen distance. The phone's position is sent to the server only while this window is open and
-// is never shown to anybody. Playing: live through MediaSource where the browser can, otherwise the whole transmission is played when it ends.
-import { h } from './dom.js';
+// Walkie-talkie (push to talk) of a group or of a chat of two. Left: the channels (my chats) with who is in the air; middle: the people of the channel,
+// the button (hold, Space or Enter; or tap on and tap off in "hands-free"), a wave; right: the feed of transmissions with the transcripts.
+// The voice goes out as short pieces of Opus over the WebSocket to those in the air within the chosen distance. The phone's position is sent to the
+// server only while this window is open, is kept in memory and is never shown to anybody. Playing: live through MediaSource where the browser can,
+// otherwise the whole transmission is played when it ends.
+import { h, clear } from './dom.js';
 import { t } from './i18n.js';
 import { S, chatTitle } from './state.js';
-import { wsSend } from './net.js';
-import { modal, toast } from './ui.js';
+import { api, wsSend } from './net.js';
+import { avatar, fmtTime, modal, toast } from './ui.js';
 
-const RANGE_KEY = 'suhbat.ptt.range';
+const KEY = (k) => `suhbat.ptt.${k}`;
+const pref = (k, d) => { const v = localStorage.getItem(KEY(k)); return v === null ? d : v; };
 
 function tone(ctx, freqs, step = 0.07) {
   freqs.forEach((f, i) => {
@@ -19,61 +22,143 @@ function tone(ctx, freqs, step = 0.07) {
     o.start(ctx.currentTime + i * step); o.stop(ctx.currentTime + (i + 1) * step);
   });
 }
-
 const b64 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192)); return btoa(s); };
 const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+const mmss = (ms) => { const s = Math.floor(ms / 1000); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
 
-export function openPtt(chat) {
-  const chatId = chat.id;
-  let ctx = null;                     // Web Audio, for the beeps (made on the first tap: browsers want a gesture)
-  let stream = null;                  // the microphone
+/** The chats a walkie-talkie can be opened in. */
+const eligible = (c) => !c.imported && !c.e2e && !c.secret && !c.saved && (c.type === 'group' || (c.type === 'direct' && c.peer && !c.peer.is_bot));
+
+export function openPtt(first) {
+  let chatId = first.id;
+  let ctx = null; let stream = null; let analyser = null;
   let rec = null; let seq = 0; let sending = Promise.resolve();
   let mode = 'idle';                  // idle | tx | rx
-  let watch = null; let lastPosAt = 0; let hasPos = false;
-  let keep = null;
-  let rx = null;                      // the transmission being heard: { audio, ms, sb, queue, parts, started }
-  let closed = false;
+  let speakerId = null; let inAir = [];
+  let watch = null; let lastPosAt = 0; let coords = null;
+  let rx = null; let closed = false; let txAt = 0;
+  let keep = null; let poll = null; let tick = null; let raf = null;
+  let feed = [];
 
+  // ---------------------------------------------------------------- the parts
+  const chatsList = () => [...S.chats.values()].filter(eligible);
+  const chan = h('div', { class: 'ptt-chans' });
+  const chanSel = h('select', { class: 'input ptt-chansel', 'aria-label': t('ptt.channels') });
+  const title = h('h3', { class: 'ptt-title' });
+  const people = h('div', { class: 'ptt-people' });
   const range = h('select', { class: 'input', 'aria-label': t('ptt.range') }, [[0, t('ptt.all')], [1, '1 km'], [3, '3 km'], [10, '10 km']].map(([v, l]) => h('option', { value: v }, l)));
-  range.value = localStorage.getItem(RANGE_KEY) || '3';
-  range.addEventListener('change', () => localStorage.setItem(RANGE_KEY, range.value));
+  range.value = pref('range', '3');
+  range.addEventListener('change', () => localStorage.setItem(KEY('range'), range.value));
   const pill = h('div', { class: 'ptt-pill' }, t('ptt.free'));
+  const canvas = h('canvas', { class: 'ptt-wave', width: 440, height: 56 });
   const label = h('span', { class: 'ptt-label' }, t('ptt.talk'));
   const sub = h('span', { class: 'ptt-sub' }, t('ptt.hold'));
   const btn = h('button', { class: 'ptt-btn', type: 'button', 'aria-label': t('ptt.talk') }, label, sub);
-  const air = h('span', null, '1');
-  const hear = h('span', { class: 'muted' }, '');
-  const note = h('p', { class: 'muted' }, t('ptt.hint'));
+  const hear = h('div', { class: 'muted ptt-hear' });
+  const toggle = (k, text, def, onchange) => {
+    const cb = h('input', { type: 'checkbox' }); cb.checked = pref(k, def) === '1';
+    cb.addEventListener('change', () => { localStorage.setItem(KEY(k), cb.checked ? '1' : '0'); onchange?.(cb.checked); });
+    return { cb, el: h('label', { class: 'ptt-tog' }, cb, h('span', null, text)) };
+  };
+  const roger = toggle('roger', t('ptt.roger'), '1');
+  const hands = toggle('hands', t('ptt.hands'), '0');
+  const noise = toggle('noise', t('ptt.noise'), '1', () => { stream?.getTracks().forEach((x) => x.stop()); stream = null; analyser = null; });
+  const feedBox = h('div', { class: 'ptt-feed' });
+  const feedCount = h('span', { class: 'muted' });
 
+  // ---------------------------------------------------------------- drawing
+  const drawChans = (air = {}) => {
+    const list = chatsList();
+    chan.replaceChildren(...list.map((c) => {
+      const a = air[c.id];
+      return h('button', { class: `ptt-chan${c.id === chatId ? ' on' : ''}`, type: 'button', onclick: () => switchTo(c.id) },
+        h('b', { class: 'ellipsis' }, chatTitle(c)),
+        h('span', { class: 'muted' }, a ? `${a.n} ${t('ptt.in_air_short')}${a.speaker ? ` · ${a.speaker}` : ''}` : t('ptt.quiet')),
+        h('i', { class: a ? 'dot live' : 'dot' }));
+    }));
+    chanSel.replaceChildren(...list.map((c) => h('option', { value: c.id }, chatTitle(c))));
+    chanSel.value = String(chatId);
+  };
+  const members = () => {
+    const c = S.chats.get(chatId) || first;
+    const rows = S.members.get(chatId);
+    if (rows?.length) return rows.filter((x) => !x.banned).map((x) => x.user);
+    return [S.me, ...(c.peer ? [c.peer] : [])];
+  };
+  const drawPeople = () => {
+    people.replaceChildren(...members().map((u) => {
+      const live = inAir.includes(u.id);
+      const cls = `ptt-person${live ? '' : ' away'}${speakerId === u.id ? (u.id === S.me.id ? ' tx' : ' rx') : ''}`;
+      return h('div', { class: cls }, avatar(u), h('span', { class: 'ellipsis' }, u.id === S.me.id ? `${u.name} (${t('ptt.you')})` : u.name));
+    }));
+  };
   const ui = (m, name = '') => {
     mode = m;
     btn.classList.toggle('is-tx', m === 'tx'); btn.classList.toggle('is-rx', m === 'rx');
     pill.classList.toggle('tx', m === 'tx'); pill.classList.toggle('rx', m === 'rx');
-    pill.textContent = m === 'tx' ? t('ptt.tx') : m === 'rx' ? `${t('ptt.rx')}: ${name}` : t('ptt.free');
     label.textContent = m === 'tx' ? t('ptt.onair') : m === 'rx' ? t('ptt.busy') : t('ptt.talk');
-    sub.textContent = m === 'tx' ? t('ptt.release') : m === 'rx' ? name : t('ptt.hold');
+    sub.textContent = m === 'tx' ? (hands.cb.checked ? t('ptt.tap_end') : t('ptt.release')) : m === 'rx' ? name : (hands.cb.checked ? t('ptt.tap') : t('ptt.hold'));
+    pill.textContent = m === 'rx' ? `${t('ptt.rx')}: ${name}` : m === 'tx' ? `${t('ptt.you_onair')} \u2022 00:00` : t('ptt.free');
     if (m !== 'tx') hear.textContent = '';
   };
-
-  // ---- the position (only for the distance; the server keeps it in memory while this window is open)
-  const sendPos = (p) => {
-    if (Date.now() - lastPosAt < 12_000 && hasPos) return;
-    lastPosAt = Date.now(); hasPos = true;
-    wsSend({ type: 'ptt.pos', chat_id: chatId, lat: p.coords.latitude, lon: p.coords.longitude });
+  const wave = () => {
+    raf = requestAnimationFrame(wave);
+    const g = canvas.getContext('2d'); const { width: w, height: hh } = canvas;
+    g.clearRect(0, 0, w, hh);
+    const cs = getComputedStyle(canvas);
+    if (analyser && mode !== 'idle') {
+      const d = new Uint8Array(analyser.frequencyBinCount); analyser.getByteFrequencyData(d);
+      g.fillStyle = mode === 'tx' ? '#ef4444' : '#3b82f6';
+      const bw = w / d.length;
+      d.forEach((v, i) => { const bh = Math.max(3, (v / 255) * hh); g.fillRect(i * bw + 1, (hh - bh) / 2, Math.max(1, bw - 3), bh); });
+    } else {
+      g.fillStyle = cs.getPropertyValue('--muted') || '#888';
+      for (let x = 6; x < w; x += 12) { g.beginPath(); g.arc(x, hh / 2, 2, 0, 7); g.fill(); }
+    }
   };
-  if (navigator.geolocation) {
-    watch = navigator.geolocation.watchPosition(sendPos, () => {
-      if (!hasPos) { range.value = '0'; for (const o of range.options) if (o.value !== '0') o.disabled = true; toast(t('ptt.no_geo')); }
-    }, { enableHighAccuracy: false, maximumAge: 30_000, timeout: 20_000 });
-  } else { range.value = '0'; for (const o of range.options) if (o.value !== '0') o.disabled = true; }
+  const drawFeed = () => {
+    feedCount.textContent = `${t('ptt.clips')}: ${feed.length}`;
+    feedBox.replaceChildren(...(feed.length ? feed.map((m) => {
+      const who = S.users.get(m.sender_id)?.name || '';
+      const tr = m.transcript?.status === 'done' ? m.transcript.text : '';
+      return h('div', { class: 'ptt-clip' },
+        h('div', { class: 'row' }, h('b', { class: 'grow' }, who), h('span', { class: 'muted' }, `${fmtTime(m.created_at)} \u2022 ${m.duration || '?'} ${t('ptt.sec')}`)),
+        h('div', null, tr ? `\u00ab${tr}\u00bb` : h('span', { class: 'muted' }, m.transcript?.status === 'error' ? '' : t('ptt.wait_text'))),
+        h('button', { class: 'btn secondary small', type: 'button', onclick: async () => (await import('./voice.js')).toggleMessage(m) }, `\u25B6 ${t('ptt.listen')}`));
+    }) : [h('p', { class: 'muted' }, t('ptt.no_clips'))]));
+  };
+  const loadFeed = async () => {
+    try {
+      const r = await api('GET', `/api/chats/${chatId}/messages?limit=100`);
+      feed = r.messages.filter((m) => m.kind === 'voice' && m.text === '\u{1F4FB}').slice(-30).reverse();
+      drawFeed();
+    } catch { /* offline */ }
+  };
+  const loadAir = async () => { try { drawChans((await api('GET', '/api/ptt/air')).air); } catch { /* offline */ } };
+  const loadMembers = async () => {
+    if (S.members.get(chatId)) return drawPeople();
+    try { const d = await api('GET', `/api/chats/${chatId}`); S.members.set(chatId, d.members); d.members.forEach((x) => S.users.set(x.user.id, x.user)); } catch { /* the chat itself */ }
+    drawPeople();
+  };
 
-  // ---- hearing
+  // ---------------------------------------------------------------- the position (only for the distance)
+  const sendPos = () => { if (coords) wsSend({ type: 'ptt.pos', chat_id: chatId, lat: coords.latitude, lon: coords.longitude }); };
+  const noGeo = () => { range.value = '0'; for (const o of range.options) if (o.value !== '0') o.disabled = true; };
+  if (navigator.geolocation) {
+    watch = navigator.geolocation.watchPosition((p) => {
+      coords = p.coords;
+      if (Date.now() - lastPosAt > 12_000) { lastPosAt = Date.now(); sendPos(); }
+    }, () => { if (!coords) { noGeo(); toast(t('ptt.no_geo')); } }, { enableHighAccuracy: false, maximumAge: 30_000, timeout: 20_000 });
+  } else noGeo();
+
+  // ---------------------------------------------------------------- hearing
   const canLive = typeof MediaSource !== 'undefined' && MediaSource.isTypeSupported('audio/webm;codecs=opus');
+  const pump = () => { if (rx?.sb && !rx.sb.updating && rx.queue.length) { try { rx.sb.appendBuffer(rx.queue.shift()); } catch { /* a broken piece is skipped */ } } };
   const stopRx = (play) => {
     if (!rx) return;
     const r = rx; rx = null;
     if (r.ms) {
-      try { if (r.ms.readyState === 'open' && !r.sb?.updating) r.ms.endOfStream(); } catch { /* already closed */ }
+      try { if (r.ms.readyState === 'open' && !r.sb?.updating) r.ms.endOfStream(); } catch { /* closed */ }
       setTimeout(() => { r.audio.pause(); URL.revokeObjectURL(r.audio.src); }, 15_000);
     } else if (play && r.parts.length) {
       const a = new Audio(URL.createObjectURL(new Blob(r.parts, { type: 'audio/webm' })));
@@ -95,9 +180,14 @@ export function openPtt(chat) {
         pump();
       } catch { rx.ms = null; }
     }, { once: true });
+    try {   // the wave of the voice that comes in
+      ctx ||= new (window.AudioContext || window.webkitAudioContext)();
+      const src = ctx.createMediaElementSource(rx.audio);
+      analyser = ctx.createAnalyser(); analyser.fftSize = 64;
+      src.connect(analyser); analyser.connect(ctx.destination);
+    } catch { /* the sound still plays */ }
     rx.audio.play().catch(() => {});
   };
-  const pump = () => { if (rx?.sb && !rx.sb.updating && rx.queue.length) { try { rx.sb.appendBuffer(rx.queue.shift()); } catch { /* a broken piece is skipped */ } } };
   const piece = (ev) => {
     if (!rx) return;
     if (ev.seq === 0) rx.started = true;
@@ -106,19 +196,25 @@ export function openPtt(chat) {
     if (rx.ms) { rx.queue.push(bytes); pump(); } else rx.parts.push(bytes);
   };
 
-  // ---- speaking
+  // ---------------------------------------------------------------- speaking
+  const mic = async () => {
+    if (stream) return true;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: noise.cb.checked, autoGainControl: true, channelCount: 1 } });
+      return true;
+    } catch { toast(t('ptt.no_mic')); return false; }
+  };
   const press = async () => {
     if (closed || mode !== 'idle') { if (mode === 'rx' && ctx) tone(ctx, [320, 260], 0.08); return; }
     ctx ||= new (window.AudioContext || window.webkitAudioContext)();
     if (ctx.state === 'suspended') ctx.resume();
-    if (!stream) {
-      try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } }); } catch { toast(t('ptt.no_mic')); return; }
-    }
+    if (!(await mic())) return;
     if (mode !== 'idle' || closed) return;
+    try { analyser = ctx.createAnalyser(); analyser.fftSize = 64; ctx.createMediaStreamSource(stream).connect(analyser); } catch { analyser = null; }
     wsSend({ type: 'ptt.talk', chat_id: chatId, range: Number(range.value) });
-    tone(ctx, [880], 0.05);
+    if (roger.cb.checked) tone(ctx, [880], 0.05);
     navigator.vibrate?.(25);
-    ui('tx');
+    ui('tx'); txAt = Date.now();
     seq = 0; sending = Promise.resolve();
     const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
     rec = new MediaRecorder(stream, { mimeType: mime, audioBitsPerSecond: 16000 });
@@ -132,63 +228,97 @@ export function openPtt(chat) {
   const release = () => {
     if (mode !== 'tx') return;
     if (rec && rec.state !== 'inactive') rec.stop();
-    if (ctx) tone(ctx, [1046, 1318], 0.065);
+    if (ctx && roger.cb.checked) tone(ctx, [1046, 1318], 0.065);
+    analyser = null;
     ui('idle');
   };
+  const abort = () => { if (rec && rec.state !== 'inactive') { rec.onstop = null; rec.stop(); } analyser = null; ui('idle'); };
 
-  btn.addEventListener('pointerdown', (e) => { e.preventDefault(); btn.setPointerCapture?.(e.pointerId); press(); });
-  btn.addEventListener('pointerup', release);
-  btn.addEventListener('pointercancel', release);
-  const down = (e) => { if (e.repeat || !['Space', 'Enter'].includes(e.code) || e.target?.tagName === 'SELECT') return; e.preventDefault(); press(); };
-  const up = (e) => { if (!['Space', 'Enter'].includes(e.code) || e.target?.tagName === 'SELECT') return; e.preventDefault(); release(); };
-  document.addEventListener('keydown', down);
-  document.addEventListener('keyup', up);
+  btn.addEventListener('pointerdown', (e) => { e.preventDefault(); btn.setPointerCapture?.(e.pointerId); if (hands.cb.checked) { if (mode === 'tx') release(); else press(); } else press(); });
+  const up = () => { if (!hands.cb.checked) release(); };
+  btn.addEventListener('pointerup', up);
+  btn.addEventListener('pointercancel', up);
+  const keyDown = (e) => {
+    if (e.repeat || !['Space', 'Enter'].includes(e.code) || ['SELECT', 'INPUT', 'BUTTON'].includes(e.target?.tagName) && e.target !== btn) return;
+    e.preventDefault();
+    if (hands.cb.checked) { if (mode === 'tx') release(); else press(); } else press();
+  };
+  const keyUp = (e) => { if (!['Space', 'Enter'].includes(e.code) || ['SELECT', 'INPUT', 'BUTTON'].includes(e.target?.tagName) && e.target !== btn) return; e.preventDefault(); up(); };
+  document.addEventListener('keydown', keyDown);
+  document.addEventListener('keyup', keyUp);
 
-  // ---- what the server says
+  // ---------------------------------------------------------------- the server
   S.ptt = (ev) => {
     if (ev.chat_id !== chatId) return;
     switch (ev.type) {
-      case 'ptt.state': air.textContent = String(ev.listeners); break;
+      case 'ptt.state':
+        inAir = ev.air || []; speakerId = ev.speaker?.id ?? null; drawPeople(); break;
       case 'ptt.active':
+        speakerId = ev.speaker; drawPeople();
         if (ev.speaker !== S.me.id) { startRx(); ui('rx', ev.name); }
         break;
       case 'ptt.free':
-        if (ev.speaker === S.me.id) { if (mode === 'tx') { if (rec?.state !== 'inactive') rec?.stop(); ui('idle'); if (ctx) tone(ctx, [1046, 1318], 0.065); } } else if (mode === 'rx') { stopRx(true); ui('idle'); if (ctx) tone(ctx, [1046, 1318], 0.065); }
+        speakerId = null; drawPeople();
+        if (ev.speaker === S.me.id) { if (mode === 'tx') { if (rec?.state !== 'inactive') rec?.stop(); analyser = null; ui('idle'); if (ctx && roger.cb.checked) tone(ctx, [1046, 1318], 0.065); } } else if (mode === 'rx') { stopRx(true); analyser = null; ui('idle'); if (ctx && roger.cb.checked) tone(ctx, [1046, 1318], 0.065); }
         break;
-      case 'ptt.busy': if (mode === 'tx') { if (rec?.state !== 'inactive') { rec.onstop = null; rec.stop(); } ui('rx', ev.name); if (ctx) tone(ctx, [320, 260], 0.08); } break;
+      case 'ptt.busy': if (mode === 'tx') { abort(); ui('rx', ev.name); if (ctx) tone(ctx, [320, 260], 0.08); } break;
       case 'ptt.audio': piece(ev); break;
       case 'ptt.reach': if (mode === 'tx') hear.textContent = `${t('ptt.hear')}: ${ev.hear}`; break;
+      case 'ptt.clip': feed = [ev.message, ...feed.filter((x) => x.id !== ev.message.id)].slice(0, 30); drawFeed(); break;
       case 'ptt.error':
-        if (ev.code === 'no_position') { toast(t('ptt.no_pos')); if (mode === 'tx') { rec.onstop = null; if (rec.state !== 'inactive') rec.stop(); ui('idle'); } } else if (ev.code === 'forbidden') toast(t('err.forbidden'));
+        if (ev.code === 'no_position') { toast(t('ptt.no_pos')); if (mode === 'tx') abort(); } else if (ev.code === 'forbidden') toast(t('err.forbidden'));
         break;
       default:
     }
   };
 
   const join = () => wsSend({ type: 'ptt.join', chat_id: chatId });
+  const switchTo = (id) => {
+    if (id === chatId) return;
+    if (mode === 'tx') release();
+    stopRx(false); analyser = null; ui('idle');
+    wsSend({ type: 'ptt.leave', chat_id: chatId });
+    chatId = id; inAir = []; speakerId = null; feed = []; lastPosAt = 0;
+    title.textContent = chatTitle(S.chats.get(id) || first);
+    drawChans(); drawPeople(); drawFeed();
+    join(); setTimeout(sendPos, 200);
+    loadMembers(); loadFeed(); loadAir();
+  };
+  chanSel.addEventListener('change', () => switchTo(Number(chanSel.value)));
+
+  title.textContent = chatTitle(first);
   join();
-  keep = setInterval(join, 20_000);   // after a lost connection the person is in the air again
+  keep = setInterval(join, 20_000);          // after a lost connection the person is in the air again
+  poll = setInterval(loadAir, 8_000);
+  tick = setInterval(() => { if (mode === 'tx') pill.textContent = `${t('ptt.you_onair')} \u2022 ${mmss(Date.now() - txAt)}`; }, 250);
+  drawChans(); drawPeople(); drawFeed(); ui('idle');
+  loadMembers(); loadFeed(); loadAir();
+  wave();
 
   const win = modal({
-    title: `${t('ptt.title')} · ${chatTitle(chat)}`, className: 'ptt',
-    body: [
-      h('div', { class: 'row', style: { gap: '8px', alignItems: 'center' } }, h('label', { class: 'grow' }, t('ptt.range')), range),
-      h('div', { class: 'ptt-stage' }, pill, btn, hear),
-      h('div', { class: 'muted' }, `${t('ptt.in_air')}: `, air),
-      note,
-    ],
+    title: t('ptt.title'), className: 'ptt',
+    body: h('div', { class: 'ptt-grid' },
+      h('aside', { class: 'ptt-left' }, h('div', { class: 'section-title' }, t('ptt.channels')), chan),
+      h('section', { class: 'ptt-mid' },
+        chanSel, title, people,
+        h('div', { class: 'row ptt-range' }, h('label', { class: 'grow' }, t('ptt.range')), range),
+        pill, canvas, btn, hear,
+        h('div', { class: 'ptt-togs' }, roger.el, hands.el, noise.el),
+        h('p', { class: 'muted ptt-note' }, t('ptt.hint'))),
+      h('aside', { class: 'ptt-right' }, h('div', { class: 'row section-title' }, h('span', { class: 'grow' }, t('ptt.feed')), feedCount), feedBox)),
     onClose() {
       closed = true;
-      clearInterval(keep);
+      clearInterval(keep); clearInterval(poll); clearInterval(tick); cancelAnimationFrame(raf);
       if (watch !== null) navigator.geolocation.clearWatch(watch);
       if (rec && rec.state !== 'inactive') { rec.onstop = null; rec.stop(); }
       wsSend({ type: 'ptt.leave', chat_id: chatId });
       stopRx(false);
       stream?.getTracks().forEach((x) => x.stop());
-      document.removeEventListener('keydown', down);
-      document.removeEventListener('keyup', up);
+      document.removeEventListener('keydown', keyDown);
+      document.removeEventListener('keyup', keyUp);
       S.ptt = null;
     },
   });
+  void clear;
   return win;
 }
