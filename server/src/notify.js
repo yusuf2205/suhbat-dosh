@@ -19,7 +19,7 @@ export function serviceUser() {
 }
 
 /** One system message into the user's personal chat with the service account. */
-export function serviceMessage(userId, text) {
+export function serviceMessage(userId, text, markup = null) {
   const svc = serviceUser();
   if (!userId || userId === svc.id || !host.postMessage) return;
   const key = directKey(svc.id, userId);
@@ -34,7 +34,7 @@ export function serviceMessage(userId, text) {
     chat = q.get('SELECT * FROM chats WHERE direct_key = ?', key);
     fresh = true;
   }
-  host.postMessage({ chat, user: svc, text: String(text).slice(0, 4000) });
+  host.postMessage({ chat, user: svc, text: String(text).slice(0, 4000), ...(markup ? { markup: JSON.stringify(markup) } : {}) });
   if (fresh) host.pushChat(chat.id);
 }
 

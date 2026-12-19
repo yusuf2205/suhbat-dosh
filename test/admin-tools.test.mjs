@@ -111,6 +111,15 @@ test('ban, delete, invitations, broadcast, backups, system, call quality', async
   assert.equal(vv.status, 200);
   const after2 = (await call(bob.cookie, 'GET', '/api/chats')).data.chats.find((c) => c.peer?.name === 'Suhbat-dosh');
   assert.match(after2.last_message.text, /Новый вход/);
+  // the notice has a button that ends exactly that session
+  const newCookie = (vv.headers.getSetCookie?.() || []).map((c) => c.split(';')[0]).join('; ');
+  const notice = (await call(bob.cookie, 'GET', `/api/chats/${after2.id}/messages`)).data.messages.at(-1);
+  const btn = notice.markup?.inline_keyboard?.[0]?.[0];
+  assert.equal(btn?.text, 'Завершить этот сеанс');
+  assert.equal((await call(newCookie, 'GET', '/api/chats')).status, 200, 'the new session works');
+  assert.equal((await call(bob.cookie, 'POST', '/api/bots/callback', { message_id: notice.id, data: btn.callback_data })).status, 200);
+  assert.equal((await call(newCookie, 'GET', '/api/chats')).status, 401, 'and it is closed by the button');
+  assert.equal((await call(bob.cookie, 'GET', '/api/chats')).status, 200, 'the other sessions stay');
 
   // backups
   const made = await call(root1.cookie, 'POST', '/api/admin/backups', {});

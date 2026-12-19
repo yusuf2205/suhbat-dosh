@@ -12,7 +12,7 @@ import { EVENTS, LIMITS } from '../../shared/contracts.js';
 import {
   HttpError, int, log, now, rateLimit, rid, sha256, str,
 } from './util.js';
-import { emit } from './realtime.js';
+import { dropSession, emit } from './realtime.js';
 import {
   audit, directPeerId, getMessage, getUser, isBlockedEitherWay, memberIds, membership, messageOut, publicUser, refreshLastMessage,
 } from './service.js';
@@ -593,6 +593,16 @@ botsRouter.post('/callback', async (req, res) => {
   if (!bot?.is_bot || !m.markup) throw new HttpError(400, 'invalid_input');
   const ok = JSON.parse(m.markup).inline_keyboard.some((row) => row.some((b) => b.callback_data === data));
   if (!ok) throw new HttpError(400, 'invalid_input');
+  if (bot.phone === 'system:suhbat') {
+    // the notice about a new sign-in: the button ends exactly that session
+    const sid = /^endsess:(\d{1,12})$/.exec(data)?.[1];
+    if (!sid) throw new HttpError(400, 'invalid_input');
+    const s = q.get('SELECT id FROM sessions WHERE id = ? AND user_id = ? AND revoked = 0', Number(sid), req.user.id);
+    if (s) { q.run('UPDATE sessions SET revoked = 1 WHERE id = ?', s.id); dropSession(s.id); }
+    q.run('UPDATE messages SET markup = NULL, text = ?, edited_at = ? WHERE id = ?', `${m.text}\n\n✅ Сеанс завершён`, now(), m.id);
+    emit(memberIds(m.chat_id), { type: EVENTS.MESSAGE_UPDATE, message: messageOut(getMessage(m.id)) });
+    return res.json({ ok: true });
+  }
   if (bot.phone === 'system:botfather') {
     await fatherHooks.callback?.(req.user, m, data);
     return res.json({ ok: true });

@@ -126,6 +126,17 @@ function setCookie(res, token, req) {
 
 // ------------------------------------------------------------------ auth routes
 
+/** A readable name of a device from its browser line: "Chrome · Windows". */
+export function deviceName(ua) {
+  const s = String(ua || '');
+  if (!s) return '—';
+  const os = /Android/i.test(s) ? 'Android' : /iPhone|iPad|iOS/i.test(s) ? 'iOS' : /Windows/i.test(s) ? 'Windows' : /Mac OS X|Macintosh/i.test(s) ? 'macOS' : /Linux/i.test(s) ? 'Linux' : '';
+  const br = /Edg\//.test(s) ? 'Edge' : /OPR\/|Opera/.test(s) ? 'Opera' : /SamsungBrowser/.test(s) ? 'Samsung Internet' : /(Chrome|CriOS)\//.test(s) ? 'Chrome' : /(Firefox|FxiOS)\//.test(s) ? 'Firefox' : /Safari\//.test(s) ? 'Safari' : '';
+  const model = s.match(/Android [\d.]+; ([^;)]+)/)?.[1]?.trim();
+  const name = [br, os].filter(Boolean).join(' · ');
+  return (name ? name + (model && model !== 'K' ? ` (${model})` : '') : s.slice(0, 90));
+}
+
 function startSession(req, res, user, via) {
   if (user.banned_at) throw new HttpError(403, 'account_banned');
   // an administrator who has set a login + password signs in only with them
@@ -135,7 +146,7 @@ function startSession(req, res, user, via) {
   // a sign-in from a device this account has not used before is reported in the service chat
   const known = q.get('SELECT 1 AS x FROM sessions WHERE user_id = ? AND device = ?', user.id, device);
   const any = q.get('SELECT 1 AS x FROM sessions WHERE user_id = ?', user.id);
-  q.run(
+  const made = q.run(
     'INSERT INTO sessions (user_id, token_hash, device, ip, created_at, last_active, via) VALUES (?, ?, ?, ?, ?, ?, ?)',
     user.id, sha256(token), String(req.headers['user-agent'] || '').slice(0, 160), ip(req), now(), now(), via,
   );
@@ -144,9 +155,9 @@ function startSession(req, res, user, via) {
     if (user.is_admin) adminNewDevice(user, device, ip(req));
     try {
       serviceMessage(user.id, `🔐 Новый вход в аккаунт
-Устройство: ${device.slice(0, 90) || '—'}
+Устройство: ${deviceName(device)}
 IP: ${ip(req) || '—'}
-Если это были не вы — откройте Настройки → Активные сессии и завершите сеанс.`);
+Если это были не вы — нажмите кнопку ниже или откройте Настройки → Активные сессии.`, { inline_keyboard: [[{ text: 'Завершить этот сеанс', callback_data: `endsess:${Number(made.lastInsertRowid)}` }]] });
     } catch { /* a notice must never block the sign-in */ }
   }
   aud(req, 'auth.login', { actor: user.id, target_type: 'user', target_id: user.id, details: { via, device: String(req.headers['user-agent'] || '').slice(0, 120) } });
