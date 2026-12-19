@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 // Minimal DOM builder. User content only ever goes through textContent / text nodes — never innerHTML.
 export function h(tag, props, ...kids) {
   const el = document.createElement(tag);
@@ -94,8 +95,8 @@ function expandEmoji(parts) {
   return out;
 }
 
-/** Turn plain text into nodes: links, e-mail addresses and phone numbers become tappable. */
-export function linkify(text) {
+/** The plain part: links, e-mail addresses, phone numbers, spoilers. */
+function linkifyPlain(text) {
   // ||hidden text||: a spoiler, shown when tapped
   if (!text.includes('||')) return expandEmoji(linkifyRaw(text));
   const out = [];
@@ -110,6 +111,70 @@ export function linkify(text) {
     last = m.index + m[0].length;
   }
   if (last < text.length) out.push(...expandEmoji(linkifyRaw(text.slice(last))));
+  return out;
+}
+
+// ---------------------------------------------------------------- markdown: **bold**, *italic* / _italic_, ~~struck~~, \x60code\x60, \x60\x60\x60blocks\x60\x60\x60 with a copy button, > quotes
+const URL_RE = /\b(?:https?:\/\/|www\.)[^\s<>"']+|\{\{e:[A-Za-z0-9_-]{8,40}\}\}/gi;
+const INLINE_RE = /\x60([^\x60\n]+)\x60|\*\*(?=\S)([\s\S]*?\S)\*\*|~~(?=\S)([\s\S]*?\S)~~|(?<![\w*])\*(?=[^\s*])([^*\n]*?[^\s*])\*(?![\w*])|(?<!\w)_(?=[^\s_])([^_\n]*?[^\s_])_(?!\w)/gu;
+const MD_HINT = /[\x60*~_]|(^|\n)>/;
+
+function inlineMd(s, urls) {
+  const out = [];
+  const leaf = (x) => { if (x) out.push(...linkifyPlain(x.replace(/\uE000(\d+)\uE001/g, (_, i) => urls[Number(i)]))); };
+  let last = 0;
+  for (const m of s.matchAll(INLINE_RE)) {
+    leaf(s.slice(last, m.index));
+    if (m[1] !== undefined) out.push(h('code', { class: 'md-code' }, m[1].replace(/\uE000(\d+)\uE001/g, (_, i) => urls[Number(i)])));
+    else if (m[2] !== undefined) out.push(h('strong', null, ...inlineMd(m[2], urls)));
+    else if (m[3] !== undefined) out.push(h('s', null, ...inlineMd(m[3], urls)));
+    else out.push(h('em', null, ...inlineMd(m[4] ?? m[5], urls)));
+    last = m.index + m[0].length;
+  }
+  leaf(s.slice(last));
+  return out;
+}
+
+function blockMd(text) {
+  const urls = [];
+  const safe = text.replace(URL_RE, (u) => { urls.push(u); return `\uE000${urls.length - 1}\uE001`; });
+  const out = [];
+  const lines = safe.split('\n');
+  let para = [];
+  const flush = () => { if (para.length) { out.push(...inlineMd(para.join('\n'), urls)); para = []; } };
+  for (let i = 0; i < lines.length;) {
+    if (/^> ?/.test(lines[i])) {
+      flush();
+      const q = [];
+      while (i < lines.length && /^> ?/.test(lines[i])) q.push(lines[i++].replace(/^> ?/, ''));
+      out.push(h('blockquote', { class: 'md-quote' }, ...inlineMd(q.join('\n'), urls)));
+      continue;
+    }
+    para.push(lines[i++]);
+  }
+  flush();
+  return out;
+}
+
+/** Turn a text into nodes: formatting, code blocks, links, e-mail addresses and phone numbers. */
+export function linkify(text) {
+  if (!MD_HINT.test(text)) return linkifyPlain(text);
+  const out = [];
+  let last = 0;
+  for (const m of text.matchAll(/\x60\x60\x60[ \t]*([\w+#.-]{0,20})\n?([\s\S]*?)\n?\x60\x60\x60/g)) {
+    if (!m[2].trim()) continue;
+    if (m.index > last) out.push(...blockMd(text.slice(last, m.index).replace(/\n$/, '')));
+    const code = m[2];
+    const btn = h('button', { class: 'md-copy', type: 'button', onclick: async (e) => {
+      const b = e.currentTarget;
+      try { await navigator.clipboard.writeText(code); b.textContent = t('md.copied'); } catch { b.textContent = '✗'; }
+      setTimeout(() => { b.textContent = t('md.copy'); }, 1500);
+    } }, t('md.copy'));
+    out.push(h('div', { class: 'md-block' }, h('div', { class: 'md-bar' }, h('span', null, m[1] || ''), btn), h('pre', null, h('code', null, code))));
+    last = m.index + m[0].length;
+    if (text[last] === '\n') last += 1;
+  }
+  if (last < text.length) out.push(...blockMd(text.slice(last)));
   return out;
 }
 
