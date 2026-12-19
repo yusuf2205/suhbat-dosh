@@ -74,13 +74,13 @@ export async function dedupSize(size) {
   return read;
 }
 
-/** The next size that has twins and a file not yet looked at (null: nothing to do now). */
+/** The next size that has twins and a file not yet looked at (null: nothing to do now). The biggest first: that is where the room comes back. */
 function nextSize() {
   return q.get(
     `SELECT f.size FROM files f
      WHERE f.sha256 IS NULL AND f.size > 0 AND f.created_at < ?
        AND EXISTS (SELECT 1 FROM files g WHERE g.size = f.size AND g.id != f.id)
-     LIMIT 1`, Date.now() - YOUNG_MS)?.size ?? null;
+     ORDER BY f.size DESC LIMIT 1`, Date.now() - YOUNG_MS)?.size ?? null;
 }
 
 export function startDedup() {
