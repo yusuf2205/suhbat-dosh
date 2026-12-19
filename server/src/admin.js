@@ -17,7 +17,9 @@ import { getRule, preview as cleanPreview, runAutoclean, saveRule, state as clea
 import { EVENTS } from '../../shared/contracts.js';
 import { ROOM_MAX_TOP, roomMax } from './groupcalls.js';
 import { REGISTRATION_MODES, createInvite, getSetting, registrationMode, setSetting } from './access.js';
-import { broadcast } from './notify.js';
+import { broadcast, serviceMessage } from './notify.js';
+import { newestApk } from './telegram.js';
+import { config } from './config.js';
 import { hashPassword, verifyPassword } from './passwords.js';
 import { DEFAULT_QUOTA_MB, quotaFor, safetyAdmin, usedBytes } from './safety.js';
 import { transcriberReady } from './transcribe.js';
@@ -896,6 +898,36 @@ admin.put('/autoclean', (req, res) => {
 admin.post('/autoclean/run', (req, res) => {
   if (req.body?.confirm !== true) throw new HttpError(400, 'confirm_required');
   res.json(runAutoclean({ force: true, by: req.user.id, ip: req.ip }));
+});
+
+// ------------------------------------------------------------------ which version of the app people have
+const APP_UA = /SuhbatApp\/(\d+)\.(\d+)\.(\d+)/;
+const vnum = (m) => Number(m[1]) * 1e6 + Number(m[2]) * 1e3 + Number(m[3]);
+function appVersions() {
+  const latest = newestApk();
+  const since = now() - 30 * 86400_000;
+  const people = new Map();   // user -> the newest Android session
+  for (const s of q.all('SELECT s.user_id, s.device, s.last_active, u.name FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.revoked = 0 AND s.last_active > ? AND u.is_bot = 0 AND u.banned_at IS NULL', since)) {
+    const m = APP_UA.exec(s.device);
+    if (!m || !/Android/i.test(s.device)) continue;
+    const prev = people.get(s.user_id);
+    if (!prev || prev.last_active < s.last_active) people.set(s.user_id, { id: s.user_id, name: s.name, version: `${m[1]}.${m[2]}.${m[3]}`, v: vnum(m), last_active: s.last_active });
+  }
+  const list = [...people.values()].sort((a, b) => a.v - b.v || b.last_active - a.last_active);
+  const groups = new Map();
+  for (const p of list) groups.set(p.version, (groups.get(p.version) || 0) + 1);
+  const old = latest ? list.filter((p) => p.v < latest.v) : [];
+  return { latest: latest?.version || null, groups: [...groups].map(([version, users]) => ({ version, users })), outdated: old.map(({ id, name, version, last_active }) => ({ id, name, version, last_active })) };
+}
+admin.get('/app-versions', (_req, res) => res.json(appVersions()));
+admin.post('/app-versions/remind', (req, res) => {
+  if (req.body?.confirm !== true) throw new HttpError(400, 'confirm_required');
+  const r = appVersions();
+  if (!r.latest) throw new HttpError(404, 'not_found');
+  const link = `${config.publicUrl || 'https://suhbat-dosh.uz'}/download`;
+  for (const p of r.outdated) serviceMessage(p.id, `📲 Вышла новая версия приложения ${r.latest} (у вас ${p.version}). Скачать: ${link}`);
+  audit(req.user.id, 'admin.app_remind', { ip: req.ip, details: { latest: r.latest, sent: r.outdated.length } });
+  res.json({ sent: r.outdated.length });
 });
 
 // ------------------------------------------------------------------ maintenance banner

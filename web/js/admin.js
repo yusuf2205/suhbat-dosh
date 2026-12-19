@@ -2310,6 +2310,17 @@ async function viewAccess() {
       mtMsg.textContent = r.maintenance ? 'Показывается у всех' : 'Убрано';
     } catch (e) { mtMsg.textContent = errMsg(e); }
   };
+  const av = await get('/api/admin/app-versions').catch(() => null);
+  const avMsg = h('span', { class: 'muted', role: 'status' });
+  const avPanel = av ? h('div', { class: 'panel' }, h('h2', null, icon('phone', 18), 'Версии приложения на Android'),
+    h('p', { class: 'muted' }, av.latest ? `Последняя версия на сайте: ${av.latest}. Считаются люди, заходившие за последние 30 дней.` : 'На сайте нет файла приложения.'),
+    av.groups.length ? h('div', { class: 'toolbar' }, ...av.groups.map((g) => h('span', { class: 'chip' }, `${g.version}: ${g.users}`))) : h('p', { class: 'muted' }, 'Пока нет данных: версия записывается, когда человек заходит с обновлённым приложением.'),
+    av.outdated.length ? h('div', null, h('p', null, `Отстают от последней версии: ${av.outdated.length}`),
+      h('div', { class: 'muted' }, av.outdated.slice(0, 30).map((p) => `${p.name} (${p.version})`).join(', ')),
+      h('div', { class: 'toolbar' }, h('button', { class: 'btn', type: 'button', onclick: async () => {
+        if (!(await askConfirm(`Отправить ${av.outdated.length} чел. личное сообщение с предложением обновиться?`))) return;
+        try { const r = await send('POST', '/api/admin/app-versions/remind', { confirm: true }); avMsg.textContent = `Отправлено: ${r.sent}`; } catch (e) { avMsg.textContent = errMsg(e); }
+      } }, 'Напомнить об обновлении'), avMsg)) : (av.latest ? h('p', { class: 'muted' }, 'Все, кого мы видим, на последней версии.') : '')) : '';
   const cred = await get('/api/admin/credentials').catch(() => ({ login: null, has_password: false }));
   const cLogin = h('input', { class: 'input', value: cred.login || '', autocomplete: 'username', autocapitalize: 'none', placeholder: 'Логин (латиница, от 4 символов)', 'aria-label': 'Логин' });
   const cNew = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', placeholder: 'Новый пароль (от 10 символов)', 'aria-label': 'Новый пароль' });
@@ -2337,6 +2348,7 @@ async function viewAccess() {
     h('div', { class: 'panel' }, h('h2', null, icon('bell', 18), 'Объявление наверху'),
       h('p', { class: 'muted' }, 'Тонкая полоса сверху у всех, кто сейчас в мессенджере (и у тех, кто зайдёт позже). Можно указать время, когда она сама исчезнет. Пустой текст убирает объявление.'),
       h('div', { class: 'toolbar' }, mtText, mtUntil, h('button', { class: 'btn', type: 'button', onclick: () => mtSave(false) }, 'Показать'), h('button', { class: 'btn secondary', type: 'button', onclick: () => mtSave(true) }, 'Убрать'), mtMsg)),
+    avPanel,
     may('bridge') ? bridgePanel(br) : '',
     await exportsPanel(),
     h('div', { class: 'panel' }, h('h2', null, icon('lock', 18), 'Вход администратора'),

@@ -151,7 +151,7 @@ function findOrCreateUser(from, phone, invite = null) {
 // ---- app update by Telegram: for installed apps that cannot download an update by themselves (older Android builds)
 let apkCache = { name: '', size: 0, fileId: '' };
 
-function newestApk() {
+export function newestApk() {
   let best = null;
   try {
     for (const n of fs.readdirSync(config.downloadsDir)) {

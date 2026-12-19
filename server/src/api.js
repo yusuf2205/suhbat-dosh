@@ -102,7 +102,11 @@ export function authenticate(req) {
   if (!user || user.banned_at) return null;
   // a device that signed in once stays signed in: use renews both the server record and the cookie (once a day)
   const renew = now() - s.last_active > 24 * 3600_000;
-  if (now() - s.last_active > 60_000) q.run('UPDATE sessions SET last_active = ? WHERE id = ?', now(), s.id);
+  if (now() - s.last_active > 60_000) {
+    // the app updates itself in place: the version it names now (not the one of the first sign-in) is what the administrator sees
+    const ua = String(req.headers['user-agent'] || '').slice(0, 160);
+    q.run('UPDATE sessions SET last_active = ?, device = ? WHERE id = ?', now(), /SuhbatApp\//.test(ua) ? ua : s.device, s.id);
+  }
   return { user, session: s, token, renew };
 }
 
