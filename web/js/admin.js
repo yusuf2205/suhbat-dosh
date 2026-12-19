@@ -1098,7 +1098,7 @@ function placePlayer() {
   if (!bar) return;
   const side = document.querySelector('.adm-side');
   const stick = document.querySelector('.achat-stick');
-  const to = matchMedia('(max-width: 860px)').matches && side ? side : (stick || floatHost());
+  const to = stick || (matchMedia('(max-width: 860px)').matches && side ? side : floatHost());   // inside a conversation the bar is in the conversation (under its header), on a phone too
   if (bar.parentElement !== to) to.append(bar);
 }
 window.addEventListener('resize', () => { if (PL.bar?.isConnected) placePlayer(); });

@@ -252,3 +252,6 @@ table.t tr.click.sel td { background: var(--brand-soft, #f3f4f6); }
 .abub-player { position: relative; }
 .abub-expand { position: absolute; top: 6px; right: 6px; width: 34px; height: 34px; border: 0; border-radius: 17px; background: rgba(0, 0, 0, .55); color: #fff; font-size: 1.1rem; line-height: 1; cursor: pointer; display: grid; place-items: center; }
 .abub-expand:hover { background: rgba(0, 0, 0, .8); }
+
+.achat-stick > .apl { margin: 6px 0 0; padding: 4px 8px; gap: 4px; }
+@media (max-width: 640px) { .achat-stick > .apl .apl-who { font-size: .85rem; } .achat-stick > .apl .apl-btn { min-width: 30px; } }
