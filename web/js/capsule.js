@@ -34,7 +34,7 @@ export function openCapsule(chatId) {
         const at = new Date(y, m - 1, d, 9, 0, 0).getTime();
         try {
           if (file) {
-            if (file.size > 300 * 1048576) { toast(t('cap.too_big')); return; }
+            if (file.size > 4096 * 1048576) { toast(t('cap.too_big')); return; }
             go.disabled = true; go.textContent = t('cap.sending');
             const r = await fetch(`/api/chats/${chatId}/capsule-file?name=${encodeURIComponent(file.name)}&send_at=${at}&caption=${encodeURIComponent(body)}`, { method: 'POST', headers: { 'content-type': file.type || 'application/octet-stream' }, body: file, credentials: 'same-origin' });
             if (!r.ok) throw Object.assign(new Error('upload'), { code: (await r.json().catch(() => ({}))).error });

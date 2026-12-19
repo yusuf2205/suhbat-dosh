@@ -61,6 +61,7 @@ import { bridge, bridgeConfigured, bridgeDelete, bridgeDeleteChat, bridgeEdit, b
 import { forum, wireForum } from './forum.js';
 import { sets, setItemFor } from './stickersets.js';
 import { semantic, embedderReady } from './semantic.js';
+import { ask } from './ask.js';
 import { directory, wireDirectory } from './directory.js';
 import { streamExport } from './exports.js';
 import { makeNas } from './nas.js';
@@ -598,6 +599,7 @@ api.use(personal);
 api.use(forum);
 api.use(sets);
 api.use(semantic);
+api.use(ask);
 api.use(translate);
 api.use(directory);
 api.use(transcribe);
@@ -1778,7 +1780,7 @@ api.post('/chats/:id/files', async (req, res) => {
 });
 
 // A time capsule with a photo, a video or a recording: the file is stored now and goes out as a message on the chosen day.
-const CAPSULE_FILE_MAX = 300 * 1024 * 1024;
+const CAPSULE_FILE_MAX = 4 * 1024 * 1024 * 1024;
 api.post('/chats/:id/capsule-file', async (req, res) => {
   const id = int(req.params.id, 'id');
   const me = requireMember(id, req.user.id);

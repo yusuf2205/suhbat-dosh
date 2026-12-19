@@ -245,6 +245,7 @@ export function openSettings() {
           row('wifi', t('nb.title'), { hint: t('nb.hint'), onclick: () => { m.close(); openNearby(); } }),
           row('qr', t('scan.title'), { onclick: () => { m.close(); openScanner(); } }),
           row('search', t('gsearch.title'), { onclick: () => { m.close(); openGlobalSearch(); } }),
+          row('search', t('ask.title'), { onclick: async () => { m.close(); (await import('./ask.js')).openAsk(); } }),
           row('bookmark', t('nav.saved'), { onclick: () => { m.close(); openSaved(); } }),
           featureOn('selfnotes') && row('edit', t('sn.title'), { onclick: () => { m.close(); openSelfNotes(); } }),
           featureOn('calendar') && row('clock', t('ev.calendar'), { onclick: () => { m.close(); openCalendar(); } }),

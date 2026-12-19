@@ -38,6 +38,7 @@ function actions() {
     ['room.title_all', 'speaker', lazy('./rooms.js', 'openRooms')],
     ['ev.calendar', 'clock', lazy('./events.js', 'openCalendar')],
     ['gsearch.title', 'search', lazy('./extras.js', 'openGlobalSearch')],
+    ['ask.title', 'search', lazy('./ask.js', 'openAsk')],
     ['nav.saved', 'bookmark', lazy('./rail.js', 'openSaved')],
     ['nav.settings', 'settings', lazy('./dialogs.js', 'openSettings')],
     ['imp.title', 'telegram', lazy('./import.js', 'openImport')],
