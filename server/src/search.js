@@ -3,8 +3,47 @@
 // shorter words are matched with LIKE on the rows the index already narrowed down.
 import { q, place } from './db.js';
 import { escapeLike } from './util.js';
+import { queryVariants } from '../../shared/search-norm.js';
+import { notCopied } from './searchnorm.js';
 
 const phrase = (w) => `"${w.replace(/"/g, '""')}"`;
+
+/**
+ * The condition "the text has these words" in one alphabet (Sharif = Шариф = Ifhba, the layout of the keys is tried too). The new index answers for
+ * the messages it already holds, the old one (the words as typed) for the rest until the copy is complete. alias: the table of the messages.
+ * @returns {{sql: string, args: any[]}|null} null when the query holds nothing to look for
+ */
+export function textCondition(term, alias = 'm') {
+  const norm = queryVariants(term);
+  if (!norm.length) return null;
+  const parts = [];
+  const args = [];
+  for (const v of norm) {
+    const words = v.split(' ').slice(0, 8);
+    const sql = [];
+    const a = [];
+    const long = words.filter((w) => [...w].length >= 3);
+    if (long.length) { sql.push(`${alias}.id IN (SELECT rowid FROM msg_nfts WHERE msg_nfts MATCH ?)`); a.push(long.map(phrase).join(' AND ')); }
+    for (const w of words.filter((x) => [...x].length < 3)) { sql.push(`nrm(${alias}.text) LIKE ? ESCAPE '\\'`); a.push(`%${escapeLike(w)}%`); }
+    if (sql.length) { parts.push(`(${sql.join(' AND ')})`); args.push(...a); }
+  }
+  if (!parts.length) return null;
+  let sql = `(${parts.join(' OR ')})`;
+  const gap = notCopied();
+  if (gap) {
+    // the messages the copy has not reached yet: the old index and the words as they were typed
+    const words = String(term || '').toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
+    const long = words.filter((w) => [...w].length >= 3);
+    const sq = [];
+    const a = [];
+    if (long.length) { sq.push(`${alias}.id IN (SELECT rowid FROM msg_fts WHERE msg_fts MATCH ?)`); a.push(long.map(phrase).join(' AND ')); }
+    for (const w of words.filter((x) => [...x].length < 3)) { sq.push(`lc(${alias}.text) LIKE ? ESCAPE '\\'`); a.push(`%${escapeLike(w)}%`); }
+    const inGap = `(${alias}.id > ${Math.floor(gap.from)} AND ${alias}.id <= ${Math.floor(gap.to)})`;
+    if (sq.length) { sql = `((${inGap} AND ${sq.join(' AND ')}) OR (NOT ${inGap} AND ${sql}))`; args.unshift(...a); }   // the old words come first in the text
+    else sql = `(NOT ${inGap} AND ${sql})`;
+  }
+  return { sql, args };
+}
 
 /**
  * @param {number} userId
@@ -12,13 +51,10 @@ const phrase = (w) => `"${w.replace(/"/g, '""')}"`;
  * @returns {object[]} message rows (newest first), each with chat_type and chat_title
  */
 export function searchMessages(userId, o = {}) {
-  const words = String(o.term || '').toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
-  const long = words.filter((w) => [...w].length >= 3);
-  const short = words.filter((w) => [...w].length < 3);
   const where = ['m.id > MAX(mb.cleared_before, 0)', 'c.e2e = 0'];
   const params = [userId];
-  if (long.length) { where.push('m.id IN (SELECT rowid FROM msg_fts WHERE msg_fts MATCH ?)'); params.push(long.map(phrase).join(' AND ')); }
-  for (const w of short) { where.push("lc(m.text) LIKE ? ESCAPE '\\'"); params.push(`%${escapeLike(w)}%`); }
+  const tc = textCondition(o.term);
+  if (tc) { where.push(tc.sql); params.push(...tc.args); } else if (String(o.term || '').trim()) return [];   // nothing in the query to look for
   if (o.chatId !== undefined) { where.push('m.chat_id = ?'); params.push(o.chatId); }
   if (o.from) { where.push('m.sender_id = ?'); params.push(o.from); }
   if (o.since !== undefined) { where.push('m.created_at >= ?'); params.push(o.since); }

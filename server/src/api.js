@@ -1,4 +1,5 @@
 import express from 'express';
+import { queryVariants } from '../../shared/search-norm.js';
 import { officeMime } from './office.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -797,12 +798,16 @@ api.get('/users/search', (req, res) => {
   if (!rateLimit(`usearch:${req.user.id}`, 40, 60_000)) throw new HttpError(429, 'too_many_requests');
   const term = str(String(req.query.q ?? ''), 'q', { min: 2, max: 64 }).replace(/^@/, '');
   const like = `${escapeLike(term.toLowerCase())}%`;
+  // the names are found in any alphabet: Sharif, Шариф and Ifhba are the same person (the people are few, so the names are compared as they are)
+  const variants = queryVariants(term);
+  const alpha = variants.map(() => "(nrm(u.name) LIKE ? ESCAPE '\\' OR nrm(u.username) LIKE ? ESCAPE '\\')").join(' OR ') || '0';
   const rows = q.all(
     `SELECT * FROM users u
-     WHERE u.id != ? AND (lc(u.username) LIKE ? ESCAPE '\\' OR lc(u.name) LIKE ? ESCAPE '\\' OR u.phone = ?)
+     WHERE u.id != ? AND (lc(u.username) LIKE ? ESCAPE '\\' OR lc(u.name) LIKE ? ESCAPE '\\' OR u.phone = ? OR ${alpha})
        AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.user_id = u.id AND b.blocked_id = ?)
      ORDER BY (u.username = ? COLLATE NOCASE) DESC, u.name LIMIT 20`,
     req.user.id, like, `%${escapeLike(term.toLowerCase())}%`, /^\+?\d{8,15}$/.test(term) ? (term.startsWith('+') ? term : `+${term}`) : '',
+    ...variants.flatMap((v) => [`%${escapeLike(v)}%`, `%${escapeLike(v)}%`]),
     req.user.id, term,
   );
   res.json({ users: rows.map((u) => publicUser(u, req.user.id)) });

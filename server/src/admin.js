@@ -4,6 +4,7 @@ import { OFFICE } from './office.js';
 import { bridgeAdmin, bridgeCleanup } from './bridge.js';
 import { q, tx, place } from './db.js';
 import { HttpError, escapeLike, int, now, str } from './util.js';
+import { textCondition } from './search.js';
 import { dropSession, emit, isOnline } from './realtime.js';
 import { audit, getUser, memberIds, messageOut } from './service.js';
 import { filePath, removeFile } from './files.js';
@@ -452,8 +453,10 @@ admin.get('/chats/:id/hits', (req, res) => {
   // through the full-text index (a scan of a conversation of millions of messages would hold the whole server): three letters at least
   if ([...text].length < 3) return res.json({ ids: [], total: 0, short: true });
   const f = chatFilter(id, { ...req.query, q: '' });
-  f.where.push('m.id IN (SELECT rowid FROM msg_fts WHERE msg_fts MATCH ?)');
-  f.params.push(`"${text.replace(/"/g, '""')}"`);
+  const tc = textCondition(text);
+  if (!tc) return res.json({ ids: [], total: 0, short: true });
+  f.where.push(tc.sql);
+  f.params.push(...tc.args);
   audit(req.user.id, 'admin.view_chat', { target_type: 'chat', target_id: String(id), chat_id: id, ip: req.ip, details: { filter: { q: String(req.query.q).slice(0, 100), kind: req.query.kind || undefined, author: req.query.author || undefined } } });
   const total = q.get(`SELECT COUNT(*) AS n FROM messages m WHERE ${f.where.join(' AND ')}`, ...f.params).n;
   const ids = q.all(`SELECT m.id FROM messages m WHERE ${f.where.join(' AND ')} ORDER BY m.created_at DESC, m.id DESC LIMIT 2000`, ...f.params).map((r) => r.id);
@@ -620,12 +623,10 @@ admin.get('/search', async (req, res) => {
     scores = new Map(ranked.map((r) => [r.id, r.score]));
   } else {
     // the whole history at once: words of three letters or more go through the full-text index (text, speech of voice messages, file names), shorter ones are matched on what it left
-    const words = term.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
-    const long = words.filter((w) => [...w].length >= 3);
     const conds = [...where];
     const args = [...wparams];
-    if (long.length) { conds.push('m.id IN (SELECT rowid FROM msg_fts WHERE msg_fts MATCH ?)'); args.push(long.map((w) => `"${w.replace(/"/g, '""')}"`).join(' AND ')); }
-    for (const w of words.filter((x) => [...x].length < 3)) { conds.push("lc(m.text) LIKE ? ESCAPE '\\'"); args.push(`%${escapeLike(w)}%`); }
+    const tc = textCondition(term);
+    if (tc) { conds.push(tc.sql); args.push(...tc.args); } else if (term.trim()) return res.json({ results: [], mode: 'text' });   // words with nothing to look for (only signs)
     if (chatId !== undefined) { conds.push('m.chat_id = ?'); args.push(chatId); }
     const hidden = hiddenChatSql(req.user);
     rows = q.all(`SELECT m.* FROM messages m WHERE ${conds.join(' AND ')} AND m.chat_id NOT IN (SELECT c.id FROM chats c WHERE ${hidden.sql}) ORDER BY m.created_at DESC, m.id DESC LIMIT 60`, ...args, ...hidden.params);

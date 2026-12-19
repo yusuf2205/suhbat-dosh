@@ -171,7 +171,7 @@ test('admin: voice messages look like Telegram, the player shows who and when, g
     assert.equal(await page.$$eval('audio.abub-audio', (a) => a.length), 0, 'no grey browser players');
     await page.locator('.avm .avm-play').first().click();
     await page.waitForSelector('.apl:not([hidden])');
-    assert.equal(await page.$eval('.apl', (e) => e.parentElement.className), 'adm-side', 'on a phone the player is in the bar of the console, always in view');
+    assert.equal(await page.$eval('.apl', (e) => e.parentElement.className), 'achat-stick', 'inside a conversation the player is in the conversation, under its header, on a phone too');
     const top = await page.$eval('.apl', (e) => Math.round(e.getBoundingClientRect().top));
     assert.ok(top >= 0 && top < 800, `and in view (${top})`);
     assert.match(await page.textContent('.apl-who'), /Мадина|Любимый/);
@@ -243,6 +243,8 @@ test('admin: copied older history takes its place by the time without redrawing 
     // a message that the copy of a Telegram chat adds later, with an older time than the first one
     const { DatabaseSync } = await import('node:sqlite');
     const db = new DatabaseSync(path.join(dataDir, 'suhbat.db'));
+    const { normalizeForSearch } = await import('../shared/search-norm.js');
+    db.function('nrm', (s) => (s == null ? '' : normalizeForSearch(s)));   // the triggers of the search index use it
     const f = db.prepare('SELECT created_at, sender_id FROM messages WHERE id = ?').get(Number(first));
     db.prepare("INSERT INTO messages (chat_id, sender_id, kind, text, created_at) VALUES (?, ?, 'text', 'самое раннее', ?)").run(seed.chat, f.sender_id, f.created_at - 86400000);
     db.close();

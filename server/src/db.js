@@ -1,3 +1,4 @@
+import { normalizeForSearch } from '../../shared/search-norm.js';
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -50,6 +51,8 @@ const migrationsDir = path.resolve(here, '../migrations');
 const db = new DatabaseSync(config.dbFile);
 // SQLite's own LIKE and LOWER know only Latin letters: searching "привет" must also find "Привет"
 db.function('lc', { deterministic: true }, (s) => (s == null ? '' : String(s).toLowerCase()));
+// the search in one alphabet (Sharif = Шариф): the index and the queries are written in the form of shared/search-norm.js
+db.function('nrm', { deterministic: true }, (s) => (s == null ? '' : normalizeForSearch(s)));
 db.exec('PRAGMA journal_mode = WAL;');
 db.exec('PRAGMA foreign_keys = ON;');
 db.exec('PRAGMA busy_timeout = 5000;');
