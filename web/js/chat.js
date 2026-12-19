@@ -1429,6 +1429,16 @@ const markReadDebounced = debounce(async () => {
 }, 250);
 export function markRead() { markReadDebounced(); }
 
+/** A copy of the message in "Saved messages", without choosing a chat. */
+async function bookmarkMessage(m) {
+  try {
+    const saved = (await api('POST', '/api/chats/saved')).chat;
+    S.chats.set(saved.id, saved);
+    await api('POST', `/api/chats/${saved.id}/messages`, { forward_of: m.id, client_id: uuid() });
+    toast(t('msg.bookmarked'));
+  } catch (e) { toast(errText(e.code)); }
+}
+
 export function senderName(m) {
   if (m.sender_id === S.me.id) return S.me.name;
   return shownName(S.chats.get(m.chat_id), m.sender_id, S.users.get(m.sender_id)?.name ?? m.reply_to?.sender_name ?? '…');
@@ -1628,6 +1638,7 @@ function buildMessage(m, c) {
     setTimeout(() => undo.remove(), m.hold - Date.now());
   }
   bubble.append(h('button', { class: 'more', type: 'button', 'aria-label': t('msg.more'), onclick: (e) => messageMenu(e.currentTarget, m) }, '⋯'));
+  if (typeof m.id === 'number' && !S.chats.get(m.chat_id)?.saved && !isSecret(S.chats.get(m.chat_id)) && m.kind !== 'call') bubble.append(h('button', { class: 'more bm', type: 'button', 'aria-label': t('msg.bookmark'), title: t('msg.bookmark'), onclick: (e) => { e.stopPropagation(); bookmarkMessage(m); } }, icon('bookmark', 16)));
   // the menu of a message: a right click, or a long press of the finger (a phone sends no "contextmenu" on iPhone)
   const pressed = longPress(bubble, () => messageMenu(bubble, m));
   bubble.addEventListener('contextmenu', (e) => { e.preventDefault(); if (!pressed()) messageMenu(bubble, m); });
@@ -1951,17 +1962,7 @@ function messageMenu(anchor, m) {
   if (m.file && (m.file.mime === 'image/gif' || (m.kind === 'video' && (m.file.size || 0) < 8 * 1048576 && (m.duration || 0) < 30)) && typeof m.id === 'number') {
     more.push({ icon: 'imgdown', label: t('gif.save'), onClick: () => api('POST', '/api/gifs', { message_id: m.id }).then(() => toast(t('gif.kept'))).catch((e) => toast(errText(e.code))) });
   }
-  if (!isSecret(c) && typeof m.id === 'number' && !c.saved && m.kind !== 'call') {
-    // bookmark = a copy in "Saved messages"
-    more.push({ icon: 'bookmark', label: t('msg.bookmark'), onClick: async () => {
-      try {
-        const saved = (await api('POST', '/api/chats/saved')).chat;
-        S.chats.set(saved.id, saved);
-        await api('POST', `/api/chats/${saved.id}/messages`, { forward_of: m.id, client_id: uuid() });
-        toast(t('msg.bookmarked'));
-      } catch (e) { toast(errText(e.code)); }
-    } });
-  }
+  if (!isSecret(c) && typeof m.id === 'number' && !c.saved && m.kind !== 'call') items.push({ icon: 'bookmark', label: t('msg.bookmark'), onClick: () => bookmarkMessage(m) });   // a copy in "Saved messages", one tap
   if (m.file && !isSecret(c) && typeof m.id === 'number') {
     more.push({ icon: 'forward', label: t('sv.share'), onClick: () => shareMessageFile(m) });   // a link for a person who has no account here: any file, from any chat
     if (mine) more.push({ icon: 'lock', label: t('access.limit'), onClick: () => accessMenu(anchor, m) });

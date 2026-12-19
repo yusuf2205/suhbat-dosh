@@ -1,4 +1,4 @@
-// A long record remembers the second it stopped at: back from another chat, it goes on from there.
+// One tap on the bookmark of a message puts a copy into Saved messages. A long record remembers the second it stopped at: back from another chat, it goes on from there.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -73,5 +73,21 @@ test('a record of a minute or more goes on from the second it stopped at', { ski
     const shown = await page.evaluate(() => document.querySelector('.voice .voice-time')?.textContent || '');
     const sec = shown.split(':').reduce((x, y) => x * 60 + Number(y), 0);
     assert.ok(sec >= saved - 2, 'goes on from the place, shown ' + shown + ', saved ' + saved);
+  } finally { await ctx.close(); }
+});
+
+test('the bookmark on a message copies it into Saved messages in one tap', { skip: !canRun, timeout: 60_000 }, async () => {
+  await call(a.cookie, 'POST', `/api/chats/${chat2.id}/messages`, { text: 'сохрани это' });
+  const ctx = await browser.newContext({ viewport: { width: 1000, height: 800 } });
+  await ctx.addCookies(cookiesOf(a.cookie));
+  const page = await ctx.newPage();
+  try {
+    await page.goto(BASE + '/');
+    await page.waitForSelector('.chatlist .ci');
+    await page.click('.chatlist .ci:has-text("Третий")');
+    const msg = page.locator('.msg').filter({ hasText: 'сохрани это' }).first();
+    await msg.hover();
+    await msg.locator('.more.bm').click();
+    await page.waitForFunction(async () => { const r = await (await fetch('/api/chats')).json(); const s = (r.chats || r).find((c) => c.saved); return !!s && /сохрани/.test(s.last_message?.text || ''); }, null, { timeout: 10000 });
   } finally { await ctx.close(); }
 });
