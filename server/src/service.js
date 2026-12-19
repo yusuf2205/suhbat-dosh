@@ -229,7 +229,7 @@ export function messageOut(row) {
        FROM messages m LEFT JOIN users u ON u.id = m.sender_id WHERE m.id = ?`,
       row.reply_to,
     );
-    if (r) reply = { id: r.id, text: r.text.slice(0, 120), kind: r.kind, sender_id: r.sender_id, sender_name: r.sender_name };
+    if (r) reply = { id: r.id, text: r.text.slice(0, 120), kind: r.kind, sender_id: r.sender_id, sender_name: r.sender_name, ...(row.reply_quote ? { quote: row.reply_quote } : {}) };
   }
   const reactions = {};
   for (const r of q.all('SELECT emoji, user_id FROM reactions WHERE message_id = ? ORDER BY rowid', row.id)) {

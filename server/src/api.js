@@ -1242,7 +1242,7 @@ function maybeAutoReply(chat, sender, kind) {
 /** The key that ties the pictures of one album together: made by the sender (or by the copy from Telegram), only letters, digits, : _ - */
 export const albumOf = (v) => (typeof v === 'string' && /^[A-Za-z0-9:_-]{6,64}$/.test(v) ? v : null);
 
-export function postMessage({ chat, user, text = '', kind = 'text', fileId = null, duration = null, replyTo = null, forwardFrom = null, forwardNote = null, forwardHops = null, clientId = null, waveform = null, markup = null, silent = false, auto = false, urgent = false, once = false, liveUntil = null, topicId = null, threadOf = null, albumId = null, asChat = false }) {
+export function postMessage({ chat, user, text = '', kind = 'text', fileId = null, duration = null, replyTo = null, replyQuote = '', forwardFrom = null, forwardNote = null, forwardHops = null, clientId = null, waveform = null, markup = null, silent = false, auto = false, urgent = false, once = false, liveUntil = null, topicId = null, threadOf = null, albumId = null, asChat = false }) {
   if (clientId) {
     const dup = q.get('SELECT * FROM messages WHERE chat_id = ? AND sender_id = ? AND client_id = ?', chat.id, user.id, clientId);
     if (dup) return { message: messageOut(dup), duplicate: true };
@@ -1270,6 +1270,12 @@ export function postMessage({ chat, user, text = '', kind = 'text', fileId = nul
     chat.id, user.id, clientId, kind, text, replyTo, forwardFrom, forwardNote, forwardHops, fileId, duration, waveform, markup, urgent ? 1 : 0, once ? 1 : 0, liveUntil, topicId, threadOf, albumId, asChat ? 1 : 0, t,
   );
   const id = Number(r.lastInsertRowid);
+  // a reply to a part of a message: kept only when it really is a part of the text that is answered (nobody can put words into another's mouth)
+  if (replyTo && replyQuote && kind === 'text') {
+    const flat = (x) => String(x || '').replace(/\s+/g, ' ').trim();
+    const quote = flat(replyQuote).slice(0, 300);
+    if (quote && flat(q.get('SELECT text FROM messages WHERE id = ? AND kind != \'secret\'', replyTo)?.text).includes(quote)) q.run('UPDATE messages SET reply_quote = ? WHERE id = ?', quote, id);
+  }
   if (chat.imported_from === 'tgbridge') {
     // a message written in a mirrored chat is also sent to Telegram: text, photo, voice, video, file
     const rk = replyTo ? q.get('SELECT import_key FROM messages WHERE id = ?', replyTo)?.import_key : null;
@@ -1397,7 +1403,7 @@ api.post('/chats/:id/messages', (req, res) => {
       kind = 'contact';
     }
   }
-  const out = postMessage({ chat, user: req.user, text, kind, fileId, duration, replyTo, forwardFrom, forwardNote, forwardHops, clientId, silent: b.silent === true, urgent: b.urgent === true && chat.type !== 'channel', liveUntil, topicId: topicFor(req, chat, me, replyTo), albumId: albumOf(b.album), asChat: b.as_chat === true });
+  const out = postMessage({ chat, user: req.user, text, kind, fileId, duration, replyTo, replyQuote: typeof b.reply_quote === 'string' ? b.reply_quote.slice(0, 600) : '', forwardFrom, forwardNote, forwardHops, clientId, silent: b.silent === true, urgent: b.urgent === true && chat.type !== 'channel', liveUntil, topicId: topicFor(req, chat, me, replyTo), albumId: albumOf(b.album), asChat: b.as_chat === true });
   res.status(out.duplicate ? 200 : 201).json({ message: out.message, duplicate: out.duplicate });
 });
 

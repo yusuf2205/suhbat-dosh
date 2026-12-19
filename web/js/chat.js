@@ -735,7 +735,7 @@ function renderComposer() {
   if (editing || replyTo) {
     const m = editing || replyTo;
     view.ctx.append(
-      h('span', { class: 'grow ellipsis' }, h('b', null, editing ? t('chat.editing') : `${t('chat.reply_to')} · ${senderName(m)}`), ' ', previewText(m)),
+      h('span', { class: 'grow ellipsis' }, h('b', null, editing ? t('chat.editing') : `${t('chat.reply_to')} · ${senderName(m)}`), ' ', !editing && replyTo._quote ? `«${replyTo._quote}»` : previewText(m)),
       h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('chat.cancel'), onclick: cancelContext }, '✕'),
     );
   }
@@ -904,10 +904,10 @@ async function sendText({ silent = false, urgent = false } = {}) {
   const hold = delay ? Date.now() + delay * 1000 : undefined;
   const local = {
     id: `c:${clientId}`, client_id: clientId, chat_id: c.id, sender_id: S.me.id, kind: secret ? 'secret' : 'text', text: envelope ?? text, plain: secret ? text : undefined, pending: true, hold,
-    reply_to: replyTo ? { id: replyTo.id, text: previewText(replyTo).slice(0, 120), kind: replyTo.kind, sender_id: replyTo.sender_id, sender_name: senderName(replyTo) } : null,
+    reply_to: replyTo ? { id: replyTo.id, text: previewText(replyTo).slice(0, 120), kind: replyTo.kind, sender_id: replyTo.sender_id, sender_name: senderName(replyTo), ...(replyTo._quote ? { quote: replyTo._quote } : {}) } : null,
     reactions: {}, file: null, created_at: Date.now(), ...(c.forum && currentTopic(c.id) ? { topic_id: currentTopic(c.id) } : {}),
   };
-  outbox.add({ ...(c.forum ? { topic: currentTopic(c.id) || 0 } : {}), chat_id: c.id, text: envelope ?? text, kind: secret ? 'secret' : undefined, client_id: clientId, reply_to: replyTo?.id ?? null, silent: silent || undefined, urgent: urgent || undefined, as_chat: asChatOn.has(c.id) && c.my_role !== 'member' ? true : undefined, hold, at: local.created_at });
+  outbox.add({ ...(c.forum ? { topic: currentTopic(c.id) || 0 } : {}), chat_id: c.id, text: envelope ?? text, kind: secret ? 'secret' : undefined, client_id: clientId, reply_to: replyTo?.id ?? null, reply_quote: replyTo?._quote || undefined, silent: silent || undefined, urgent: urgent || undefined, as_chat: asChatOn.has(c.id) && c.my_role !== 'member' ? true : undefined, hold, at: local.created_at });
   bucket(c.id).list.push(local);
   c.last_message = local;
   c.last_message_at = local.created_at;
@@ -989,6 +989,23 @@ onUpload((task, type) => {
     if (S.active) renderMessages(); // the buttons of the card depend on the state
   } else paintUpload(task);
 });
+
+/** A window with the text of the message where a part can be selected (a long press on a phone, the mouse on a computer) and answered. */
+function pickQuote(m) {
+  const flat = (x) => String(x || '').replace(/\s+/g, ' ').trim();
+  const box = h('div', { class: 'quote-pick', style: { userSelect: 'text', WebkitUserSelect: 'text', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, m.text);
+  const go = () => {
+    const sel = window.getSelection?.();
+    const chosen = flat(sel?.toString());
+    if (!chosen || !sel.anchorNode || !box.contains(sel.anchorNode)) { toast(t('quote.pick_hint')); return; }
+    win.close();
+    replyTo = { ...m, _quote: chosen.slice(0, 300) };
+    editing = null;
+    renderComposer();
+    view?.ta.focus();
+  };
+  const win = modal({ title: t('msg.reply_part'), body: [h('p', { class: 'muted' }, t('quote.pick_hint')), box, h('button', { class: 'btn', type: 'button', style: { marginTop: '10px' }, onclick: go }, t('quote.reply'))] });
+}
 
 function followUpload(task, chatId, thumbP) {
   task.promise.then((r) => {
@@ -1559,7 +1576,7 @@ function buildMessage(m, c) {
   } else if (m.forward_from) bubble.append(h('div', { class: 'fwd' }, t('chat.forwarded_from', { name: m.forward_from })));
   if (m.reply_to) {
     bubble.append(h('div', { class: 'quote', onclick: () => jumpTo(c.id, m.reply_to.id) },
-      h('b', null, shownName(c, m.reply_to.sender_id, m.reply_to.sender_name || '')), previewText(m.reply_to)));
+      h('b', null, shownName(c, m.reply_to.sender_id, m.reply_to.sender_name || '')), m.reply_to.quote ? h('span', { class: 'quote-part' }, m.reply_to.quote) : previewText(m.reply_to)));
   }
   if (m.kind === 'sticker') bubble.append(stickerNode(m));
   else if (m.kind === 'secret' && !m.upload) bubble.append(secretNode(m, c));
@@ -1907,6 +1924,13 @@ function messageMenu(anchor, m) {
   items.push({ emojis: REACTIONS, onPick: (emoji) => api('POST', `/api/messages/${m.id}/reactions`, { emoji }).catch((e) => toast(errText(e.code))) });
   if (c.can_post) {
     items.push({ icon: 'reply', label: t('msg.reply'), onClick: () => { replyTo = m; editing = null; renderComposer(); view.ta.focus(); } });
+    // an answer to a part of the message: the words that are selected right now, or a window where the part can be chosen
+    if (m.kind === 'text' && m.text && typeof m.id === 'number' && !isSecret(c)) {
+      const flat = (x) => String(x || '').replace(/\s+/g, ' ').trim();
+      const chosen = flat(window.getSelection?.()?.toString());
+      if (chosen && flat(m.text).includes(chosen)) items.push({ icon: 'reply', label: t('msg.reply_selected'), onClick: () => { replyTo = { ...m, _quote: chosen.slice(0, 300) }; editing = null; renderComposer(); view.ta.focus(); } });
+      else items.push({ icon: 'reply', label: t('msg.reply_part'), onClick: () => pickQuote(m) });
+    }
   }
   if (m.replies > 0 && typeof m.id === 'number') more.push({ label: `${t('msg.thread')} (${m.replies})`, onClick: () => openThread(m, c) });
   if (Object.keys(m.reactions || {}).length) more.push({ icon: 'smile', label: t('react.who'), onClick: () => openReactors(m) });

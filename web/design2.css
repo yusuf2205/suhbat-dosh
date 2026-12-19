@@ -414,3 +414,8 @@ html.compact-ui .app .bottomnav button[aria-current='true'] .nb-label { display:
 
 /* a chat marked as unread: a dot instead of a number */
 .badge.dot { min-width: 12px; width: 12px; height: 12px; padding: 0; }
+
+/* an answer to a part of a message */
+.quote-part { font-style: italic; opacity: .95; }
+.quote-part::before { content: "\201C"; }
+.quote-part::after { content: "\201D"; }
