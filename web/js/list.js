@@ -1,4 +1,17 @@
 import { featureOn } from './features.js';
+import { normalizeForSearch, queryVariants } from '/shared/search-norm.js';
+
+/** A name has the typed words in any alphabet or layout: Sharif, Шариф and Ifhba find the same chat. */
+const variantCache = { q: '', v: [] };
+function nameHas(name, q) {
+  if (!q) return true;
+  const low = String(name || '').toLowerCase();
+  if (low.includes(q)) return true;
+  if (variantCache.q !== q) { variantCache.q = q; variantCache.v = queryVariants(q); }
+  if (!variantCache.v.length) return false;
+  const n = normalizeForSearch(low);
+  return variantCache.v.some((v) => n.includes(v));
+}
 import { tgOnline } from './tgpresence.js';
 import { notifyBar } from './notifybar.js';
 import { justSwiped } from './swipe.js';
@@ -292,7 +305,7 @@ function kindOf(c) {
 function passesFilter(c, filter = S.filter) {
   if (filter.startsWith('f:')) { const f = S.folders?.find((x) => `f:${x.id}` === filter); return !!f && inFolder(f, c); }
   switch (filter) {
-    case 'unread': return c.unread > 0;
+    case 'unread': return c.unread > 0 || !!c.marked_unread;
     case 'inbox': return inInbox(c);
     case 'direct': return kindOf(c) === 'direct';
     case 'group': return kindOf(c) === 'group';
@@ -324,7 +337,8 @@ function listKeys(e) {
 function chatMenu(anchor, c) {
   popMenu(anchor, [
     { label: t('ctx.open'), onClick: () => fire('open-chat', c.id) },
-    ...(c.unread > 0 ? [{ label: t('ctx.mark_read'), onClick: () => {   // up to the very last one: the message shown as the last may be an older one by id (the server limits it to the newest)
+    ...(c.unread <= 0 && !c.marked_unread ? [{ label: t('ctx.mark_unread'), onClick: () => api('PATCH', `/api/chats/${c.id}/me`, { marked_unread: true }).catch((e) => toast(errText(e.code))) }] : []),
+    ...(c.unread > 0 || c.marked_unread ? [{ label: t('ctx.mark_read'), onClick: () => {   // up to the very last one: the message shown as the last may be an older one by id (the server limits it to the newest)
       api('POST', `/api/chats/${c.id}/read`, { message_id: 2147483647 }).catch(() => {});
     } }] : []),
     { label: isMuted(c) ? t('ctx.unmute') : t('ctx.mute'), onClick: () => api('PATCH', `/api/chats/${c.id}/me`, isMuted(c) ? { muted: false, muted_until: 0 } : { muted: true, muted_until: 0 }).catch((e) => toast(errText(e.code))) },
@@ -353,7 +367,8 @@ function entityOf(c) {
 }
 
 function item(c) {
-  const badge = c.unread > 0 ? h('span', { class: `badge ${isMuted(c) ? 'muted' : ''}`, 'aria-label': `${c.unread}` }, c.unread > 99 ? '99+' : c.unread) : null;
+  const badge = c.unread > 0 ? h('span', { class: `badge ${isMuted(c) ? 'muted' : ''}`, 'aria-label': `${c.unread}` }, c.unread > 99 ? '99+' : c.unread)
+    : c.marked_unread ? h('span', { class: `badge dot ${isMuted(c) ? 'muted' : ''}`, 'aria-label': t('ctx.mark_unread') }) : null;
   const flags = [
     c.mentions > 0 ? h('span', { class: 'badge flag', title: t('mention.title'), 'aria-label': t('mention.title') }, '@') : null,
     c.reactions_unread > 0 ? h('span', { class: 'badge flag react', title: t('react.unread'), 'aria-label': t('react.unread') }, '\u2764') : null,
@@ -447,7 +462,7 @@ export function render() {
   if (view === 'contacts') {
     const seen = new Map();
     for (const c of S.chats.values()) if (c.type === 'direct' && !c.saved && c.peer) seen.set(c.peer.id, c.peer);
-    const people = [...seen.values()].filter((u) => !q || `${u.name} ${u.username || ''}`.toLowerCase().includes(q))
+    const people = [...seen.values()].filter((u) => !q || nameHas(`${u.name} ${u.username || ''}`, q))
       .sort((a, b) => a.name.localeCompare(b.name));
     if (!q && phonebookAvailable()) listEl.append(h('button', { class: 'ci pb-entry', type: 'button', onclick: openPhonebook }, h('span', { class: 'pb-ico', 'aria-hidden': 'true' }, icon('users', 22)), h('span', { class: 'ci-main' }, h('span', { class: 'ci-title ellipsis' }, t('pb.title')), h('span', { class: 'ci-last ellipsis' }, t('pb.sub')))));
     for (const u of people) listEl.append(personRow(u, () => openPerson(u)));
@@ -469,7 +484,7 @@ export function render() {
 
   const wantArchived = view === 'archive';
   const chats = [...S.chats.values()].filter((c) => !c.saved && !!c.archived === wantArchived).filter((c) => passesFilter(c))
-    .filter((c) => !q || chatTitle(c).toLowerCase().includes(q))
+    .filter((c) => !q || nameHas(chatTitle(c), q))
     .sort((a, b) => ((b.pinned_at ? 1 : 0) - (a.pinned_at ? 1 : 0))
       || ((b.pinned_at || 0) - (a.pinned_at || 0))
       || (b.last_message?.created_at ?? b.last_message_at) - (a.last_message?.created_at ?? a.last_message_at));
@@ -526,7 +541,7 @@ function renderSearch(q) {
     return true;
   }
   if (stab === 'channels') {
-    const found = [...S.chats.values()].filter((c) => !c.saved && kindOf(c) === 'channel' && (!q || chatTitle(c).toLowerCase().includes(q)))
+    const found = [...S.chats.values()].filter((c) => !c.saved && kindOf(c) === 'channel' && (!q || nameHas(chatTitle(c), q)))
       .sort((a, b) => (b.last_message?.created_at ?? b.last_message_at) - (a.last_message?.created_at ?? a.last_message_at));
     for (const c of found) listEl.append(item(c));
     if (!found.length) listEl.append(h('div', { class: 'empty' }, t('list.nothing')));
@@ -569,7 +584,7 @@ function renderCalls(q) {
   if (Date.now() - callsCache.at > 15000) loadCalls();
   const items = callsCache.items.filter((m) => {
     const c = S.chats.get(m.chat_id);
-    return c && (!q || chatTitle(c).toLowerCase().includes(q));
+    return c && (!q || nameHas(chatTitle(c), q));
   });
   if (!items.length) {
     listEl.append(callsCache.loading

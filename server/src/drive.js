@@ -48,6 +48,8 @@ drive.post('/drive', (req, res) => {
   if (q.get('SELECT 1 AS x FROM messages WHERE file_id = ? AND once = 1', fid)) throw new HttpError(403, 'once_no_save'); // a one-time file is never kept
   if (!f || !host.canAccessFile(req.user.id, fid)) throw new HttpError(404, 'not_found');
   if (f.mime.startsWith('image/') && !f.chat_id) throw new HttpError(400, 'invalid_input'); // avatars are not documents
+  // a file of a secret group is encrypted for its members: a link would hand out something nobody outside can read, and it must not be kept readable
+  if (f.chat_id && q.get('SELECT 1 AS x FROM chats WHERE id = ? AND e2e = 1', f.chat_id)) throw new HttpError(403, 'secret_no_share');
   const folder = cleanFolder(req.body?.folder);
   q.run(
     'INSERT INTO drive_items (user_id, file_id, folder, name, created_at) VALUES (?,?,?,?,?) ON CONFLICT(user_id, file_id) DO UPDATE SET folder = excluded.folder',

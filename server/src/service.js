@@ -387,6 +387,7 @@ export function chatOut(chatId, viewerId) {
     muted: !!m.muted || (m.muted_until || 0) > now(),
     muted_until: (m.muted_until || 0) > now() ? m.muted_until : 0,
     archived: !!m.archived,
+    ...(m.marked_unread ? { marked_unread: true } : {}),
     ttl: c.ttl_seconds || 0,
     ...(c.slow_seconds ? { slow: c.slow_seconds } : {}),
     ...(mentions && unread ? { mentions: Math.min(mentions, unread) } : {}),

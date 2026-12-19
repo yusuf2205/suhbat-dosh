@@ -1,5 +1,6 @@
 // Extras: chat folders, search across all chats, scheduled messages / reminders, polls, sounds & quiet hours.
 import { h, clear, debounce } from './dom.js';
+import { translit } from '/shared/translit.js';
 import { t, errText } from './i18n.js';
 import { S, chatTitle, fire, savePrefs } from './state.js';
 import { api } from './net.js';
@@ -510,6 +511,13 @@ export function reportMenu(anchor, m) {
 }
 
 /** Uses the browser's built-in translator when there is one; otherwise offers the web translator (asks first). */
+/** The same text in the other Uzbek alphabet (Latin ↔ Cyrillic), with a button to copy it. */
+export function translitMessage(m) {
+  const out = translit(m.text);
+  const copyBtn = h('button', { class: 'btn', type: 'button', onclick: async () => { try { await navigator.clipboard.writeText(out); toast(t('ocr.copied')); } catch { toast(t('ocr.select_copy')); } } }, t('ocr.copy'));
+  modal({ title: t('msg.translit'), body: [h('p', { class: 'muted' }, m.text), h('p', { style: { fontSize: '1.05rem', userSelect: 'text' } }, out), copyBtn] });
+}
+
 export async function translateMessage(m) {
   const target = getLang() === 'uz' ? 'uz' : 'ru';
   try {

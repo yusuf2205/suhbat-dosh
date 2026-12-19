@@ -1013,6 +1013,7 @@ api.patch('/chats/:id/me', (req, res) => {
     q.run('UPDATE members SET muted_until = ? WHERE chat_id = ? AND user_id = ?', Math.round(until), id, req.user.id);
   }
   if (b.archived !== undefined) q.run('UPDATE members SET archived = ? WHERE chat_id = ? AND user_id = ?', b.archived ? 1 : 0, id, req.user.id);
+  if (b.marked_unread !== undefined) q.run('UPDATE members SET marked_unread = ? WHERE chat_id = ? AND user_id = ?', b.marked_unread ? 1 : 0, id, req.user.id);
   if (b.draft !== undefined) {
     q.run('UPDATE members SET draft = ? WHERE chat_id = ? AND user_id = ?', str(b.draft, 'draft', { max: LIMITS.DRAFT_MAX }), id, req.user.id);
   }
@@ -1155,10 +1156,15 @@ api.post('/chats/:id/invite/reset', (req, res) => {
 
 api.get('/chats/:id/messages', (req, res) => {
   const id = int(req.params.id, 'id');
-  requireMember(id, req.user.id);
+  const mine = requireMember(id, req.user.id);
   const limit = int(req.query.limit, 'limit', { min: 1, max: 100, optional: true }) ?? LIMITS.PAGE_SIZE;
   const before = int(req.query.before, 'before', { optional: true });
   const after = int(req.query.after, 'after', { optional: true });
+  // opening the chat takes the dot of "mark as unread" off (on every device of the person)
+  if (mine.marked_unread && before === undefined && after === undefined) {
+    q.run('UPDATE members SET marked_unread = 0 WHERE chat_id = ? AND user_id = ?', id, req.user.id);
+    emit([req.user.id], { type: EVENTS.CHAT_UPDATE, chat: chatOut(id, req.user.id) });
+  }
   let rows;
   let hasMore = false;
   const floor = Math.max(0, requireMember(id, req.user.id).cleared_before || 0); // "clear history" watermark

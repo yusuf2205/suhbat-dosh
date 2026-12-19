@@ -1,4 +1,4 @@
-// Sharing of files kept in Saved messages (link, password, expiry, download limit, QR code), and "limit access" for a file you sent.
+// Sharing of the file of any message (link for 24 hours by default, password, expiry, download limit, QR code), and "limit access" for a file you sent.
 // There is no separate Drive screen: files live in Saved messages.
 import { h, clear, formatBytes } from './dom.js';
 import { t, errText, getLang } from './i18n.js';
@@ -27,7 +27,7 @@ function shareDialog(it, refresh) {
     try { shares = (await api('GET', `/api/drive/${it.id}/shares`)).shares; } catch { /* offline */ }
     const pw = h('input', { class: 'input', type: 'text', maxLength: 64, placeholder: t('share.password_ph'), autocomplete: 'off', 'aria-label': t('share.password') });
     const ttl = h('select', { class: 'input', 'aria-label': t('share.expires') },
-      [['1', 'share.t1h'], ['24', 'share.t1d'], ['168', 'share.t7d'], ['720', 'share.t30d'], ['', 'share.never']].map(([v, k]) => h('option', { value: v, selected: v === '168' }, t(k))));
+      [['1', 'share.t1h'], ['24', 'share.t1d'], ['168', 'share.t7d'], ['720', 'share.t30d'], ['', 'share.never']].map(([v, k]) => h('option', { value: v, selected: v === '24' }, t(k))));
     const lim = h('select', { class: 'input', 'aria-label': t('share.limit') },
       [['', 'share.unlimited'], ['1', 'share.once'], ['5', 'share.five'], ['20', 'share.twenty']].map(([v, k]) => h('option', { value: v }, t(k))));
     const create = h('button', { class: 'btn', type: 'button', onclick: async () => {

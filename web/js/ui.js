@@ -1,4 +1,5 @@
 import { icon } from './icons.js';
+import { highlightRanges } from '/shared/search-norm.js';
 import { closeLayer, openLayer } from './backnav.js';
 import { h, clear, stripCustomEmoji, hideSpoilers } from './dom.js';
 import { t, locale } from './i18n.js';
@@ -234,6 +235,25 @@ export function matchLine(m, term) {
   if (!words.length) return previewText(m);
   for (const src of [m?.kind === 'secret' ? '' : m?.text, m?.transcript?.text, m?.file?.name]) {
     if (!src) continue;
+    // the words of the text whose form in one alphabet starts like a word of the query: Sharif is lit when the query was Шариф or Ifhba
+    const ranges = highlightRanges(src, term);
+    if (ranges.length) {
+      const from = Math.max(0, ranges[0].start - 40);
+      const end = from + 140;
+      const out = [from > 0 ? '\u2026' : ''];
+      let at = from;
+      for (const r of ranges) {
+        if (r.end <= from || r.start >= end) continue;
+        const a0 = Math.max(r.start, from);
+        const b0 = Math.min(r.end, end);
+        if (a0 > at) out.push(src.slice(at, a0));
+        out.push(h('mark', null, src.slice(a0, b0)));
+        at = b0;
+      }
+      if (at < Math.min(end, src.length)) out.push(src.slice(at, end));
+      if (end < src.length) out.push('\u2026');
+      return h('span', { class: m.kind === 'voice' || m.kind === 'audio' || m.kind === 'video' ? 'hit-voice' : '' }, m.kind === 'voice' ? '\u{1f3a4} ' : '', ...out);
+    }
     const low = src.toLowerCase();
     const hit = words.map((w) => low.indexOf(w)).filter((i) => i >= 0).sort((x, y) => x - y)[0];
     if (hit === undefined) continue;

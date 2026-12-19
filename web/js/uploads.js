@@ -9,6 +9,9 @@ const CHUNK_MIN = 256 * 1024;
 const CHUNK_MAX = 4 * 1024 * 1024;
 const PARALLEL = 2;
 const MAX_ATTEMPTS = 6;
+/** A poor connection (a road, a lift, a lost signal) is not a failure: the file waits and goes on by itself for a day, the pauses grow up to half a minute. */
+export const tuning = { base: 1000, max: 30_000, giveUpMs: 24 * 3600_000 };
+const isNetwork = (e) => !!e.network || [0, 408, 502, 503, 504].includes(e.status);
 
 /** @type {Map<string, any>} */
 const tasks = new Map();
@@ -133,6 +136,7 @@ async function sendChunks(t) {
     t.sent = r.data.received;
     t.loaded = t.sent;
     t.attempts = 0;
+    t.netTries = 0;
     const ty = t.blob?.type || '';
     addTraffic('tx', ty.startsWith('image/') ? 'photos' : ty.startsWith('video/') ? 'video' : ty.startsWith('audio/') ? 'audio' : 'files', part.size);
     // adapt: a quick part grows the next one, a slow part shrinks it
@@ -173,6 +177,13 @@ async function run(t) {
       return;
     }
     if (e.network && navigator.onLine === false) { setState(t, 'waiting'); return; }
+    if (isNetwork(e) && Date.now() - t.createdAt < tuning.giveUpMs) {
+      t.netTries = (t.netTries || 0) + 1;
+      const delay = Math.min(tuning.max, tuning.base * 2 ** Math.min(t.netTries, 10));
+      setState(t, 'waiting', { retryIn: delay });
+      setTimeout(() => { if (t.state === 'waiting') { setState(t, 'queued', { retryIn: 0 }); pump(); } }, delay);
+      return;
+    }
     t.attempts += 1;
     if (t.attempts > MAX_ATTEMPTS) { setState(t, 'error', { error: e.code || 'network' }); return; }
     // short backoff, then continue from what the server has

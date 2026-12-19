@@ -58,7 +58,7 @@ import { cancel as cancelTask, enqueue as enqueueUpload, onUpload, pause as paus
 import { contactNode, initPhoneMenu, locationNode, openContactShare, sendLocation } from './share.js';
 import { groupCallOf, groupCallChatId, joinGroupCall } from './gcall.js';
 import {
-  folderPicker, openPollCreate, openScheduled, pickTime, pollNode, remind, reportMenu, scheduleText, soundMenu, translateMessage, ttlLabel, ttlMenu,
+  folderPicker, openPollCreate, openScheduled, pickTime, pollNode, remind, reportMenu, scheduleText, soundMenu, translateMessage, translitMessage, ttlLabel, ttlMenu,
 } from './extras.js';
 
 let root; // .main element
@@ -1922,6 +1922,7 @@ function messageMenu(anchor, m) {
     items.push({ icon: 'copy', label: t('msg.copy_link'), onClick: () => navigator.clipboard?.writeText(new URL(m.file.url, location.origin).href).then(() => toast(t('msg.copied'))).catch(() => toast(t('err.generic'))) });
   }
   if (m.text && m.kind === 'text') more.push({ icon: 'globe', label: t('msg.translate'), onClick: () => translateMessage(m) });
+  if (m.text && m.kind === 'text' && /[\p{L}]/u.test(m.text)) more.push({ icon: 'globe', label: t('msg.translit'), onClick: () => translitMessage(m) });
   items.push({ icon: 'forward', label: t('msg.forward'), onClick: () => openForward(m.album_members || m) });
   if (m.file && (m.file.mime === 'image/gif' || (m.kind === 'video' && (m.file.size || 0) < 8 * 1048576 && (m.duration || 0) < 30)) && typeof m.id === 'number') {
     more.push({ icon: 'imgdown', label: t('gif.save'), onClick: () => api('POST', '/api/gifs', { message_id: m.id }).then(() => toast(t('gif.kept'))).catch((e) => toast(errText(e.code))) });
@@ -1938,7 +1939,7 @@ function messageMenu(anchor, m) {
     } });
   }
   if (m.file && !isSecret(c) && typeof m.id === 'number') {
-    if (c.saved) more.push({ icon: 'forward', label: t('sv.share'), onClick: () => shareMessageFile(m) });
+    more.push({ icon: 'forward', label: t('sv.share'), onClick: () => shareMessageFile(m) });   // a link for a person who has no account here: any file, from any chat
     if (mine) more.push({ icon: 'lock', label: t('access.limit'), onClick: () => accessMenu(anchor, m) });
   }
   if (m.file) {

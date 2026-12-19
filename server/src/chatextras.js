@@ -50,6 +50,10 @@ extras.post('/chats/:id/read', (req, res) => {
     `UPDATE members SET last_read_id = MAX(last_read_id, ?), last_delivered_id = MAX(last_delivered_id, ?)
      WHERE chat_id = ? AND user_id = ?`, upTo, upTo, id, req.user.id,
   );
+  if (before.marked_unread) {
+    q.run('UPDATE members SET marked_unread = 0 WHERE chat_id = ? AND user_id = ?', id, req.user.id);
+    emit([req.user.id], { type: EVENTS.CHAT_UPDATE, chat: chatOut(id, req.user.id) });
+  }
   const m = membership(id, req.user.id);
   const reactTop = q.get('SELECT COALESCE(MAX(r.rowid), 0) AS n FROM reactions r JOIN messages x ON x.id = r.message_id WHERE x.chat_id = ? AND x.sender_id = ?', id, req.user.id).n;
   if (reactTop > (m.react_seen || 0)) {
