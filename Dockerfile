@@ -6,7 +6,8 @@ ENV NODE_ENV=production \
 WORKDIR /app
 
 # ffmpeg: playable copies of the old voice messages and videos for the iPhone (server/src/playable.js)
-RUN apk add --no-cache ffmpeg
+# poppler-utils: pdftotext, the text of PDF files for the search (server/src/doctext.js)
+RUN apk add --no-cache ffmpeg poppler-utils
 
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund

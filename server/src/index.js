@@ -12,6 +12,7 @@ import { publicPage } from './publicpage.js';
 import { exportsPublic } from './exports.js';
 import { resumeTranscriptions } from './transcribe.js';
 import { startIndexer } from './semantic.js';
+import { startDocIndexer } from './doctext.js';
 import { moveEmbeddings } from './embmove.js';
 import { startIntegrity } from './integrity.js';
 import { startSearchNorm } from './searchnorm.js';
@@ -414,6 +415,7 @@ server.listen(config.port, config.host, () => {
   startDedup(); // the same file in many chats is kept once on the disk (hard links), a little at a time
   startSearchNorm(); // the old messages are copied into the index of the one alphabet, piece by piece
   startIntegrity(); // the daily check that everything is recorded
+  startDocIndexer(); // the text of PDF and Word files, for the search
   startIndexer(); // vectors for search by meaning (only when the embed service is configured)
   startSafetyJobs();
   startNetLog(); // switches of the NAS network in the journal of the administrators

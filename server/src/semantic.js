@@ -1,7 +1,7 @@
 import os from 'node:os';
 // Search by meaning. A small multilingual model (the `embed` container, EMBED_URL) turns every readable message into a vector;
 // a question is turned into a vector too and the closest messages are returned, even when they share no words with it.
-// Written text and the transcripts of voice messages (once they are ready) are indexed.
+// Written text, the transcripts of voice messages and the text read from documents and pictures (once it is ready) are indexed.
 // Only text the server can read is indexed: secret and encrypted chats, one-time and private things never are.
 import express from 'express';
 import { emb, q } from './db.js';
@@ -38,9 +38,10 @@ const fromBlob = (b) => new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffs
 export async function indexBatch(limit = 24) {
   if (emb.frozen) return 0;   // the vectors are being moved: the last catch-up must see a still table
   const rows = q.all(
-    `SELECT m.id, CASE WHEN m.kind = 'text' THEN m.text ELSE tr.text END AS text FROM messages m JOIN chats c ON c.id = m.chat_id
+    `SELECT m.id, CASE WHEN m.kind = 'text' THEN m.text WHEN m.kind IN ('file', 'image') THEN o.text ELSE tr.text END AS text FROM messages m JOIN chats c ON c.id = m.chat_id
      LEFT JOIN transcripts tr ON tr.message_id = m.id AND tr.status = 'done'
-     WHERE ((m.kind = 'text' AND length(m.text) >= 12) OR (m.kind IN ('voice', 'audio', 'video') AND length(tr.text) >= 12)) AND m.once = 0 AND c.e2e = 0
+     LEFT JOIN ocr_texts o ON o.file_id = m.file_id
+     WHERE ((m.kind = 'text' AND length(m.text) >= 12) OR (m.kind IN ('voice', 'audio', 'video') AND length(tr.text) >= 12) OR (m.kind IN ('file', 'image') AND length(o.text) >= 12)) AND m.once = 0 AND c.e2e = 0
        AND NOT EXISTS (SELECT 1 FROM ${emb.table} e WHERE e.message_id = m.id)
        AND NOT EXISTS (SELECT 1 FROM secret_chats s WHERE s.chat_id = m.chat_id)
      ORDER BY m.id DESC LIMIT ?`, limit,
