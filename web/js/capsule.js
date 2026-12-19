@@ -12,9 +12,16 @@ export function openCapsule(chatId) {
   day.min = iso(new Date(Date.now() + 86400_000));
   day.max = iso(addYears(10));
   const quick = [[1, 'cap.y1'], [5, 'cap.y5'], [10, 'cap.y10']].map(([n, k]) => h('button', { class: 'btn secondary small', type: 'button', onclick: () => { day.value = iso(addYears(n)); } }, t(k)));
+  const sealed = h('div', { class: 'cap-list' });
+  const draw = (list) => {
+    sealed.replaceChildren(...list.filter((s) => s.chat_id === chatId && s.text.startsWith('\u23F3')).map((s) => h('div', { class: 'row' },
+      h('span', { class: 'grow muted' }, `${new Date(s.send_at).toLocaleDateString()} · ${s.text.split('\n\n')[1]?.slice(0, 40) || ''}`),
+      h('button', { class: 'btn link', type: 'button', onclick: async () => { try { draw((await api('DELETE', `/api/scheduled/${s.id}`)).scheduled); } catch (e) { toast(errText(e.code)); } } }, t('chat.cancel')))));
+  };
+  api('GET', '/api/scheduled').then((r) => draw(r.scheduled)).catch(() => {});
   const win = modal({
     title: t('cap.new'),
-    body: [h('p', { class: 'muted' }, t('cap.hint')), text, h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap' } }, ...quick), h('label', { class: 'field' }, h('span', null, t('cap.date')), day),
+    body: [h('p', { class: 'muted' }, t('cap.hint')), text, h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap' } }, ...quick), h('label', { class: 'field' }, h('span', null, t('cap.date')), day), sealed,
       h('button', { class: 'btn', type: 'button', onclick: async () => {
         const body = text.value.trim();
         const [y, m, d] = day.value.split('-').map(Number);
