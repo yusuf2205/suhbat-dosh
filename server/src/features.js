@@ -150,6 +150,20 @@ features.post('/chats/:id/schedule', (req, res) => {
   res.status(201).json({ scheduled: q.all('SELECT * FROM scheduled WHERE user_id = ? ORDER BY send_at', req.user.id).map(schedOut) });
 });
 
+// A time capsule: a text that arrives in the chat in one to ten years, from you, with the day it was written in the first line.
+features.post('/chats/:id/capsule', (req, res) => {
+  const id = int(req.params.id, 'id');
+  requireMember(id, req.user.id);
+  if (q.get('SELECT e2e FROM chats WHERE id = ?', id)?.e2e) throw new HttpError(400, 'invalid_input');
+  if (q.get('SELECT COUNT(*) AS n FROM scheduled WHERE user_id = ?', req.user.id).n >= 100) throw new HttpError(400, 'too_many_scheduled');
+  const body = str(req.body?.text, 'text', { min: 1, max: LIMITS.TEXT_MAX - 80 });
+  const at = Number(req.body?.send_at);
+  if (!Number.isFinite(at) || at < now() + 86400_000 || at > now() + 10 * 366 * 86400_000) throw new HttpError(400, 'invalid_time');
+  const written = new Date().toISOString().slice(0, 10).split('-').reverse().join('.');
+  q.run("INSERT INTO scheduled (user_id, chat_id, kind, text, send_at, created_at) VALUES (?,?,'message',?,?,?)", req.user.id, id, `\u23F3 Капсула времени, написана ${written}\n\n${body}`, Math.round(at), now());
+  res.status(201).json({ scheduled: q.all('SELECT * FROM scheduled WHERE user_id = ? ORDER BY send_at', req.user.id).map(schedOut) });
+});
+
 features.post('/reminders', (req, res) => {
   if (q.get('SELECT COUNT(*) AS n FROM scheduled WHERE user_id = ?', req.user.id).n >= 100) throw new HttpError(400, 'too_many_scheduled');
   const text = str(req.body?.text, 'text', { min: 1, max: 500 });

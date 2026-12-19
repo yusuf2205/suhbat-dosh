@@ -762,6 +762,7 @@ function renderComposer() {
       { label: t('attach.contact'), onClick: () => openContactShare(S.active, (m) => upsert(S.active, m)) },
       ...(featureOn('stickers') ? [{ label: t('stk.title'), onClick: () => openStickerPicker(S.active, (m) => upsert(S.active, m), (txt) => insertAtCursor(txt)) }] : []),
       { label: t('fmt.spoiler'), onClick: wrapSpoiler },
+      { label: t('cap.new'), onClick: () => import('./capsule.js').then((x) => x.openCapsule(S.active)) },
       { label: t('poll.new'), onClick: () => openPollCreate(S.active) },
       ...(featureOn('events') ? [{ label: t('ev.new'), onClick: () => openEventCreate(S.active) }] : []),
       ...(featureOn('mini') ? [{ label: t('mini.new'), onClick: () => openMiniCreate(S.active) }] : []),
