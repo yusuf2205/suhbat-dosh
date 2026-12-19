@@ -4,7 +4,7 @@ import { t, errText, getLang } from './i18n.js';
 import { api } from './net.js';
 import { avatar, modal, toast } from './ui.js';
 
-const stamp = (ts) => new Date(ts).toLocaleString(getLang() === 'uz' ? 'uz-UZ' : 'ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const stamp = (ts) => new Date(ts).toLocaleString(getLang() === 'uz' ? 'uz-UZ' : 'ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
 export async function openReaders(m) {
   const body = h('div', { class: 'readers' }, h('p', { class: 'muted' }, t('list.loading')));

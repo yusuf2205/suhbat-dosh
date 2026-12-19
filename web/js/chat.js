@@ -2027,7 +2027,7 @@ function messageMenu(anchor, m) {
   if (m.file) {
     items.push({ icon: 'download', label: t('msg.save'), onClick: () => { const a = h('a', { href: `${m.file.url}?dl=1`, download: m.file.name }); document.body.append(a); a.click(); a.remove(); } });
   }
-  if (mine && typeof m.id === 'number' && c.type !== 'channel' && !c.saved && !isSecret(c) && m.kind !== 'call') more.push({ icon: 'checks', label: t('readers.title'), onClick: () => openReaders(m) });
+  if (mine && typeof m.id === 'number' && c.type !== 'channel' && !c.saved && !isSecret(c) && m.kind !== 'call') (c.type === 'group' ? items : more).push({ icon: 'checks', label: t('readers.title'), onClick: () => openReaders(m) });
   if (typeof m.id === 'number') {
     if (!mine) more.push({ icon: 'flag', label: t('msg.report'), danger: true, onClick: () => reportMenu(anchor, m) });
     if (!isSecret(c) && c.can_post && ['text', 'image', 'video', 'file', 'voice', 'audio'].includes(m.kind)) more.push(...(featureOn('tasks') ? [{ icon: 'tasks', label: t('task.make'), onClick: () => openTaskCreate(c.id, m) }] : []), ...(featureOn('deals') ? [{ icon: 'check', label: t('deal.make'), onClick: () => openDealCreate(c.id, m) }] : []));
