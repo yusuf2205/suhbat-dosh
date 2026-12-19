@@ -431,3 +431,5 @@ html.compact-ui .app .bottomnav button[aria-current='true'] .nb-label { display:
 .md-copy { border: 0; background: transparent; color: inherit; font: inherit; padding: 3px 8px; border-radius: 6px; cursor: pointer; }
 .md-copy:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
 .md-block pre { margin: 0; padding: 4px 12px 10px; overflow-x: auto; font: .85em/1.45 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre; }
+.timecode { border: 0; background: color-mix(in srgb, var(--accent, #2a8cf0) 16%, transparent); color: var(--accent, #2a8cf0); font: inherit; font-variant-numeric: tabular-nums; padding: 0 6px; border-radius: 6px; cursor: pointer; }
+.timecode:hover { background: color-mix(in srgb, var(--accent, #2a8cf0) 28%, transparent); }

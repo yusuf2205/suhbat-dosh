@@ -54,8 +54,9 @@ async function loadItems(chatId, aroundId) {
 }
 
 /** origin: the picture of the chat that was tapped; the viewer opens out of it and, when closed, flies back into it (as in Telegram). */
-export async function openViewer(chatId, messageId, single = null, origin = null) {
+export async function openViewer(chatId, messageId, single = null, origin = null, opts = null) {
   if (viewer) closeViewer(false);
+  const seekAt = opts?.at > 0 ? opts.at : 0;   // a time code was tapped: the video starts from that second
   const first = single || (S.msgs.get(chatId)?.list || []).find((m) => m.id === messageId);
   if (!first?.file) return;
   const mediaKind = first.kind === 'image' || first.kind === 'video';
@@ -289,7 +290,7 @@ export async function openViewer(chatId, messageId, single = null, origin = null
       rate.classList.add('viewer-spd');
       stage.append(v, rate);
       status.textContent = t('viewer.loading');
-      v.addEventListener('loadedmetadata', () => { status.textContent = ''; });
+      v.addEventListener('loadedmetadata', () => { status.textContent = ''; if (seekAt && seekAt < (v.duration || Infinity)) { v.currentTime = seekAt; v.play().catch(() => {}); } }, { once: true });
       return;
     }
 

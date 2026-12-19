@@ -178,10 +178,11 @@ function neighbour(m, dir) {
   return i < 0 ? null : list[i + dir] || null;
 }
 
-export function toggleMessage(m, { at = 0 } = {}) {
+export function toggleMessage(m, { at = 0, sec = 0 } = {}) {
   dropNote();
   const a = ensureAudio();
   if (current?.id === m.id) {
+    if (sec) { a.currentTime = Math.min(sec, a.duration || sec); a.play().catch(() => {}); return; }
     if (a.paused) a.play().catch(() => {}); else a.pause();
     return;
   }
@@ -193,8 +194,8 @@ export function toggleMessage(m, { at = 0 } = {}) {
   current = m;
   a.src = m.file.url;
   a.playbackRate = speed;
-  const resume = at ? 0 : savedPosition(m);
-  const start = () => { if (at && a.duration) a.currentTime = at * a.duration; else if (resume && a.duration) a.currentTime = Math.min(resume, a.duration - 1); };
+  const resume = at || sec ? 0 : savedPosition(m);
+  const start = () => { if (sec && a.duration) a.currentTime = Math.min(sec, a.duration - 0.5); else if (at && a.duration) a.currentTime = at * a.duration; else if (resume && a.duration) a.currentTime = Math.min(resume, a.duration - 1); };
   a.addEventListener('loadedmetadata', start, { once: true });
   a.play().catch(() => {});
   nodes.get(m.id)?.setSpeed(speed);

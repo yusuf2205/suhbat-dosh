@@ -46,7 +46,7 @@ import { openViewer, openMediaPanel } from './viewer.js';
 import { makeThumb } from './thumbs.js';
 import { prefetch } from './mediacache.js';
 import { autoPhotosOn } from './downloads.js';
-import { voiceNode, encodeWave, setJumpHandler } from './voice.js';
+import { voiceNode, encodeWave, setJumpHandler, toggleMessage as playVoice } from './voice.js';
 import { canOpenNative, isOffice, openInSystem, openNative, prefetchNative } from './native.js';
 import { fileIcon } from './fileicons.js';
 import { ensureMediaPermission, openAppSettings, showMediaProblem } from './mediaaccess.js';
@@ -1617,6 +1617,7 @@ function buildMessage(m, c) {
   else if (m.kind === 'contact') bubble.append(contactNode(m));
   else if (bigEmoji && isSingleEmoji(m.text)) bubble.append(animatedEmoji(m.text.trim()) ?? h('div', { class: 'text' }, m.text));
   else if (m.text) bubble.append(h('div', { class: 'text' }, linkify(m.text)));
+  if (m.text && /\d:\d\d/.test(m.text)) markTimecodes(bubble.querySelector(':scope > .text'), m, c);
   if (m.kind === 'text' && !mine && !c.secret && m.text && autoOn(c.id)) { const te = bubble.querySelector(':scope > .text'); if (te) applyAutoTr(te, m.text, linkify); }
   if (m.kind === 'text' && !c.secret && m.text && typeof m.id === 'number') { const card = linkCard(firstUrl(m.text)); if (card) bubble.append(card); }
   if (c.comments && c.type === 'channel' && typeof m.id === 'number' && !m.pending) bubble.append(commentsButton(m));
@@ -1831,6 +1832,43 @@ function albumNode(host) {
       body, i === shown.length - 1 && more > 0 ? h('span', { class: 'malb-more' }, `+${more}`) : null);
   });
   return h('div', { class: `malb malb-n${shown.length}`, role: 'group', 'aria-label': t('album.title', { n: all.length }) }, tiles);
+}
+
+const TIME_RE = /(?<![\d:.])(?:(\d{1,2}):)?([0-5]?\d):([0-5]\d)(?![\d:])/g;
+const TIME_TEST = new RegExp(TIME_RE.source);
+/** 02:15 in the words under a recording (or in a reply to it) becomes a button: the player jumps to that second. */
+function markTimecodes(el, m, c) {
+  if (!el) return;
+  const KINDS = ['video', 'audio', 'voice', 'round'];
+  const own = m.file && KINDS.includes(m.kind) ? m : null;
+  if (!own && !(m.reply_to && KINDS.includes(m.reply_to.kind))) return;
+  const find = () => own || (bucket(c.id).list || []).find((x) => x.id === m.reply_to.id);
+  if (own && typeof own.id !== 'number') return;
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.parentElement.closest('a, code, pre, .spoiler, button') ? NodeFilter.FILTER_REJECT : TIME_TEST.test(n.nodeValue) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT) });
+  const nodes = [];
+  TIME_RE.lastIndex = 0;
+  while (walker.nextNode()) { nodes.push(walker.currentNode); TIME_RE.lastIndex = 0; }
+  for (const n of nodes) {
+    const s = n.nodeValue;
+    const parts = [];
+    let last = 0;
+    TIME_RE.lastIndex = 0;
+    for (const r of s.matchAll(TIME_RE)) {
+      const sec = (Number(r[1] || 0) * 3600) + (Number(r[2]) * 60) + Number(r[3]);
+      if (own?.duration && sec >= own.duration) continue;
+      if (r.index > last) parts.push(s.slice(last, r.index));
+      parts.push(h('button', { type: 'button', class: 'timecode', 'aria-label': t('tc.go', { time: r[0] }), onclick: (e) => {
+        e.preventDefault(); e.stopPropagation();
+        const target = find();
+        if (!target?.file || (target.duration && sec >= target.duration)) return;
+        if (target.kind === 'video') openViewer(c.id, target.id, null, null, { at: sec }); else playVoice(target, { sec });
+      } }, r[0]));
+      last = r.index + r[0].length;
+    }
+    if (!parts.length) continue;
+    if (last < s.length) parts.push(s.slice(last));
+    n.replaceWith(...parts);
+  }
 }
 
 function buildFile(m) {
