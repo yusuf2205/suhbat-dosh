@@ -406,3 +406,8 @@ html.compact-ui .app .bottomnav button[aria-current='true'] .nb-label { display:
   .has-gplayer .messages { padding-top: 40px; }
   .gp-row { padding: 0 4px; }
 }
+
+/* "copy the text" from a picture */
+.viewer .ocr-btn { font-weight: 800; font-size: .95rem; letter-spacing: -.02em; }
+.ocr-body { display: grid; gap: 10px; }
+.ocr-body textarea { width: 100%; min-height: 160px; resize: vertical; font: inherit; }

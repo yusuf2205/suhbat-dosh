@@ -1819,6 +1819,34 @@ api.get('/files/:id/thumb', (req, res) => {
   sendFile(res, { ...f, mime: 'image/jpeg', name: 'thumb.jpg', id: fid }, { thumb: true });
 });
 
+// The text of a picture ("copy the text"): it is read on the device of the person who asks, the server only keeps it so the next tap is instant
+// and the search finds the message by it. Not for secret chats, and not for pictures that can be seen once.
+const ocrFile = (req) => {
+  const fid = str(req.params.id, 'id', { min: 8, max: 40 });
+  const f = q.get('SELECT * FROM files WHERE id = ?', fid);
+  if (!f || !f.mime.startsWith('image/') || !canAccessFile(req.user.id, fid)) throw new HttpError(404, 'not_found');
+  return f;
+};
+api.get('/files/:id/ocr', (req, res) => {
+  const f = ocrFile(req);
+  const r = q.get('SELECT text, lang, created_at FROM ocr_texts WHERE file_id = ?', f.id);
+  res.json({ ocr: r || null });
+});
+api.put('/files/:id/ocr', (req, res) => {
+  const f = ocrFile(req);
+  if (!rateLimit(`ocr:${req.user.id}`, 120, 3600_000)) throw new HttpError(429, 'slow_down');
+  if (q.get('SELECT 1 AS x FROM chats WHERE id = ? AND e2e = 1', f.chat_id) || q.get('SELECT 1 AS x FROM messages WHERE file_id = ? AND (once = 1 OR kind = \'secret\')', f.id)) throw new HttpError(403, 'secret_no_ocr');
+  const text = str(String(req.body?.text ?? ''), 'text', { max: 20000 }).replace(/\s+/g, ' ').trim();
+  const lang = str(String(req.body?.lang ?? ''), 'lang', { max: 40 });
+  if (!text) { q.run('DELETE FROM ocr_texts WHERE file_id = ?', f.id); return res.json({ ocr: null }); }
+  q.run(
+    `INSERT INTO ocr_texts (file_id, text, lang, by_user, created_at) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(file_id) DO UPDATE SET text = excluded.text, lang = excluded.lang, by_user = excluded.by_user, created_at = excluded.created_at`,
+    f.id, text, lang, req.user.id, now(),
+  );
+  return res.json({ ocr: { text, lang } });
+});
+
 api.post('/files/:id/thumb', async (req, res) => {
   const fid = str(req.params.id, 'id', { min: 8, max: 40 });
   const f = q.get('SELECT * FROM files WHERE id = ?', fid);

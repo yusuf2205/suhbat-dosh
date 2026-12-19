@@ -74,6 +74,7 @@ export async function openViewer(chatId, messageId, single = null, origin = null
   const galBtn = h('button', { class: 'icon-btn', type: 'button', hidden: true, 'aria-label': t('gal.save'), title: t('gal.save'), onclick: () => { const f = items[index]?.file; if (f) saveToGallery(f); } }, icon('image', 22));
   const editBtn = h('button', { class: 'icon-btn', type: 'button', hidden: true, 'aria-label': t('viewer.edit'), title: t('viewer.edit'), onclick: () => editCurrent() }, icon('edit', 22));
   const rotBtn = h('button', { class: 'icon-btn', type: 'button', hidden: true, 'aria-label': t('viewer.rotate'), title: t('viewer.rotate'), onclick: () => { rot = (rot + 90) % 360; apply(); } }, icon('rotate', 22));
+  const ocrBtn = h('button', { class: 'icon-btn ocr-btn', type: 'button', hidden: true, 'aria-label': t('ocr.button'), title: t('ocr.button'), onclick: () => { const m = items[index]; if (m?.file) import('./ocr.js').then((o) => o.openOcr(m.file, chatId, img && img.complete && img.naturalWidth && !img.classList.contains('loading') ? img : null)); } }, 'Aa');
   const moreBtn = h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('chat.more'), 'aria-haspopup': 'menu', onclick: () => moreMenu() }, icon('more', 22));
   const bar = h('div', { class: 'viewer-bar' },
     h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('common.close'), onclick: () => exit() }, icon('close', 22)),
@@ -84,7 +85,7 @@ export async function openViewer(chatId, messageId, single = null, origin = null
     zoomLabel,
     h('button', { class: 'icon-btn z', type: 'button', 'aria-label': t('viewer.zoom_in'), onclick: () => zoomBy(1.4, undefined, true) }, '+'),
     h('button', { class: 'icon-btn fs-btn', type: 'button', 'aria-label': t('viewer.fullscreen'), onclick: toggleFullscreen }, '⛶'),
-    editBtn, rotBtn, galBtn, dl, moreBtn);
+    ocrBtn, editBtn, rotBtn, galBtn, dl, moreBtn);
   el.append(bar, stage, prev, next, status);
   document.body.append(el);
   document.body.classList.add('viewer-open');
@@ -234,6 +235,7 @@ export async function openViewer(chatId, messageId, single = null, origin = null
     next.hidden = index >= items.length - 1;
     el.classList.toggle('is-image', isImage(f));
     rotBtn.hidden = !isImage(f);
+    ocrBtn.hidden = !isImage(f) || /^image\/(gif|svg)/.test(f.mime || '');
     galBtn.hidden = !canSaveToGallery() || !(isImage(f) || isVideo(f));
     editBtn.hidden = !isImage(f) || !S.chats.get(chatId)?.can_post;
     clear(stage);
