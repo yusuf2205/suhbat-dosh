@@ -622,6 +622,8 @@ test('media: thumbnails, range streaming, inline PDF, gallery', async (t) => {
     assert.equal(files.data.messages.length, 1);
     const links = await b.call('GET', `/api/chats/${chat.id}/media?kind=links`);
     assert.deepEqual(links.data.messages[0].links, ['https://example.com/page?x=1']);
+    for (const k of ['voice', 'music']) assert.equal((await b.call('GET', `/api/chats/${chat.id}/media?kind=${k}`)).status, 200);
+    assert.equal((await b.call('GET', `/api/chats/${chat.id}/media?kind=zzz`)).status, 400);
     assert.equal((await x.call('GET', `/api/chats/${chat.id}/media?kind=media`)).status, 404);
   });
 });

@@ -1889,12 +1889,14 @@ api.post('/files/:id/thumb', async (req, res) => {
 api.get('/chats/:id/media', (req, res) => {
   const id = int(req.params.id, 'id');
   requireMember(id, req.user.id);
-  const kind = oneOf(String(req.query.kind || 'media'), 'kind', ['media', 'files', 'links']);
+  const kind = oneOf(String(req.query.kind || 'media'), 'kind', ['media', 'files', 'links', 'voice', 'music']);
   const beforeId = int(req.query.before, 'before', { optional: true });
   const at = beforeId === undefined ? { sql: '1', args: [] } : place(beforeId, '<');
   const limit = int(req.query.limit, 'limit', { min: 1, max: 100, optional: true }) ?? 60;
   const where = kind === 'media' ? "kind IN ('image','video') AND once = 0"
-    : kind === 'files' ? "kind IN ('file','audio')"
+    : kind === 'files' ? "kind = 'file'"
+      : kind === 'voice' ? "kind IN ('voice','round') AND once = 0"
+        : kind === 'music' ? "kind = 'audio'"
       : "kind = 'text' AND text LIKE '%http%'";
   const rows = q.all(
     `SELECT * FROM messages WHERE chat_id = ? AND ${at.sql} AND ${where} ORDER BY created_at DESC, id DESC LIMIT ?`, id, ...at.args, limit + 1,

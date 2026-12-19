@@ -581,7 +581,7 @@ export function openMediaPanel(chatId) {
   let kind = 'media';
   const grid = h('div', { class: 'media-grid' });
   const more = h('button', { class: 'btn secondary', type: 'button', hidden: true }, t('chat.load_more'));
-  const tabs = h('div', { class: 'tabs', role: 'tablist' });
+  const tabs = h('div', { class: 'tabs', style: { overflowX: 'auto', flexWrap: 'nowrap' }, role: 'tablist' });
   const selbar = h('div', { class: 'sel-bar', hidden: true });
   const m = modal({ title: t('media.title'), body: [tabs, selbar, grid, more], className: 'media-modal' });
   let before = null;
@@ -633,8 +633,8 @@ export function openMediaPanel(chatId) {
     popMenu(anchor, items);
   }
 
-  const label = { media: t('media.media'), files: t('media.files'), links: t('media.links') };
-  for (const k of ['media', 'files', 'links']) {
+  const label = { media: t('media.media'), files: t('media.files'), links: t('media.links'), voice: t('media.voice'), music: t('media.music') };
+  for (const k of ['media', 'files', 'links', 'voice', 'music']) {
     tabs.append(h('button', {
       class: 'tab', type: 'button', role: 'tab', dataset: { k }, 'aria-selected': String(k === kind),
       onclick: () => { kind = k; before = null; picked.clear(); els.clear(); selecting = false; paintSelect(); clear(grid); draw(); },
@@ -648,7 +648,12 @@ export function openMediaPanel(chatId) {
         h('img', { src: f.thumb || (isImage(f) ? f.url : ''), alt: f.name, loading: 'lazy' }),
         isVideo(f) ? h('span', { class: 'play' }, '▶') : null);
     }
-    if (kind === 'files') {
+    if (kind === 'voice') {
+      return h('button', { class: 'list-item clickable', type: 'button', onclick: () => { m.close(); import('./chat.js').then((c) => c.jumpTo(chatId, msg.id)); } },
+        h('span', { class: 'ficon' }, icon('mic', 28)),
+        h('span', { class: 'grow' }, h('b', { style: { display: 'block' } }, `${S.users.get(msg.sender_id)?.name || msg.sender_name || ''} · ${Math.floor((msg.duration || 0) / 60)}:${String(Math.round(msg.duration || 0) % 60).padStart(2, '0')}`), h('span', { class: 'muted' }, fmtDay(msg.created_at))));
+    }
+    if (kind === 'files' || kind === 'music') {
       return h('button', { class: 'list-item clickable', type: 'button', onclick: () => { m.close(); openViewer(chatId, msg.id, msg); } },
         h('span', { class: 'ficon' }, fileIcon(f.name, f.mime, 40)),
         h('span', { class: 'grow' }, h('b', { class: 'ellipsis', style: { display: 'block' } }, f.name),
