@@ -5,6 +5,7 @@ import { bridgeAdmin, bridgeCleanup } from './bridge.js';
 import { q, tx, place } from './db.js';
 import { HttpError, escapeLike, int, now, str } from './util.js';
 import { textCondition } from './search.js';
+import { dedupTotals, dedupState } from './dedup.js';
 import { dropSession, emit, isOnline } from './realtime.js';
 import { audit, getUser, memberIds, messageOut } from './service.js';
 import { filePath, removeFile } from './files.js';
@@ -990,7 +991,7 @@ admin.get('/storage', (_req, res) => {
      FROM chats c LEFT JOIN files f ON f.chat_id = c.id GROUP BY c.id ORDER BY bytes DESC, messages DESC LIMIT 10`)
     .map((r) => ({ id: r.id, type: r.type, title: r.title || '', bridge: r.imported_from === 'tgbridge', files: r.files, bytes: r.bytes, messages: r.messages }));
   const bridge = q.get(`SELECT COUNT(*) files, COALESCE(SUM(f.size),0) bytes FROM files f JOIN chats c ON c.id = f.chat_id WHERE c.imported_from = 'tgbridge'`);
-  res.json({ kinds, users, chats, bridge, total: q.get('SELECT COUNT(*) files, COALESCE(SUM(size),0) bytes FROM files') });
+  res.json({ kinds, users, chats, bridge, dedup: { ...dedupTotals(), running: dedupState.running }, total: q.get('SELECT COUNT(*) files, COALESCE(SUM(size),0) bytes FROM files') });
 });
 
 admin.post('/backups', async (req, res) => {

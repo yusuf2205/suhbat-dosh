@@ -2502,6 +2502,7 @@ async function viewServer() {
       ...healthRows.map(([name, pill, text]) => h('tr', null, h('td', null, name), h('td', null, pill), h('td', { class: 'muted' }, text)))))));
   const storagePanel = st ? h('div', { class: 'panel' }, h('h2', null, icon('disk', 18), 'Куда уходит место'),
     h('p', { class: 'muted' }, `Файлов: ${st.total.files}, ${fmtBytes(st.total.bytes)}${st.bridge.files ? `; из них из Телеграма: ${st.bridge.files} (${fmtBytes(st.bridge.bytes)})` : ''}. Только размеры, содержимое не открывается.`),
+    st.dedup && (st.dedup.files || st.dedup.running) ? h('p', { class: 'muted' }, `Одинаковые файлы хранятся один раз: ${st.dedup.files} повторов заменено ссылками, вернулось ${fmtBytes(st.dedup.bytes)}${st.dedup.running ? ' (проверка идёт)' : ''}. Цифры выше считают каждый файл отдельно.`) : '',
     h('div', { class: 'grid2' },
       h('div', null, h('h3', null, 'По видам'),
         ...[['image', 'Фото'], ['video', 'Видео'], ['audio', 'Голос и аудио'], ['file', 'Файлы']].map(([k, label]) => {

@@ -15,6 +15,7 @@ import { startIndexer } from './semantic.js';
 import { moveEmbeddings } from './embmove.js';
 import { startIntegrity } from './integrity.js';
 import { startSearchNorm } from './searchnorm.js';
+import { startDedup } from './dedup.js';
 import { startBridge } from './bridge.js';
 import { startWatchman } from './watchman.js';
 import { botApi } from './bots.js';
@@ -403,6 +404,7 @@ server.listen(config.port, config.host, () => {
   setTimeout(resumeTranscriptions, 5000).unref();
   startBridge();
   startWatchman(); // the agent that watches the server and asks before doing anything (WATCHMAN=on)
+  startDedup(); // the same file in many chats is kept once on the disk (hard links), a little at a time
   startSearchNorm(); // the old messages are copied into the index of the one alphabet, piece by piece
   startIntegrity(); // the daily check that everything is recorded
   startIndexer(); // vectors for search by meaning (only when the embed service is configured)
