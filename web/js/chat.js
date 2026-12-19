@@ -333,6 +333,7 @@ async function loadOlder() {
   if (b.loading || !b.hasMore) return;
   const first = b.list.find((m) => !m.pending);
   if (!first) return;
+  if (!view) return;
   b.loading = true;
   const sc = view.list;
   let more = false;
@@ -1393,6 +1394,7 @@ function scrollBottom() {
 }
 
 function onScroll() {
+  if (!view) return;   // the chat was left while the scroll event was on its way
   const l = view.list;
   lastScrollAt = performance.now();
   if (l.scrollTop < olderZone(l)) loadOlder();

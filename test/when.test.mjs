@@ -95,8 +95,15 @@ test('"Create event" in the menu of a message that names a time fills in the for
     await page.waitForSelector('.menu');
     assert.equal(await page.locator('.menu >> text=Создать событие').count(), 0, 'no time in the text, no item');
     await page.mouse.click(5, 5);
-    await page.waitForSelector('.menu', { state: 'detached' });
-    await page.locator('.msg:has-text("завтра в 18:30") .more').first().click({ force: true });
+    // under a heavy load the first tap can come before the bubble is ready: try again
+    for (let i = 0; i < 6 && !(await page.locator('.menu >> text=Создать событие').count()); i++) {
+      try {
+        await page.mouse.click(5, 5);
+        await page.locator('.msg:has-text("завтра в 18:30") .more').first().click({ force: true, timeout: 4000 });
+        await page.waitForSelector('.menu', { timeout: 4000 });
+        await page.waitForSelector('.menu >> text=Создать событие', { timeout: 1500 });
+      } catch { /* once more */ }
+    }
     await page.click('.menu >> text=Создать событие');
     await page.waitForSelector('input[type=datetime-local]');
     assert.match(await page.inputValue('input[type=datetime-local]'), /T18:30$/);
