@@ -68,6 +68,7 @@ function* messagesOf({ scope, scope_id: id, since, until }) {
 
 /** What is closed to whoever asks for it now, or to whoever made the link: a link gives no more than its author may read today. */
 function closedTo(spec) {
+  if (spec.own) return () => false;   // a member takes a chat they are in: the rules for administrators do not apply
   const who = spec.viewer ?? getUser(spec.created_by);
   const seen = new Map();
   return (chatId) => {

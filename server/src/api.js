@@ -61,6 +61,7 @@ import { forum, wireForum } from './forum.js';
 import { sets, setItemFor } from './stickersets.js';
 import { semantic, embedderReady } from './semantic.js';
 import { directory, wireDirectory } from './directory.js';
+import { streamExport } from './exports.js';
 import { normalizeFocus } from '../../shared/focus.js';
 import { normalizeWork, workOpen } from '../../shared/work.js';
 import { transcribe, transcriberReady } from './transcribe.js';
@@ -1907,6 +1908,23 @@ api.get('/chats/:id/media', (req, res) => {
     return m;
   });
   res.json({ messages: page, has_more: rows.length > limit });
+});
+
+// a person takes the whole chat with them: a page to open anywhere, or an archive with the page and the files (what they may read today; secret chats are not readable here)
+const exporting = new Set();
+api.get('/chats/:id/export', async (req, res) => {
+  const id = int(req.params.id, 'id');
+  const me = requireMember(id, req.user.id);
+  if (isSecretChat(id)) throw new HttpError(403, 'secret_no_export');
+  if (exporting.has(req.user.id)) throw new HttpError(429, 'busy');
+  const floor = me.cleared_before || 0;
+  const since = floor ? (q.get('SELECT created_at FROM messages WHERE id = ?', floor)?.created_at ?? 0) + 1 : null;
+  const format = req.query.format === 'html' ? 'html' : 'zip';
+  exporting.add(req.user.id);
+  try {
+    aud(req, 'chat.export', { chat_id: id, target_type: 'chat', target_id: String(id), details: { format, media: req.query.media === '1' } });
+    await streamExport(res, { scope: 'chat', scope_id: id, format, media: format === 'zip' && req.query.media === '1', since, until: null, own: true, viewer: req.user });
+  } finally { exporting.delete(req.user.id); }
 });
 
 api.get('/chats/:id/media/counts', (req, res) => {

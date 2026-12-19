@@ -1429,6 +1429,16 @@ const markReadDebounced = debounce(async () => {
 }, 250);
 export function markRead() { markReadDebounced(); }
 
+/** The chat taken away: one page or an archive with the files. */
+function openChatExport(c) {
+  const url = (q) => `/api/chats/${c.id}/export?${q}`;
+  const m = modal({ title: t('exp.title'), body: [
+    h('p', { class: 'muted' }, t('exp.hint')),
+    h('a', { class: 'btn secondary', style: { display: 'block', textAlign: 'center', marginBottom: '8px' }, href: url('format=html'), download: '', onclick: () => setTimeout(() => m.close(), 300) }, t('exp.html')),
+    h('a', { class: 'btn', style: { display: 'block', textAlign: 'center' }, href: url('format=zip&media=1'), download: '', onclick: () => setTimeout(() => m.close(), 300) }, t('exp.zip')),
+  ] });
+}
+
 /** A copy of the message in "Saved messages", without choosing a chat. */
 async function bookmarkMessage(m) {
   try {
@@ -2226,6 +2236,7 @@ function chatMoreMenu(anchor) {
     { icon: 'folder', label: t('ctx.folder'), onClick: () => folderPicker(anchor, c) },
     ...(featureOn('scheduled') ? [{ label: t('sched.title'), onClick: () => openScheduled(c.id) }] : []),
     ...(featureOn('chattheme') ? [{ label: t('theme.title'), onClick: () => openChatTheme(c) }] : []),
+    ...(!isSecret(c) ? [{ label: t('exp.title'), onClick: () => openChatExport(c) }] : []),
     ...(!isSecret(c) && featureOn('digest') ? [{ label: t('digest.title'), onClick: () => openDigest(c.id) }] : []),
     ...(featureOn('tasks') ? [{ label: t('task.title'), onClick: () => openTasks() }] : []),
     ...(!isSecret(c) && !c.saved ? [{ icon: 'globe', label: `${t('atr.title')}: ${autoOn(c.id) ? t('st.on') : t('st.off')}`, onClick: () => {

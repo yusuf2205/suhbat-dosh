@@ -1,4 +1,4 @@
-// One tap on the bookmark of a message puts a copy into Saved messages. A long record remembers the second it stopped at: back from another chat, it goes on from there.
+// A person takes the chat away as a page or an archive. One tap on the bookmark of a message puts a copy into Saved messages. A long record remembers the second it stopped at: back from another chat, it goes on from there.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -45,6 +45,19 @@ before(async () => {
   if (canRun) browser = await chromium.launch({ executablePath: browserPath, args: ['--no-sandbox'] });
 });
 after(async () => { await browser?.close(); server?.kill(); });
+
+test('a member exports the chat as a page and as an archive; a stranger cannot', async () => {
+  await call(a.cookie, 'POST', `/api/chats/${chat.id}/messages`, { text: 'для выгрузки' });
+  const html = await fetch(`${BASE}/api/chats/${chat.id}/export?format=html`, { headers: { cookie: b.cookie } });
+  assert.equal(html.status, 200);
+  assert.match(html.headers.get('content-disposition'), /\.html/);
+  assert.match(await html.text(), /для выгрузки/);
+  const zip = await fetch(`${BASE}/api/chats/${chat.id}/export?format=zip&media=1`, { headers: { cookie: a.cookie } });
+  assert.equal(zip.status, 200);
+  assert.equal((await zip.arrayBuffer()).byteLength > 1000, true);
+  const c = await login('+998900084009', 'Чужой');
+  assert.equal((await fetch(`${BASE}/api/chats/${chat.id}/export?format=html`, { headers: { cookie: c.cookie } })).status, 404);
+});
 
 test('a record of a minute or more goes on from the second it stopped at', { skip: !canRun, timeout: 90_000 }, async () => {
   const ctx = await browser.newContext({ viewport: { width: 1000, height: 800 } });
