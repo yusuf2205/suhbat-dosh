@@ -4,7 +4,7 @@ import { translit } from '/shared/translit.js';
 import { t, errText } from './i18n.js';
 import { S, chatTitle, fire, savePrefs } from './state.js';
 import { api } from './net.js';
-import { avatar, confirmDialog, fmtDay, fmtTime, matchLine, modal, popMenu, previewText, toast } from './ui.js';
+import { avatar, confirmDialog, fmtDay, fmtTime, matchLine, modal, popMenu, previewText, spokenPreview, toast } from './ui.js';
 import { getLang } from './i18n.js';
 import { icon } from './icons.js';
 
@@ -451,7 +451,7 @@ export function openGlobalSearch() {
           onclick: () => { m.close(); fire('open-chat', x.message.chat_id); setTimeout(() => fire('jump', { chatId: x.message.chat_id, msgId: x.message.id }), 80); },
         }, h('span', { class: 'ci-main' },
           h('span', { class: 'ci-top' }, h('span', { class: 'ci-title ellipsis' }, S.chats.get(x.message.chat_id) ? chatTitle(S.chats.get(x.message.chat_id)) : ''), h('span', { class: 'ci-time' }, `${fmtDay(x.message.created_at)} ${fmtTime(x.message.created_at)}`)),
-          h('span', { class: 'ci-last' }, previewText(x.message))))) : [h('p', { class: 'muted' }, t('list.nothing'))]));
+          h('span', { class: 'ci-last' }, spokenPreview(x.message))))) : [h('p', { class: 'muted' }, t('list.nothing'))]));
         return;
       }
       const draw = (r, append) => {

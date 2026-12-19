@@ -6,7 +6,7 @@ import { t } from './i18n.js';
 import { S, chatTitle, fire } from './state.js';
 import { api } from './net.js';
 import { icon } from './icons.js';
-import { avatar, modal, previewText } from './ui.js';
+import { avatar, modal, previewText, spokenPreview } from './ui.js';
 
 const lazy = (path, fn, ...args) => async () => { const m = await import(path); return m[fn](...args); };
 const norm = (s) => String(s || '').toLowerCase().replace(/ё/g, 'е');
@@ -140,7 +140,7 @@ export function openPalette() {
       }
       if (mine !== seq) return;
       remote = [...r.results.slice(0, 6).map((x) => ({ x, sem: false })), ...meaning.map((x) => ({ x, sem: true }))].map(({ x, sem }, i) => ({
-        type: 'message', label: previewText(x.message).slice(0, 90), sub: `${x.chat_title}${x.sender_name && x.chat_type !== 'direct' ? ` · ${x.sender_name}` : ''}`,
+        type: 'message', label: spokenPreview(x.message).slice(0, 90), sub: `${x.chat_title}${x.sender_name && x.chat_type !== 'direct' ? ` · ${x.sender_name}` : ''}`,
         kind: sem ? `\u2728 ${t('sem.kind')}` : t('pal.message'), ico: sem ? 'bolt' : 'search', s: (sem ? 0.5 : 1) - i / 100,
         run: () => { fire('open-chat', x.message.chat_id); setTimeout(() => fire('jump', { chatId: x.message.chat_id, msgId: x.message.id }), 80); },
       }));

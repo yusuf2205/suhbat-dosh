@@ -7,7 +7,7 @@ import { t, errText, LANGS, getLang } from './i18n.js';
 import { S, fire, savePrefs, chatTitle, isMuted } from './state.js';
 import { icon } from './icons.js';
 import { api } from './net.js';
-import { avatar, confirmDialog, fmtLastSeen, lightbox, matchLine, modal, popMenu, previewText, toast } from './ui.js';
+import { avatar, confirmDialog, fmtLastSeen, lightbox, matchLine, modal, popMenu, previewText, spokenPreview, toast } from './ui.js';
 import { openFolders, quietSettings } from './extras.js';
 import { refreshTopics, topicsOf } from './topics.js';
 import { updatesSection } from './updates.js';
@@ -305,7 +305,7 @@ export function openChatSearch(chatId, preset = '') {
   const m = modal({ title: t('chat.search'), body: [input, meaning ? h('label', { class: 'row', for: 'cs-meaning' }, meaning, h('span', null, `\u2728 ${t('sem.toggle')}`), h('small', { class: 'muted' }, ` ${t('sem.hint')}`)) : null, results] });
   let seq = 0;
   const line = (msg, term, sem) => h('button', { class: 'list-item clickable', type: 'button', role: 'listitem', onclick: () => { m.close(); fire('jump', { chatId, msgId: msg.id }); } },
-    h('span', { class: 'grow' }, h('span', { class: 'muted' }, `${sem ? '\u2728 ' : ''}${S.users.get(msg.sender_id)?.name ?? msg.import_author ?? ''} \u00b7 ${new Date(msg.created_at).toLocaleString()}`), h('br'), sem ? previewText(msg) : matchLine(msg, term)));
+    h('span', { class: 'grow' }, h('span', { class: 'muted' }, `${sem ? '\u2728 ' : ''}${S.users.get(msg.sender_id)?.name ?? msg.import_author ?? ''} \u00b7 ${new Date(msg.created_at).toLocaleString()}`), h('br'), sem ? spokenPreview(msg) : matchLine(msg, term)));
   /** The close ones in meaning, best first; what is far from the best is left out. */
   const byMeaning = async (term, mine) => {
     const sr = await api('GET', `/api/search/semantic?q=${encodeURIComponent(term)}&chat_id=${chatId}`);

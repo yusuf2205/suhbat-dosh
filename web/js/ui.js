@@ -207,6 +207,13 @@ export function callLabel(m, myId) {
   return t('call.cancelled');
 }
 
+/** For results found by meaning: a voice message shows what was said in it (its transcript) instead of just "voice message". */
+export function spokenPreview(m) {
+  const tr = m?.transcript;
+  if (m && ['voice', 'audio', 'video'].includes(m.kind) && tr?.status === 'done' && tr.text && (!m.text || m.text === '\u{1F4FB}')) return `\u{1F3A4} ${tr.text}`;
+  return previewText(m);
+}
+
 export function previewText(m) {
   if (!m) return '';
   if (m.kind === 'call') return `📞 ${callLabel(m, S.me?.id)}`;

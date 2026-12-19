@@ -3,7 +3,7 @@ import { h, clear } from './dom.js';
 import { t, errText } from './i18n.js';
 import { S, fire } from './state.js';
 import { api } from './net.js';
-import { fmtDay, fmtTime, modal, previewText } from './ui.js';
+import { fmtDay, fmtTime, modal, spokenPreview } from './ui.js';
 
 export function openAsk() {
   const input = h('input', { class: 'input', type: 'search', maxLength: 300, placeholder: t('ask.placeholder'), 'aria-label': t('ask.placeholder') });
@@ -29,7 +29,7 @@ export function openAsk() {
         h('span', { class: 'ci-top' },
           h('span', { class: 'ci-title ellipsis' }, `[${i + 1}] ${x.chat_title}${x.sender_name && x.chat_type !== 'direct' ? ` \u00b7 ${x.sender_name}` : ''}`),
           h('span', { class: 'ci-time' }, `${fmtDay(x.message.created_at)} ${fmtTime(x.message.created_at)}`)),
-        h('span', { class: 'ci-last' }, previewText(x.message)),
+        h('span', { class: 'ci-last' }, spokenPreview(x.message)),
         h('small', { class: 'muted' }, x.via.map((v) => t(`ask.via_${v}`)).join(' + '))))));
     } catch (e) { if (mine === seq) clear(out).append(h('p', { class: 'err' }, errText(e.code))); }
   };
