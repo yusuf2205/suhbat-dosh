@@ -8,6 +8,7 @@ import { isVideoNote, recordVideoNote, videoNoteNode } from './videonote.js';
 import { canCompressVideo, compressVideo } from './videocompress.js';
 import { accessBadge, accessMenu, shareMessageFile } from './drive.js';
 import { eventNode, openEventCreate } from './events.js';
+import { findWhen } from '/shared/when.js';
 import { miniNode, openMiniCreate } from './mini.js';
 import { openTaskCreate, openTasks, taskNode } from './tasks.js';
 import { dealNode, openDealCreate } from './deals.js';
@@ -2010,6 +2011,11 @@ function messageMenu(anchor, m) {
   items.push({ icon: 'forward', label: t('msg.forward'), onClick: () => openForward(m.album_members || m) });
   if (m.file && (m.file.mime === 'image/gif' || (m.kind === 'video' && (m.file.size || 0) < 8 * 1048576 && (m.duration || 0) < 30)) && typeof m.id === 'number') {
     more.push({ icon: 'imgdown', label: t('gif.save'), onClick: () => api('POST', '/api/gifs', { message_id: m.id }).then(() => toast(t('gif.kept'))).catch((e) => toast(errText(e.code))) });
+  }
+  // a message that names a time ("в пятницу в 18:00"): one tap makes an event out of it
+  if (!isSecret(c) && typeof m.id === 'number' && m.text && !(c.type === 'channel' && !['owner', 'admin'].includes(c.my_role)) && !(m.kind === 'event' || m.kind === 'poll')) {
+    const w = findWhen(m.text);
+    if (w) items.push({ icon: 'clock', label: t('ev.from_msg'), onClick: () => openEventCreate(c.id, { title: m.text.replace(/\s+/g, ' ').trim(), start: w.start }) });
   }
   if (!isSecret(c) && typeof m.id === 'number' && !c.saved && m.kind !== 'call') items.push({ icon: 'bookmark', label: t('msg.bookmark'), onClick: () => bookmarkMessage(m) });   // a copy in "Saved messages", one tap
   if (m.file && !isSecret(c) && typeof m.id === 'number') {

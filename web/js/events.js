@@ -63,7 +63,8 @@ export function eventNode(m) {
 }
 
 // ---------------------------------------------------------------- creation dialog
-export function openEventCreate(chatId) {
+/** pre: { title, start } when the event is made out of a message that names a time. */
+export function openEventCreate(chatId, pre = null) {
   const title = h('input', { class: 'input', maxLength: 120, placeholder: t('ev.title_ph'), 'aria-label': t('ev.title_ph') });
   const when = h('input', { class: 'input', type: 'datetime-local', 'aria-label': t('ev.when') });
   const soon = new Date(Date.now() + 3600000);
@@ -76,6 +77,8 @@ export function openEventCreate(chatId) {
   const desc = h('textarea', { class: 'input', rows: 2, maxLength: 500, placeholder: t('ev.desc_ph'), 'aria-label': t('ev.desc_ph') });
   const meeting = h('input', { type: 'checkbox', id: 'ev-meeting' });
   const err = h('div', { class: 'err', role: 'alert' });
+  if (pre?.title) title.value = pre.title.slice(0, 120);
+  if (pre?.start) when.value = `${pre.start.getFullYear()}-${pad(pre.start.getMonth() + 1)}-${pad(pre.start.getDate())}T${pad(pre.start.getHours())}:${pad(pre.start.getMinutes())}`;
   const m = modal({
     title: t('ev.new'),
     body: [title, h('label', { class: 'field' }, h('span', null, t('ev.when')), when), h('label', { class: 'field' }, h('span', null, t('ev.duration')), dur), place, desc,
