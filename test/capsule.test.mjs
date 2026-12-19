@@ -7,6 +7,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+const home = os.homedir();
+const browserPath = [process.env.UI_TEST_BROWSER, process.env.PLAYWRIGHT_CHROMIUM,
+  ...['chromium-1243', 'chromium-1200', 'chromium-1181'].map((d) => path.join(home, 'AppData/Local/ms-playwright', d, 'chrome-win64/chrome.exe')),
+  'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p) => p && fs.existsSync(p)) || null;
+let chromium = null;
+try { ({ chromium } = await import('playwright-core')); } catch { /* not installed */ }
+const canRun = !!(browserPath && chromium);
+const cookiesOf = (str) => str.split('; ').filter(Boolean).map((p) => { const i = p.indexOf('='); return { name: p.slice(0, i), value: p.slice(i + 1), domain: '127.0.0.1', path: '/' }; });
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = 22017;
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -39,4 +48,31 @@ test('a capsule is accepted from a day to ten years ahead and waits in the list'
   assert.match(s.text, /Капсула времени, написана \d\d\.\d\d\.\d{4}/);
   assert.match(s.text, /Привет из прошлого/);
   assert.equal(s.chat_id, chat.id);
+});
+
+test('the window of the chat: seal a capsule for a year, see it listed, cancel it', { skip: !canRun, timeout: 60_000 }, async () => {
+  const browser = await chromium.launch({ executablePath: browserPath, args: ['--no-sandbox'] });
+  const ctx = await browser.newContext({ viewport: { width: 1000, height: 800 } });
+  await ctx.addCookies(cookiesOf(me.cookie));
+  const page = await ctx.newPage();
+  try {
+    await page.goto(BASE + '/');
+    await page.waitForSelector('.chatlist .ci');
+    await page.click('.chatlist .ci:has-text("Сын")');
+    await page.waitForSelector('.attach');
+    const open = async () => { for (let i = 0; i < 5 && !(await page.locator('textarea[placeholder="Что вы хотите сказать будущему?"]').count()); i++) { await page.click('.attach'); await page.click('.menu >> text=Капсула времени', { timeout: 3000 }).catch(() => {}); await page.waitForTimeout(300); } };
+    await open();
+    await page.fill('textarea[placeholder="Что вы хотите сказать будущему?"]', 'Поздравляю с совершеннолетием');
+    await page.click('button:has-text("Через год")');
+    await page.click('.modal button.btn:has-text("Капсула времени")');
+    await page.waitForSelector('textarea[placeholder="Что вы хотите сказать будущему?"]', { state: 'detached' });
+    const mine = (await call(me.cookie, 'GET', '/api/scheduled')).data.scheduled.filter((x) => x.text.includes('Поздравляю'));
+    assert.equal(mine.length, 1);
+    await open();
+    await page.waitForSelector('.cap-list .row');
+    const before = await page.locator('.cap-list .row').count();
+    await page.locator('.cap-list .row:has-text("Поздравляю") button').click();
+    await page.waitForFunction((n) => document.querySelectorAll('.cap-list .row').length === n - 1, before);
+    assert.equal((await call(me.cookie, 'GET', '/api/scheduled')).data.scheduled.filter((x) => x.text.includes('Поздравляю')).length, 0);
+  } finally { await ctx.close(); await browser.close(); }
 });
