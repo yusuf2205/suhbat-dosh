@@ -120,6 +120,37 @@ function mediaSettings() {
   ];
 }
 
+const clean = { kind: 'video', months: 3 };
+
+/** "Free the room": my own files of one kind and age, from all chats or one; the conversation stays, the attachment goes. */
+function cleanSection(server, draw, chat) {
+  const days = () => (clean.months === 12 ? 365 : clean.months * 30);
+  const go = async (chatId, chatTitle) => {
+    const qs = `kind=${clean.kind}&days=${days()}${chatId ? `&chat_id=${chatId}` : ''}`;
+    let n;
+    try { n = await api('GET', `/api/me/storage/cleanable?${qs}`); } catch (e) { toast(errText(e.code)); return; }
+    if (!n.files) { toast(t('stor.clean_none')); return; }
+    const where = chatId ? t('stor.clean_where_chat', { chat: chatTitle }) : t('stor.clean_where_all');
+    if (!(await confirmDialog(t('stor.clean_confirm', { files: n.files, size: formatBytes(n.bytes), where }), { okLabel: t('common.delete'), danger: true }))) return;
+    try {
+      const r = await api('POST', '/api/me/storage/clean', { kind: clean.kind, days: days(), chat_id: chatId || undefined });
+      toast(t('stor.clean_done', { files: r.files, size: formatBytes(r.bytes) }));
+      try { Object.assign(server, await api('GET', '/api/me/storage')); } catch { /* the numbers are refreshed next time */ }
+      draw();
+    } catch (e) { toast(errText(e.code)); }
+  };
+  if (chat) return h('button', { class: 'btn link', type: 'button', onclick: () => go(chat.chat.id, chat.chat.title || chat.chat.peer || '') }, t('stor.clean_chat'));
+  const sel = (opts, cur, set) => h('select', { onchange: (e) => { set(e.target.value); draw(); } }, opts.map(([v, label]) => h('option', { value: v, selected: String(v) === String(cur) }, label)));
+  return [
+    h('h4', null, t('stor.clean_title')),
+    h('div', { class: 'st-actions' },
+      sel(['video', 'image', 'audio', 'file'].map((k) => [k, t(`stor.clean_kind_${k}`)]), clean.kind, (v) => { clean.kind = v; }),
+      sel([[1, t('stor.clean_age', { n: 1 })], [3, t('stor.clean_age', { n: 3 })], [6, t('stor.clean_age', { n: 6 })], [12, t('stor.clean_age_year')]], clean.months, (v) => { clean.months = Number(v); }),
+      h('button', { class: 'btn secondary', type: 'button', onclick: () => go(null) }, t('stor.clean_go'))),
+    h('p', { class: 'muted' }, t('stor.clean_hint')),
+  ];
+}
+
 export async function openStorage() {
   const body = h('div', { class: 'storage' }, h('p', { class: 'muted' }, t('list.loading')));
   const win = modal({ title: t('st.storage'), className: 'drive', body: [body] });
@@ -145,8 +176,9 @@ export async function openStorage() {
       h('div', { class: 'st-row' }, h('span', null, t('stor.used')), h('b', null, `${formatBytes(server.used)}${server.quota ? ` / ${formatBytes(server.quota)}` : ''}`)),
       server.quota ? bar(server.used, server.quota) : null,
       server.kinds.length ? h('div', { class: 'st-kinds' }, server.kinds.map((k) => h('span', { class: 'task-chip' }, `${t(`digest.m_${k.kind}`)}: ${formatBytes(k.bytes)}`))) : null,
+      ...(server.chats.length ? cleanSection(server, draw) : []),
       server.chats.length ? h('h4', null, t('stor.by_chat')) : h('p', { class: 'muted' }, t('stor.nothing')),
-      ...server.chats.slice(0, 12).map((c) => h('div', { class: 'st-row' }, h('span', { class: 'ellipsis' }, c.chat.title || c.chat.peer || ''), h('b', null, `${formatBytes(c.bytes)} · ${c.n}`))),
+      ...server.chats.slice(0, 12).map((c) => h('div', { class: 'st-row' }, h('span', { class: 'ellipsis' }, c.chat.title || c.chat.peer || ''), h('b', null, `${formatBytes(c.bytes)} · ${c.n}`), cleanSection(server, draw, c))),
       server.biggest.length ? h('h4', null, t('stor.biggest')) : null,
       ...server.biggest.slice(0, 15).map((f) => h('div', { class: 'st-file' },
         h('span', { class: 'ellipsis' }, f.name),

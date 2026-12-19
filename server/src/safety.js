@@ -2,7 +2,7 @@
 import express from 'express';
 import crypto from 'node:crypto';
 import { config } from './config.js';
-import { q } from './db.js';
+import { q, tx } from './db.js';
 import { EVENTS, LIMITS } from '../../shared/contracts.js';
 import {
   HttpError, int, log, now, rateLimit, rid, str,
@@ -10,7 +10,7 @@ import {
 import { dropSession, emit } from './realtime.js';
 import { chatHiddenFrom } from './adminperms.js';
 import {
-  audit, chatOut, getMessage, getUser, isContact, isBlockedEitherWay, memberIds, membership, publicUser, refreshLastMessage, requireMember,
+  audit, chatOut, getMessage, getUser, isContact, isBlockedEitherWay, memberIds, membership, messageOut, publicUser, refreshLastMessage, requireMember,
 } from './service.js';
 import { getSetting } from './access.js';
 import { notifyAdmins } from './notify.js';
@@ -55,6 +55,55 @@ safety.get('/me/storage', (req, res) => {
      COUNT(*) AS n, SUM(size) AS bytes FROM files WHERE owner_id = ? AND chat_id IS NOT NULL GROUP BY kind`, uid,
   );
   res.json({ used: usedBytes(uid), quota: quotaFor(getUser(uid)), chats: chats.filter((c) => c.chat), biggest, kinds });
+});
+
+/**
+ * The files a person may clear from the server in one go: their own, of one kind, older than N days, in one chat (or in all). The messages stay,
+ * without the attachment. Pinned messages, the marks of the administrators, the drive and stickers are never touched.
+ */
+const MY_KINDS = { image: "f.mime LIKE 'image/%'", video: "f.mime LIKE 'video/%'", audio: "f.mime LIKE 'audio/%'", file: "f.mime NOT LIKE 'image/%' AND f.mime NOT LIKE 'video/%' AND f.mime NOT LIKE 'audio/%'" };
+function myCleanable(req) {
+  const kind = String(req.body?.kind ?? req.query.kind ?? '');
+  if (!MY_KINDS[kind]) throw new HttpError(400, 'invalid_input');
+  const days = Math.min(3650, Math.max(1, Math.round(Number(req.body?.days ?? req.query.days) || 90)));
+  const chatId = int(req.body?.chat_id ?? req.query.chat_id, 'chat_id', { optional: true });
+  const where = [
+    'f.owner_id = ?', 'f.chat_id IS NOT NULL', 'f.created_at < ?', `(${MY_KINDS[kind]})`,
+    'EXISTS (SELECT 1 FROM messages m WHERE m.file_id = f.id AND m.sender_id = f.owner_id)',
+    'NOT EXISTS (SELECT 1 FROM messages m JOIN admin_marks am ON am.message_id = m.id WHERE m.file_id = f.id)',
+    'NOT EXISTS (SELECT 1 FROM messages m JOIN chats pc ON pc.pinned_message_id = m.id WHERE m.file_id = f.id)',
+    'NOT EXISTS (SELECT 1 FROM drive_items d WHERE d.file_id = f.id)',
+    'NOT EXISTS (SELECT 1 FROM stickers s WHERE s.file_id = f.id)',
+  ];
+  const args = [req.user.id, now() - days * 86400_000];
+  if (chatId !== undefined) { where.push('f.chat_id = ?'); args.push(chatId); }
+  return { sql: where.join(' AND '), args, kind, days, chatId };
+}
+
+safety.get('/me/storage/cleanable', (req, res) => {
+  const c = myCleanable(req);
+  res.json(q.get(`SELECT COUNT(*) AS files, COALESCE(SUM(f.size), 0) AS bytes FROM files f WHERE ${c.sql}`, ...c.args));
+});
+
+safety.post('/me/storage/clean', (req, res) => {
+  if (!rateLimit(`myclean:${req.user.id}`, 10, 3600_000)) throw new HttpError(429, 'slow_down');
+  const c = myCleanable(req);
+  const rows = q.all(`SELECT f.id, f.size FROM files f WHERE ${c.sql} ORDER BY f.created_at LIMIT 5000`, ...c.args);
+  const msgs = [];
+  const t = now();
+  tx(() => {
+    for (const f of rows) {
+      for (const m of q.all('SELECT id, chat_id FROM messages WHERE file_id = ?', f.id)) msgs.push(m);
+      q.run("INSERT OR IGNORE INTO tg_media_skip (message_id, reason, at) SELECT m.id, 'purged', ? FROM messages m WHERE m.file_id = ? AND m.import_key LIKE 'tg:%'", t, f.id);
+      q.run('DELETE FROM files WHERE id = ?', f.id);
+    }
+  });
+  for (const f of rows) removeFile(f.id);
+  // the other devices and the other people of the chat see at once that the attachment is gone
+  for (const m of msgs) { const row = getMessage(m.id); if (row) emit(memberIds(m.chat_id), { type: EVENTS.MESSAGE_UPDATE, message: messageOut(row) }); }
+  const bytes = rows.reduce((a, f) => a + f.size, 0);
+  audit(req.user.id, 'me.storage_clean', { chat_id: c.chatId ?? null, details: { kind: c.kind, days: c.days, files: rows.length, bytes } });
+  res.json({ files: rows.length, bytes, more: rows.length === 5000 });
 });
 
 // ------------------------------------------------------------------ auto-delete timer
