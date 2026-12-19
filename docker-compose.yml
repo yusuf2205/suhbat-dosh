@@ -21,6 +21,7 @@ services:
       - ./data:/data          # uploaded files (and the database, unless DB_HOST_DIR puts it elsewhere)
       - ${DB_HOST_DIR:-./data}:/db   # SQLite database: a folder on an SSD makes every write faster
       - ./backups:/backups    # output of `npm run backup`
+      - ${NAS_SHARE_DIR:-./nas}:/nas:ro   # folders of the NAS that administrators may send from ("Choose from the NAS"); read-only, nothing else is visible
       - ./downloads:/downloads:ro   # installers offered on /download
       - ${NETCTL_DIR:-./netctl}:/netctl:ro   # events of the NAS network watchman (deploy/netfailover/ctl): its switches go to the admin journal
       - ${BACKUP_OFFSITE:-./backups-offsite}:/offsite   # a second disk for the copies (see BACKUP_MIRROR_DIR in .env.example)

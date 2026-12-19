@@ -62,6 +62,7 @@ import { sets, setItemFor } from './stickersets.js';
 import { semantic, embedderReady } from './semantic.js';
 import { directory, wireDirectory } from './directory.js';
 import { streamExport } from './exports.js';
+import { makeNas } from './nas.js';
 import { normalizeFocus } from '../../shared/focus.js';
 import { normalizeWork, workOpen } from '../../shared/work.js';
 import { transcribe, transcriberReady } from './transcribe.js';
@@ -523,6 +524,7 @@ api.use(passkeys.pub);   // signing in with a key of the device: before the sess
 api.use(requireAuth);
 api.use(passkeys.authed);
 api.use(makeGifs({ postMessage, assertCanPost }));
+api.use(makeNas({ postMessage, assertCanPost, isSecretChat: (id) => isEncrypted(id) }));
 api.use(phonebook);
 api.use(aifix);
 api.use(prefsRouter);

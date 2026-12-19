@@ -752,6 +752,7 @@ function renderComposer() {
   clear(view.composer).append(
     h('button', { class: 'icon-btn attach', type: 'button', 'aria-label': t('chat.attach'), onclick: (e) => popMenu(e.currentTarget, [
       { label: t('attach.file'), onClick: () => view.fileInput.click() },
+      ...(S.me?.is_admin && !isSecret(activeChat()) ? [{ label: t('nas.pick'), onClick: () => import('./nas.js').then((n) => n.openNasPicker(S.active)) }] : []),
       ...(directRoute(activeChat()) ? [{ label: directRoute(activeChat()) === 'nearby' ? t('nb.direct_menu_near', { name: activeChat().peer.name }) : t('nb.direct_menu'), onClick: () => sendFromChat(activeChat(), attachFiles) }] : []),
       { label: t('attach.location'), onClick: () => sendLocation(S.active, (m) => upsert(S.active, m)) },
       ...(featureOn('quick') ? [{ label: t('quick.title'), onClick: () => openQuickManager({ onPick: (text) => insertAtCursor(text) }) }] : []),
