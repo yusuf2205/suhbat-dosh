@@ -97,6 +97,7 @@ const ERR = {
   no_permission: 'На это нет прав: их выдаёт главный администратор',
   cannot_self: 'Нельзя применить к самому себе', cannot_ban_admin: 'Нельзя применить к администратору', last_admin: 'Нельзя убрать последнего администратора',
   confirm_required: 'Нужно подтверждение',
+  weak_password: 'Пароль: от 8 символов', invalid_username: 'Логин: латиница, цифры и _, от 5 символов, начинается с буквы', username_taken: 'Этот логин занят', no_login: 'У человека нет логина: введите его',
 };
 const errMsg = (e) => ERR[e.message] || ('Ошибка: ' + e.message);
 const state = { tab: 'overview', users: new Map(), chats: new Map(), live: null, owner: false, perms: new Set(), catalog: [] };
@@ -677,6 +678,28 @@ async function exportsPanel() {
   return box;
 }
 
+/** The new password for a person: typed here (or made up with one press); a login is asked for only when the account has none. Resolves to { username, password } (password '' = make one up) or null. */
+function askPassword(text, needLogin) {
+  return new Promise((resolve) => {
+    const done = (v) => { document.removeEventListener('keydown', key, true); box.remove(); resolve(v); };
+    const login = needLogin ? h('input', { class: 'input', placeholder: 'Логин (латиница, от 5 символов)', maxLength: 32, autocapitalize: 'none', autocomplete: 'off', 'aria-label': 'Логин' }) : null;
+    const pass = h('input', { class: 'input', type: 'text', placeholder: 'Новый пароль (от 8 символов)', maxLength: 200, autocomplete: 'off', spellcheck: false, 'aria-label': 'Новый пароль' });
+    const abc = 'abcdefghjkmnpqrstuvwxyz23456789';
+    const make = () => { const a = new Uint32Array(12); crypto.getRandomValues(a); pass.value = Array.from(a, (n) => abc[n % abc.length]).join(''); };
+    const ok = () => done({ username: login ? login.value.trim() : '', password: pass.value });
+    const key = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(null); }
+      else if (e.key === 'Enter' && (e.target === pass || e.target === login)) { e.preventDefault(); ok(); }
+    };
+    const box = h('div', { class: 'adlg', role: 'dialog', 'aria-modal': 'true', onclick: (e) => { if (e.target === box) done(null); } },
+      h('div', { class: 'adlg-card' }, h('p', { class: 'adlg-text' }, text), login, pass,
+        h('div', { class: 'adlg-btns' }, h('button', { class: 'btn secondary', type: 'button', onclick: () => done(null) }, 'Отмена'), h('button', { class: 'btn secondary', type: 'button', onclick: make }, 'Придумать'), h('button', { class: 'btn', type: 'button', onclick: ok }, 'Задать'))));
+    document.addEventListener('keydown', key, true);
+    document.body.append(box);
+    (login || pass).focus();
+  });
+}
+
 /** A question with a text field (a reason): resolves to the text ('' if left empty) or null when cancelled. Esc cancels, Enter confirms. */
 function askText(text, label, ok = 'Подтвердить', value = '') {
   return new Promise((resolve) => {
@@ -725,14 +748,15 @@ async function showUser(id) {
       !may('journal') ? null : act('list', 'Журнал', 'secondary', () => { state.preset = { actor: id }; setTab('journal'); }, 'Действия этого пользователя в журнале'),
       !may('chats_export') ? null : act('download', 'Выгрузить', 'secondary', () => openExportDialog({ scope: 'user', id, title: `Всё, что написал ${u.name}: в личных чатах, группах и каналах` }), 'Скачать сообщения пользователя или дать ссылку на них'),
       !may('users_manage') ? null : act('logout', 'Завершить сессии', 'secondary', run('Завершить все сессии пользователя?', () => send('POST', `/api/admin/users/${id}/logout`))),
-      u.is_bot || !state.owner || !u.username || u.id === state.meId ? null : act('key', 'Новый пароль', 'secondary', async () => {
-        if (!(await askConfirm(`Выдать «${u.name}» новый пароль? Старый перестанет работать, все сессии будут завершены.`, 'Выдать', false))) return;
+      u.is_bot || !state.owner || u.id === state.meId ? null : act('key', 'Задать пароль', 'secondary', async () => {
+        const v = await askPassword(`Новый пароль для «${u.name}». Старый перестанет работать, все сессии будут завершены. Оставьте поле пустым, чтобы пароль придумал сервер.`, !u.username);
+        if (!v) return;
         try {
-          const r = await send('POST', `/api/admin/users/${id}/password`);
+          const r = await send('POST', `/api/admin/users/${id}/password`, { ...(v.password ? { password: v.password } : {}), ...(v.username ? { username: v.username } : {}) });
           await askConfirm(`Передайте человеку. Пароль показывается один раз.\nЛогин: ${r.login}\nПароль: ${r.password}`, 'Готово', false);
           await openUser(id);
         } catch (e) { notify(e.message === 'admin_account' ? 'Это администратор: у него свой пароль админки' : errMsg(e)); }
-      }, 'Если человек забыл пароль'),
+      }, 'Пароль даёт только администратор'),
       u.is_bot || !state.owner ? null : act('shield', u.is_admin ? 'Снять админа' : 'Сделать админом', 'secondary', run(u.is_admin ? 'Снять права администратора?' : 'Выдать права администратора?', () => send('POST', `/api/admin/users/${id}/admin`, { is_admin: !u.is_admin }))),
       h('span', { class: 'ud-sp' }),
       !may('users_manage') ? null : u.banned_at
@@ -813,6 +837,15 @@ async function showUser(id) {
     purge);
   if (purge) recount();
 
+  // how this person signs in: always in view (not folded)
+  const access = h('section', { class: 'panel ud-access' }, h('h2', null, icon('key', 18), 'Вход в аккаунт'),
+    h('dl', { class: 'dl' },
+      h('dt', null, 'Логин'), h('dd', { class: 'mono' }, u.username ? `@${u.username}` : 'нет'),
+      h('dt', null, 'Телефон'), h('dd', { class: 'mono' }, u.phone || '—'),
+      h('dt', null, 'E-mail'), h('dd', null, u.email || '—'),
+      h('dt', null, 'Пароль'), h('dd', null, u.has_password ? 'задан' : 'не задан (вход по коду)'),
+      u.admin_login ? [h('dt', null, 'Логин админки'), h('dd', { class: 'mono' }, u.admin_login)] : ''));
+
   const profile = fold('Профиль', null,
     h('dl', { class: 'dl' },
       h('dt', null, 'Телефон'), h('dd', { class: 'mono' }, u.phone || '—'), h('dt', null, 'Username'), h('dd', null, u.username ? `@${u.username}` : '—'),
@@ -831,7 +864,7 @@ async function showUser(id) {
 
   setView(
     backCrumb('#/users', '← Пользователи'),
-    head, chatsPanel, profile, sessions, storage,
+    head, access, chatsPanel, profile, sessions, storage,
   );
 }
 
@@ -2324,13 +2357,12 @@ async function viewAccess() {
   const cred = await get('/api/admin/credentials').catch(() => ({ login: null, has_password: false }));
   const cLogin = h('input', { class: 'input', value: cred.login || '', autocomplete: 'username', autocapitalize: 'none', placeholder: 'Логин (латиница, от 4 символов)', 'aria-label': 'Логин' });
   const cNew = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', placeholder: 'Новый пароль (от 10 символов)', 'aria-label': 'Новый пароль' });
-  const cOld = cred.has_password ? h('input', { class: 'input', type: 'password', autocomplete: 'current-password', placeholder: 'Текущий пароль', 'aria-label': 'Текущий пароль' }) : null;
   const cMsg = h('div', { class: 'muted', role: 'status' });
   const cSave = h('button', { class: 'btn', type: 'button' }, cred.has_password ? 'Сменить пароль' : 'Включить вход по паролю');
   cSave.onclick = async () => {
     cMsg.textContent = '';
     try {
-      await send('PUT', '/api/admin/credentials', { login: cLogin.value.trim(), password: cNew.value, ...(cOld ? { current_password: cOld.value } : {}) });
+      await send('PUT', '/api/admin/credentials', { login: cLogin.value.trim(), password: cNew.value });
       cMsg.textContent = 'Сохранено. Теперь вход в аккаунт администратора — только по логину и паролю.';
       cNew.value = '';
     } catch (e) {
@@ -2355,7 +2387,7 @@ async function viewAccess() {
       h('p', { class: 'muted' }, cred.has_password
         ? `Включён вход по логину «${cred.login}» и паролю. Код из SMS для этого аккаунта больше не принимается.`
         : 'Сейчас вход по коду. Задайте логин и пароль: после этого аккаунт администратора будет открываться только ими.'),
-      h('div', { class: 'toolbar' }, cLogin, cOld, cNew, cSave), cMsg),
+      h('div', { class: 'toolbar' }, cLogin, cNew, cSave), cMsg),
     h('div', { class: 'panel' }, h('h2', null, icon('key', 18), 'Регистрация'), h('div', { class: 'toolbar' }, mode, modeMsg),
       h('p', { class: 'muted' }, 'Уже существующие аккаунты входят всегда. Режим «по приглашениям» требует ссылку вида /?invite=КОД при первой регистрации (телефон, e-mail или Telegram).')),
     h('div', { class: 'panel' }, h('h2', null, icon('users', 18), 'Приглашения'),

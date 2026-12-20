@@ -56,8 +56,8 @@ test('admin signs in with login + password; the phone code is refused afterwards
   assert.equal(ok.status, 200);
   const cookie = ok.headers.get('set-cookie').split(';')[0];
   assert.equal((await call(cookie, 'GET', '/api/admin/overview')).status, 200);
-  assert.equal((await call(cookie, 'PUT', '/api/admin/credentials', { login: 'boss', password: 'another-long-pass-2' })).status, 403);
-  assert.equal((await call(cookie, 'PUT', '/api/admin/credentials', { login: 'boss', password: 'another-long-pass-2', current_password: 'a-long-passphrase-1' })).status, 200);
+  // the new password is given at once: the old one is not asked for
+  assert.equal((await call(cookie, 'PUT', '/api/admin/credentials', { login: 'boss', password: 'another-long-pass-2' })).status, 200);
   const bob = await login('+998900000052', 'Bob');
   assert.equal((await call('', 'POST', '/api/auth/admin-login', { login: 'bob', password: 'whatever-whatever' })).status, 401);
   assert.equal(bob.status, 200);

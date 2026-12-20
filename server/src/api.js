@@ -624,24 +624,8 @@ function broadcastProfile(userId) {
 
 api.get('/me', (req, res) => res.json({ user: selfUser(req.user) }));
 
-api.post('/me/password', (req, res) => {
-  const me = getUser(req.user.id);
-  if (!rateLimit(`setpw:${me.id}`, 10, 600_000)) throw new HttpError(429, 'too_many_requests');
-  // just signed in with a code from the own mail: that is the proof, the forgotten password is not asked for
-  const byMail = !!q.get("SELECT 1 AS x FROM sessions WHERE id = ? AND via = 'email' AND created_at > ?", req.session.id, now() - 30 * 60_000);
-  if (me.pw_hash && !byMail && !verifyPassword(String(req.body?.current_password ?? ''), me.pw_hash)) throw new HttpError(403, 'wrong_password');
-  const next = goodPassword(req.body?.new_password);
-  let username = me.username;
-  if (!username) {
-    username = String(req.body?.username ?? '').replace(/^@/, '').trim();
-    if (!LOGIN_RE.test(username)) throw new HttpError(400, 'invalid_username');
-    if (q.get('SELECT 1 AS x FROM users WHERE username = ? COLLATE NOCASE AND id != ?', username, me.id)) throw new HttpError(409, 'username_taken');
-    q.run('UPDATE users SET username = ? WHERE id = ?', username, me.id);
-  }
-  q.run('UPDATE users SET pw_hash = ? WHERE id = ?', hashPassword(next), me.id);
-  aud(req, 'auth.password_set');
-  res.json({ user: selfUser(getUser(me.id)) });
-});
+// a password is given only by the administrator (the admin panel): nobody sets or changes it on their own
+api.post('/me/password', () => { throw new HttpError(403, 'admin_only'); });
 
 api.patch('/me', (req, res) => {
   const b = req.body || {};

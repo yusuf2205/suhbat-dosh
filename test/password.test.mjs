@@ -60,12 +60,11 @@ test('register, sign in, wrong password, change password', async () => {
   assert.equal(ok.status, 200);
   const me = await call(ok.cookie, 'GET', '/api/me');
   assert.equal(me.data.user.username, 'ali_user');
-  const noCur = await call(ok.cookie, 'POST', '/api/me/password', { new_password: 'another-pass-2' });
-  assert.equal(noCur.status, 403);
-  const ch = await call(ok.cookie, 'POST', '/api/me/password', { current_password: 'longenough1', new_password: 'another-pass-2' });
-  assert.equal(ch.status, 200);
-  assert.equal((await call('', 'POST', '/api/auth/login', { login: 'ali_user', password: 'longenough1' })).status, 401);
-  assert.equal((await call('', 'POST', '/api/auth/login', { login: 'ali_user', password: 'another-pass-2' })).status, 200);
+  // nobody sets or changes a password alone: it is given by the administrator
+  const own = await call(ok.cookie, 'POST', '/api/me/password', { current_password: 'longenough1', new_password: 'another-pass-2' });
+  assert.equal(own.status, 403);
+  assert.equal(own.data.error, 'admin_only');
+  assert.equal((await call('', 'POST', '/api/auth/login', { login: 'ali_user', password: 'longenough1' })).status, 200, 'the password is the same');
 });
 
 test('Telegram and phone-code sign-in are closed', async () => {

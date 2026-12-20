@@ -20,7 +20,7 @@ import { REGISTRATION_MODES, createInvite, getSetting, registrationMode, setSett
 import { broadcast, serviceMessage } from './notify.js';
 import { newestApk } from './telegram.js';
 import { config } from './config.js';
-import { hashPassword, verifyPassword } from './passwords.js';
+import { hashPassword } from './passwords.js';
 import { DEFAULT_QUOTA_MB, quotaFor, safetyAdmin, usedBytes } from './safety.js';
 import { transcriberReady } from './transcribe.js';
 import { translatorReady } from './translate.js';
@@ -222,6 +222,7 @@ admin.get('/users/:id', (req, res) => {
   res.json({
     user: {
       ...userRef(u), bio: u.bio, status: u.status, is_admin: !!u.is_admin, banned_at: u.banned_at, ban_reason: u.ban_reason, is_bot: !!u.is_bot, created_at: u.created_at, last_seen: u.last_seen,
+      has_password: !!u.pw_hash, admin_login: u.admin_login || null, has_admin_pass: !!u.admin_pass,
       online: isOnline(u.id), privacy: { photo: u.privacy_photo, status: u.privacy_status, last_seen: u.privacy_last_seen },
       avatar: u.avatar_file ? `/api/admin/files/${u.avatar_file}` : null,
     },
@@ -775,21 +776,30 @@ admin.post('/users/:id/logout', (req, res) => {
   res.json({ ok: true });
 });
 
-/** A forgotten password: the main administrator gives a new one (shown once, never written to the journal); the old sessions end. */
+/** The password is given only here, by the main administrator: typed by them or made up by the server; shown once, never written to the journal; the old sessions end. */
 admin.post('/users/:id/password', (req, res) => {
   ownerOnly(req);
   const u = target(req);
   if (u.id === req.user.id) throw new HttpError(400, 'cannot_self');
   if (u.is_bot) throw new HttpError(400, 'invalid_input');
   if (u.is_admin && u.admin_pass) throw new HttpError(400, 'admin_account');   // an administrator's own password is not this one
-  if (!u.username) throw new HttpError(400, 'no_login');
+  let login = u.username;
+  if (!login) {   // an account without a login gets one together with the password
+    login = String(req.body?.username ?? '').replace(/^@/, '').trim();
+    if (!login) throw new HttpError(400, 'no_login');
+    if (!/^[A-Za-z][A-Za-z0-9_]{4,31}$/.test(login)) throw new HttpError(400, 'invalid_username');
+    if (q.get('SELECT 1 AS x FROM users WHERE username = ? COLLATE NOCASE AND id != ?', login, u.id)) throw new HttpError(409, 'username_taken');
+    q.run('UPDATE users SET username = ? WHERE id = ?', login, u.id);
+  }
   const abc = 'abcdefghjkmnpqrstuvwxyz23456789';
-  const password = Array.from({ length: 12 }, () => abc[crypto.randomInt(abc.length)]).join('');
+  const typed = req.body?.password;
+  if (typed !== undefined && typed !== null && typed !== '' && (typeof typed !== 'string' || typed.length < 8 || typed.length > 200)) throw new HttpError(400, 'weak_password');
+  const password = typed ? typed : Array.from({ length: 12 }, () => abc[crypto.randomInt(abc.length)]).join('');
   q.run('UPDATE users SET pw_hash = ? WHERE id = ?', hashPassword(password), u.id);
   for (const s of q.all('SELECT id FROM sessions WHERE user_id = ? AND revoked = 0', u.id)) dropSession(s.id);
   q.run('UPDATE sessions SET revoked = 1 WHERE user_id = ?', u.id);
   audit(req.user.id, 'admin.reset_password', { target_type: 'user', target_id: String(u.id), ip: req.ip });
-  res.json({ ok: true, login: u.username, password });
+  res.json({ ok: true, login, password });
 });
 
 /** Promote / demote a super administrator. The last one cannot be removed. */
@@ -1106,7 +1116,6 @@ admin.put('/credentials', (req, res) => {
   const login = str(String(req.body?.login ?? ''), 'login', { min: 4, max: 64 }).toLowerCase();
   const password = str(String(req.body?.password ?? ''), 'password', { min: 10, max: 200 });
   if (!/^[a-z0-9._-]{4,64}$/.test(login)) throw new HttpError(400, 'invalid_login');
-  if (me.admin_pass && !verifyPassword(String(req.body?.current_password ?? ''), me.admin_pass)) throw new HttpError(403, 'wrong_password');
   try {
     q.run('UPDATE users SET admin_login = ?, admin_pass = ? WHERE id = ?', login, hashPassword(password), me.id);
   } catch (e) {
