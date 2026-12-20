@@ -178,3 +178,37 @@ test('a chat of two works too: one speaks, the other hears; a stranger cannot jo
   const mine = (await call(users.a.cookie, 'GET', '/api/chats')).data.chats.find((c) => c.saved);
   if (mine) { socks.a.send({ type: 'ptt.join', chat_id: mine.id }); await sleep(200); assert.equal(socks.a.of('ptt.error').at(-1)?.chat_id, mine.id); }
 });
+
+test('background mode: closing the window keeps the person in the air, a notification is asked for, "switch off" lets everything go', { skip: !(browserPath && chromium), timeout: 90_000 }, async () => {
+  const browser = await chromium.launch({ executablePath: browserPath, args: ['--no-sandbox', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
+  try {
+    const ctx = await browser.newContext({ viewport: { width: 700, height: 800 }, permissions: ['microphone', 'geolocation'], geolocation: { latitude: 41.3, longitude: 69.24 } });
+    await ctx.addCookies(cookiesOf(users.c.cookie));
+    // what the Android shell gives to the page: the switch for the background service
+    await ctx.addInitScript(() => { window.__nat = []; window.SuhbatNative = { pttBackground: (on, title) => window.__nat.push([on, title]) }; });
+    const page = await ctx.newPage();
+    page.on('pageerror', (e) => { throw e; });
+    await page.goto(BASE + '/');
+    await page.waitForSelector('.chatlist .ci');
+    await page.click('.side-head2 .ptt-head');
+    await page.waitForSelector('.modal.ptt .ptt-btn', { timeout: 8000 });
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.modal.ptt', { state: 'detached', timeout: 5000 });
+    const nat = await page.evaluate(() => window.__nat);
+    assert.deepEqual(nat.at(-1)?.[0], true, 'the background service was asked for');
+    assert.equal(await page.evaluate(() => document.body.dataset.pttBg), '1');
+    // still in the air for the others
+    await sleep(500);
+    const cid = users.c.data.user.id;
+    const lastAir = () => socks.a.of('ptt.state').filter((e) => e.chat_id === chat.id).at(-1)?.air || [];
+    assert.ok(lastAir().includes(cid), 'with the window put away the person is still in the air');
+    await page.click('.side-head2 .ptt-head');                 // the same session comes back
+    await page.waitForSelector('.modal.ptt .ptt-btn', { timeout: 8000 });
+    await page.evaluate(() => window.__pttStop());             // "Switch off" in the notification
+    await page.waitForSelector('.modal.ptt', { state: 'detached', timeout: 5000 });
+    assert.equal(await page.evaluate(() => document.body.dataset.pttBg), undefined);
+    assert.equal((await page.evaluate(() => window.__nat)).at(-1)[0], false, 'the service was let go');
+    await sleep(500);
+    assert.ok(!lastAir().includes(cid), 'after "switch off" the person left the air');
+  } finally { await browser.close(); }
+});

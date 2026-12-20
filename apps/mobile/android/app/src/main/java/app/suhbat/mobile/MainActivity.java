@@ -610,6 +610,17 @@ public class MainActivity extends BridgeActivity {
         }
 
         /** The real installed version (the user-agent string can be stale). */
+        /** Walkie-talkie in the background: on = keep the app awake with a notification (title = the chat); off = let it sleep. */
+        @JavascriptInterface
+        public void pttBackground(boolean on, String title) {
+            if (on) {
+                PttService.onStop = () -> runOnUiThread(() -> getBridge().getWebView().evaluateJavascript("(function(){try{window.__pttStop&&window.__pttStop()}catch(e){}})()", null));
+                PttService.show(getApplicationContext(), title == null ? "" : title);
+            } else {
+                PttService.hide(getApplicationContext());
+            }
+        }
+
         /** Call audio routing: on = the call is live (speaker = loudspeaker instead of the earpiece); off = back to normal. */
         @JavascriptInterface
         public void callAudio(boolean on, boolean speaker) {

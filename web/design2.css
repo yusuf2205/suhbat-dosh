@@ -479,3 +479,6 @@ html.compact-ui .app .bottomnav button[aria-current='true'] .nb-label { display:
   .ptt-chansel { display: block; width: 100%; }
 }
 @media (max-width: 380px) { .ptt-btn { width: 132px; height: 132px; } .ptt-label { font-size: 15px; } .ptt-note { display: none; } }
+
+/* the walkie-talkie goes on with its window put away (background mode of the Android app) */
+body[data-ptt-bg] .ptt-head, body[data-ptt-bg] .ptt-start { color: var(--ok) !important; }

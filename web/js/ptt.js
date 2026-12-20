@@ -38,8 +38,15 @@ export function openPttAny() {
   openPtt(first);
 }
 
+// The window may be put away while the walkie-talkie goes on (the Android app, "background" switch on): one session at a time.
+let session = null;
+const native = () => (typeof window !== 'undefined' ? window.SuhbatNative : null);
+const canBackground = () => typeof native()?.pttBackground === 'function';
+
 export function openPtt(first) {
+  if (session) { session.show(first); return session.win; }
   let chatId = first.id;
+  let win = null; let away = false;
   let ctx = null; let stream = null; let analyser = null;
   let rec = null; let seq = 0; let sending = Promise.resolve();
   let mode = 'idle';                  // idle | tx | rx
@@ -71,6 +78,7 @@ export function openPtt(first) {
   };
   const roger = toggle('roger', t('ptt.roger'), '1');
   const hands = toggle('hands', t('ptt.hands'), '0');
+  const bg = toggle('bg', t('ptt.bg'), '1');
   const noise = toggle('noise', t('ptt.noise'), '1', () => { stream?.getTracks().forEach((x) => x.stop()); stream = null; analyser = null; });
   const feedBox = h('div', { class: 'ptt-feed' });
   const feedCount = h('span', { class: 'muted' });
@@ -289,6 +297,7 @@ export function openPtt(first) {
     wsSend({ type: 'ptt.leave', chat_id: chatId });
     chatId = id; inAir = []; speakerId = null; feed = []; lastPosAt = 0;
     title.textContent = chatTitle(S.chats.get(id) || first);
+    if (away) bgOn();
     drawChans(); drawPeople(); drawFeed();
     join(); setTimeout(sendPos, 200);
     loadMembers(); loadFeed(); loadAir();
@@ -304,30 +313,51 @@ export function openPtt(first) {
   loadMembers(); loadFeed(); loadAir();
   wave();
 
-  const win = modal({
-    title: t('ptt.title'), className: 'ptt',
-    body: h('div', { class: 'ptt-grid' },
-      h('aside', { class: 'ptt-left' }, h('div', { class: 'section-title' }, t('ptt.channels')), chan),
-      h('section', { class: 'ptt-mid' },
-        chanSel, title, people,
-        h('div', { class: 'row ptt-range' }, h('label', { class: 'grow' }, t('ptt.range')), range),
-        pill, canvas, btn, hear,
-        h('div', { class: 'ptt-togs' }, roger.el, hands.el, noise.el),
-        h('p', { class: 'muted ptt-note' }, t('ptt.hint'))),
-      h('aside', { class: 'ptt-right' }, h('div', { class: 'row section-title' }, h('span', { class: 'grow' }, t('ptt.feed')), feedCount), feedBox)),
-    onClose() {
-      closed = true;
-      clearInterval(keep); clearInterval(poll); clearInterval(tick); cancelAnimationFrame(raf);
-      if (watch !== null) navigator.geolocation.clearWatch(watch);
-      if (rec && rec.state !== 'inactive') { rec.onstop = null; rec.stop(); }
-      wsSend({ type: 'ptt.leave', chat_id: chatId });
-      stopRx(false);
-      stream?.getTracks().forEach((x) => x.stop());
-      document.removeEventListener('keydown', keyDown);
-      document.removeEventListener('keyup', keyUp);
-      S.ptt = null;
-    },
-  });
+  const body = h('div', { class: 'ptt-grid' },
+    h('aside', { class: 'ptt-left' }, h('div', { class: 'section-title' }, t('ptt.channels')), chan),
+    h('section', { class: 'ptt-mid' },
+      chanSel, title, people,
+      h('div', { class: 'row ptt-range' }, h('label', { class: 'grow' }, t('ptt.range')), range),
+      pill, canvas, btn, hear,
+      h('div', { class: 'ptt-togs' }, roger.el, hands.el, noise.el, ...(canBackground() ? [bg.el] : [])),
+      h('p', { class: 'muted ptt-note' }, t('ptt.hint'))),
+    h('aside', { class: 'ptt-right' }, h('div', { class: 'row section-title' }, h('span', { class: 'grow' }, t('ptt.feed')), feedCount), feedBox));
+
+  // the notification that keeps the app awake while the window is away
+  const bgOn = () => { try { native().pttBackground(true, chatTitle(S.chats.get(chatId) || first)); } catch { /* not in the app */ } document.body.dataset.pttBg = '1'; };
+  const bgOff = () => { try { native()?.pttBackground?.(false, ''); } catch { /* not in the app */ } delete document.body.dataset.pttBg; };
+
+  // everything is let go: left the air, the position and the microphone released
+  const stop = () => {
+    closed = true;
+    clearInterval(keep); clearInterval(poll); clearInterval(tick); cancelAnimationFrame(raf);
+    if (watch !== null) navigator.geolocation.clearWatch(watch);
+    if (rec && rec.state !== 'inactive') { rec.onstop = null; rec.stop(); }
+    wsSend({ type: 'ptt.leave', chat_id: chatId });
+    stopRx(false);
+    stream?.getTracks().forEach((x) => x.stop());
+    document.removeEventListener('keydown', keyDown);
+    document.removeEventListener('keyup', keyUp);
+    S.ptt = null;
+    session = null; away = false;
+    window.__pttStop = null;
+    bgOff();
+  };
+
+  const show = (chat) => {
+    away = false; bgOff();
+    if (chat && chat.id !== chatId) switchTo(chat.id);
+    win = modal({ title: t('ptt.title'), className: 'ptt', body, onClose });
+  };
+  function onClose() {
+    win = null;
+    // with the background switch on the walkie-talkie stays in the air with the window put away
+    if (canBackground() && bg.cb.checked && !closed) { away = true; bgOn(); return; }
+    stop();
+  }
+  window.__pttStop = () => { if (win) { const w = win; bg.cb.checked = false; w.close(); } else stop(); };
+  session = { show, get win() { return win; } };
+  show();
   void clear;
   return win;
 }
