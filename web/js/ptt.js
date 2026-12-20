@@ -200,13 +200,24 @@ export function openPtt(first) {
 
   // ---------------------------------------------------------------- the position (only for the distance)
   const sendPos = () => { if (coords) wsSend({ type: 'ptt.pos', chat_id: chatId, lat: coords.latitude, lon: coords.longitude }); };
-  const noGeo = () => { range.value = '0'; for (const o of range.options) if (o.value !== '0') o.disabled = true; };
+  const geoNote = h('div', { class: 'muted ptt-geonote', role: 'status' });
+  const lockRange = (lock, why = '') => {
+    if (lock) range.value = '0';
+    for (const o of range.options) if (o.value !== '0') o.disabled = lock;
+    geoNote.textContent = why;
+  };
+  const noGeo = (why) => lockRange(true, why);
   if (navigator.geolocation) {
     watch = navigator.geolocation.watchPosition((p) => {
       coords = p.coords;
+      lockRange(false);   // the position is known: the distance can be chosen
       if (Date.now() - lastPosAt > 12_000) { lastPosAt = Date.now(); sendPos(); }
-    }, () => { if (!coords) { noGeo(); toast(t('ptt.no_geo')); } }, { enableHighAccuracy: false, maximumAge: 30_000, timeout: 20_000 });
-  } else noGeo();
+    }, (err) => {
+      if (coords) return;
+      if (err?.code === 1) { noGeo(t('ptt.geo_denied')); toast(t('ptt.geo_denied'), 6000); }       // refused: allow it in the settings
+      else { geoNote.textContent = t('ptt.geo_wait'); }                                              // no fix yet (a GPS that is off, indoors): the watch goes on, the choice opens by itself
+    }, { enableHighAccuracy: true, maximumAge: 30_000, timeout: 30_000 });
+  } else noGeo(t('ptt.geo_none'));
 
   // ---------------------------------------------------------------- hearing
   const canLive = typeof MediaSource !== 'undefined' && MediaSource.isTypeSupported('audio/webm;codecs=opus');
@@ -357,10 +368,11 @@ export function openPtt(first) {
     h('aside', { class: 'ptt-left' }, h('div', { class: 'section-title' }, t('ptt.channels')), chan),
     h('section', { class: 'ptt-mid' },
       chanSel, title, people,
-      h('div', { class: 'row ptt-range' }, h('label', { class: 'grow' }, t('ptt.range')), range),
+      h('div', { class: 'row ptt-range' }, h('label', { class: 'grow' }, t('ptt.range')), range), geoNote,
       pill, canvas, btn, hear,
       h('div', { class: 'ptt-togs' }, roger.el, hands.el, noise.el, ...(canBackground() ? [bg.el] : [])),
-      h('p', { class: 'muted ptt-note' }, t('ptt.hint'))),
+      h('p', { class: 'muted ptt-note' }, t('ptt.hint')),
+      ...(window.SuhbatNative?.pttBackground ? [h('p', { class: 'muted ptt-note' }, t('ptt.headset'))] : [])),
     h('aside', { class: 'ptt-right' }, h('div', { class: 'row section-title' }, h('span', { class: 'grow' }, t('ptt.feed')), feedCount), feedBox));
 
   // the notification that keeps the app awake while the window is away
@@ -381,7 +393,7 @@ export function openPtt(first) {
     document.removeEventListener('keyup', keyUp);
     S.ptt = null;
     session = null; away = false;
-    window.__pttStop = null;
+    window.__pttStop = null; window.__pttHeadset = null;
     bgOff();
   };
 
@@ -396,6 +408,8 @@ export function openPtt(first) {
     if (canBackground() && bg.cb.checked && !closed) { away = true; bgOn(); return; }
     stop();
   }
+  // the button of a headset (the Android app): one click starts the transmission, the next one ends it
+  window.__pttHeadset = () => { if (closed) return; if (mode === 'tx') release(); else if (mode === 'idle') press(); };
   window.__pttStop = () => { if (win) { const w = win; bg.cb.checked = false; w.close(); } else stop(); };
   session = { show, get win() { return win; } };
   show();

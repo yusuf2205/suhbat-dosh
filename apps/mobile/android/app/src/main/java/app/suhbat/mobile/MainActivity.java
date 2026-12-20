@@ -615,6 +615,7 @@ public class MainActivity extends BridgeActivity {
         public void pttBackground(boolean on, String title) {
             if (on) {
                 PttService.onStop = () -> runOnUiThread(() -> getBridge().getWebView().evaluateJavascript("(function(){try{window.__pttStop&&window.__pttStop()}catch(e){}})()", null));
+                PttService.onKey = () -> runOnUiThread(() -> getBridge().getWebView().evaluateJavascript("(function(){try{window.__pttHeadset&&window.__pttHeadset()}catch(e){}})()", null));
                 PttService.show(getApplicationContext(), title == null ? "" : title);
             } else {
                 PttService.hide(getApplicationContext());

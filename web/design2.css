@@ -490,3 +490,5 @@ body[data-ptt-bg] .ptt-head, body[data-ptt-bg] .ptt-start { color: var(--ok) !im
 .rail-update:hover { filter: brightness(1.05); }
 .rail-update-text { display: none; }
 .rail.wide .rail-update-text { display: inline; }
+.ptt-geonote { font-size: .8rem; text-align: center; min-height: 0; }
+.ptt-geonote:empty { display: none; }

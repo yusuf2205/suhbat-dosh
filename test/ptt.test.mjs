@@ -209,6 +209,18 @@ test('background mode: closing the window keeps the person in the air, a notific
     const cid = users.c.data.user.id;
     const lastAir = () => socks.a.of('ptt.state').filter((e) => e.chat_id === chat.id).at(-1)?.air || [];
     assert.ok(lastAir().includes(cid), 'with the window put away the person is still in the air');
+    // a click of the headset button with the window put away: the transmission starts, the next click ends it
+    const act0 = socks.a.of('ptt.active').length;
+    await page.evaluate(() => window.__pttHeadset());
+    await page.waitForFunction(() => true);
+    for (let i = 0; i < 40 && socks.a.of('ptt.active').length === act0; i++) await sleep(100);
+    assert.ok(socks.a.of('ptt.active').length > act0, 'the headset click started the transmission');
+    assert.equal(socks.a.of('ptt.active').at(-1).speaker, cid);
+    await sleep(600);
+    const free0 = socks.a.of('ptt.free').length;
+    await page.evaluate(() => window.__pttHeadset());
+    for (let i = 0; i < 40 && socks.a.of('ptt.free').length === free0; i++) await sleep(100);
+    assert.ok(socks.a.of('ptt.free').length > free0, 'the second click ended it');
     await page.click('.side-head2 .ptt-head');                 // the same session comes back
     await page.waitForSelector('.modal.ptt .ptt-btn', { timeout: 8000 });
     await page.evaluate(() => window.__pttStop());             // "Switch off" in the notification

@@ -29,7 +29,10 @@ public class PttService extends Service {
     private static volatile boolean running = false;
     /** Called when the person presses "Switch off" in the notification: the page leaves the air. */
     static volatile Runnable onStop;
+    /** Called when a button of a headset is clicked (play/pause, the hook): the page starts or ends the transmission. */
+    static volatile Runnable onKey;
     private PowerManager.WakeLock wake;
+    private android.media.session.MediaSession session;
 
     static void show(Context c, String title) {
         Intent i = new Intent(c, PttService.class).putExtra("title", title);
@@ -62,6 +65,10 @@ public class PttService extends Service {
                         || ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
                     type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION;
                 }
+                // the microphone type lets the transmission start from the headset with the screen off (needs the permission already granted)
+                if (Build.VERSION.SDK_INT >= 30 && ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                    type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
+                }
                 startForeground(ID, n, type);
             } else {
                 startForeground(ID, n);
@@ -72,7 +79,36 @@ public class PttService extends Service {
             return START_NOT_STICKY;
         }
         lock();
+        takeButtons();
         return START_NOT_STICKY;
+    }
+
+    /** While the walkie-talkie is on, the clicks of the headset button are ours (and only then). */
+    private void takeButtons() {
+        try {
+            if (session != null) return;
+            session = new android.media.session.MediaSession(this, "suhbat-ptt");
+            session.setCallback(new android.media.session.MediaSession.Callback() {
+                @Override
+                public boolean onMediaButtonEvent(Intent i) {
+                    android.view.KeyEvent e = i == null ? null : i.getParcelableExtra(Intent.EXTRA_KEY_EVENT);
+                    if (e == null) return false;
+                    int k = e.getKeyCode();
+                    boolean ours = k == android.view.KeyEvent.KEYCODE_HEADSETHOOK || k == android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+                            || k == android.view.KeyEvent.KEYCODE_MEDIA_PLAY || k == android.view.KeyEvent.KEYCODE_MEDIA_PAUSE;
+                    if (!ours) return false;
+                    if (e.getAction() == android.view.KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
+                        Runnable r = onKey;
+                        if (r != null) { try { r.run(); } catch (Exception ignored) { /* the page may be gone */ } }
+                    }
+                    return true;
+                }
+            });
+            session.setPlaybackState(new android.media.session.PlaybackState.Builder()
+                    .setActions(android.media.session.PlaybackState.ACTION_PLAY | android.media.session.PlaybackState.ACTION_PAUSE | android.media.session.PlaybackState.ACTION_PLAY_PAUSE)
+                    .setState(android.media.session.PlaybackState.STATE_PLAYING, 0, 1f).build());
+            session.setActive(true);
+        } catch (Exception ignored) { /* the headset button just does nothing */ }
     }
 
     private Notification build(String chat) {
@@ -109,6 +145,7 @@ public class PttService extends Service {
     @Override
     public void onDestroy() {
         running = false;
+        try { if (session != null) { session.setActive(false); session.release(); session = null; } } catch (Exception ignored) { /* released */ }
         try { if (wake != null && wake.isHeld()) wake.release(); } catch (Exception ignored) { /* released */ }
         super.onDestroy();
     }
