@@ -113,6 +113,7 @@ export function mount(sidebar) {
   const fab = h('button', { class: 'fab', type: 'button', 'aria-label': t('menu.new_chat'), 'aria-haspopup': 'menu', onclick: () => composeMenu(fab) }, icon('compose', 24));
   // phone layout: the search field is hidden until the magnifier is tapped (more room for chats, like Telegram)
   const scanBtn = h('button', { class: 'icon-btn scan-head', type: 'button', 'aria-label': t('scan.title'), title: t('scan.title'), onclick: () => openScanner() }, icon('qr', 24));
+  const pttBtn = h('button', { class: 'icon-btn ptt-head', type: 'button', 'aria-label': t('ptt.title'), title: t('ptt.title'), onclick: () => import('./ptt.js').then((x) => x.openPttAny()) }, icon('speaker', 24));
   const searchBtn = h('button', { class: 'icon-btn only-mobile', type: 'button', 'aria-label': t('search.chats'), onclick: () => { el.dataset.search = 'open'; setCompact(false); listEl.scrollTo({ top: 0 }); searchInput.focus(); } }, icon('search', 24));
   searchInput.addEventListener('focus', () => { setCompact(false); if (!searchOn) { searchOn = true; if (STAB_KIND[stab]) runRemote(); render(); } });
   searchInput.addEventListener('blur', () => {
@@ -140,7 +141,7 @@ export function mount(sidebar) {
   const searchBox = h('div', { class: 'search' }, icon('search', 18), searchInput);
   clear(el).append(
     (heroEl = h('div', { class: 'hero' },
-    h('div', { class: 'side-head2' }, h('span', { class: 'brand-word' }, h('img', { class: 'brand-logo sm', src: '/icon.svg?v=2', alt: '', width: 32, height: 32 }), 'Suhbat-dosh'), titleEl, h('span', { class: 'grow' }), scanBtn, searchBtn, composeBtn),
+    h('div', { class: 'side-head2' }, h('span', { class: 'brand-word' }, h('img', { class: 'brand-logo sm', src: '/icon.svg?v=2', alt: '', width: 32, height: 32 }), 'Suhbat-dosh'), titleEl, h('span', { class: 'grow' }), pttBtn, scanBtn, searchBtn, composeBtn),
     h('div', { class: 'hero-body' }, h('div', { class: 'hero-inner' }, greetEl, searchBox, featureOn('stories') ? storiesBar() : null)))),
     tabsEl, netEl, notifyBar(), listEl, nav, fab,
   );

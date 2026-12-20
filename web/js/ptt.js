@@ -29,6 +29,15 @@ const mmss = (ms) => { const s = Math.floor(ms / 1000); return `${String(Math.fl
 /** The chats a walkie-talkie can be opened in. */
 const eligible = (c) => !c.imported && !c.e2e && !c.secret && !c.saved && (c.type === 'group' || (c.type === 'direct' && c.peer && !c.peer.is_bot));
 
+/** From the main screen: the walkie-talkie in the chat that was active last (the other channels are in the window). */
+export function openPttAny() {
+  const list = [...S.chats.values()].filter(eligible)
+    .sort((a, b) => (b.last_message?.created_at ?? b.last_message_at ?? 0) - (a.last_message?.created_at ?? a.last_message_at ?? 0));
+  const first = list.find((c) => c.id === S.active) || list[0];
+  if (!first) { toast(t('ptt.no_chats')); return; }
+  openPtt(first);
+}
+
 export function openPtt(first) {
   let chatId = first.id;
   let ctx = null; let stream = null; let analyser = null;

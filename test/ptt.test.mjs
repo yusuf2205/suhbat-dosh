@@ -127,6 +127,11 @@ test('the window: one holds the button, the other sees who speaks and hears the 
     page.on('pageerror', (e) => { throw e; });
     await page.goto(BASE + '/');
     await page.waitForSelector('.chatlist .ci');
+    // the button on the main screen opens the window without choosing a chat first
+    await page.click('.side-head2 .ptt-head');
+    await page.waitForSelector('.modal.ptt .ptt-btn', { timeout: 8000 });
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.modal.ptt', { state: 'detached', timeout: 5000 });
     await page.click('.chatlist .ci:has-text("Дорога")');
     await page.waitForSelector('button[aria-label="Ещё"]');
     // a button in the chat header itself (on a phone the menu is long and the item is far down)
