@@ -2846,7 +2846,12 @@ function showTab(tab, render = true) {
   navEl.fillSubs?.(tab);
   titleEl.textContent = TABS[tab][0];
   subEl.textContent = TABS[tab][2];
-  if (render) return VIEWS[tab]().then(applyDynamicStyles).catch((e) => setView(h('div', { class: 'panel err' }, `Ошибка загрузки: ${e.message}`)));
+  if (render) {
+    // a section that takes a moment to load says so (the old screen would just stand there as if frozen)
+    let done = false;
+    const wait = setTimeout(() => { if (!done && state.tab === tab) setView(h('div', { class: 'panel muted', role: 'status' }, 'Загрузка…')); }, 150);
+    return VIEWS[tab]().then(applyDynamicStyles).catch((e) => setView(h('div', { class: 'panel err' }, `Ошибка загрузки: ${e.message}`))).finally(() => { done = true; clearTimeout(wait); });
+  }
   return undefined;
 }
 

@@ -109,10 +109,21 @@ function auditOut(r) {
   };
 }
 
+// The figures of the console are counted over millions of rows and the server does that on its one thread, so a recent answer is kept for a while
+// (the console is not a live counter: a minute or five is fine), and the people of the messenger do not wait for the administrator's clicks.
+const memo = new Map();
+const cached = (key, ttl, fn) => {
+  const m = memo.get(key);
+  if (m && Date.now() - m.at < ttl) return m.v;
+  const v = fn();
+  memo.set(key, { at: Date.now(), v });
+  return v;
+};
+
 admin.get('/overview', (_req, res) => {
   const n = (sql) => q.get(sql).n;
   const day = Date.now() - 86400_000;
-  res.json({
+  const base = cached('overview', 60_000, () => ({
     users: n('SELECT COUNT(*) n FROM users'),
     admins: n('SELECT COUNT(*) n FROM users WHERE is_admin = 1'),
     chats: n('SELECT COUNT(*) n FROM chats'),
@@ -123,6 +134,9 @@ admin.get('/overview', (_req, res) => {
     messages_24h: q.get('SELECT COUNT(*) n FROM messages WHERE created_at > ?', day).n,
     events_24h: q.get('SELECT COUNT(*) n FROM audit_log WHERE ts > ?', day).n,
     new_users_7d: q.get('SELECT COUNT(*) n FROM users WHERE created_at > ?', Date.now() - 7 * 86400_000).n,
+  }));
+  res.json({
+    ...base,
     // what needs a look, and which parts of the server are running
     attention: (() => {
       const sys = systemSnapshot().now;
@@ -150,6 +164,9 @@ admin.get('/overview', (_req, res) => {
 // Aggregates for the dashboard charts (counts only, no content).
 admin.get('/stats', (req, res) => {
   const DAY = 86400_000;
+  const key = `stats:${req.query.tz ?? 0}:${req.query.days ?? 14}`;
+  const hit = memo.get(key);
+  if (hit && Date.now() - hit.at < 300_000) { res.json({ ...hit.v, online: q.all('SELECT id FROM users').filter((r) => isOnline(r.id)).length }); return; }
   const tz = int(req.query.tz ?? 0, 'tz', { min: -840, max: 840 }) * 60_000; // client UTC offset, minutes -> ms
   const n = int(req.query.days ?? 14, 'days', { min: 7, max: 30 });
   const now = Date.now();
@@ -171,11 +188,13 @@ admin.get('/stats', (req, res) => {
     `SELECT u.id, u.name, u.username, u.avatar_file, COUNT(*) n FROM messages m JOIN users u ON u.id = m.sender_id
      WHERE m.created_at >= ? GROUP BY u.id ORDER BY n DESC LIMIT 5`, week).map((r) => ({ id: r.id, name: r.name, username: r.username, avatar: r.avatar_file ? `/api/admin/files/${r.avatar_file}` : null, n: r.n }));
   const onlineUsers = q.all('SELECT id FROM users').filter((r) => isOnline(r.id)).length;
-  res.json({
+  const out = {
     days: Array.from({ length: n }, (_, i) => first + i * DAY),
     series: { messages, users, events, logins, calls },
     kinds, chat_types: chatTypes, top_users: top, online: onlineUsers,
-  });
+  };
+  memo.set(key, { at: Date.now(), v: out });
+  res.json(out);
 });
 
 admin.get('/users', (req, res) => {
@@ -1026,24 +1045,30 @@ admin.post('/backups/:name/verify', async (req, res) => {
 // Where the disk goes: by person, by kind of file, by chat. Counts and sizes only, no content.
 admin.get('/storage', (_req, res) => {
   const kindOf = (mime) => (mime.startsWith('image/') ? 'image' : mime.startsWith('video/') ? 'video' : mime.startsWith('audio/') ? 'audio' : 'file');
-  const kinds = {};
-  for (const r of q.all('SELECT mime, COUNT(*) n, COALESCE(SUM(size),0) b FROM files GROUP BY mime')) {
-    const k = kindOf(r.mime || '');
-    kinds[k] ||= { files: 0, bytes: 0 };
-    kinds[k].files += r.n; kinds[k].bytes += r.b;
-  }
-  const users = q.all(
-    `SELECT u.id, u.name, u.username, COUNT(f.id) files, COALESCE(SUM(f.size),0) bytes,
-            (SELECT COUNT(*) FROM messages m WHERE m.sender_id = u.id) messages
-     FROM users u LEFT JOIN files f ON f.owner_id = u.id AND f.chat_id IS NOT NULL
-     GROUP BY u.id HAVING bytes > 0 OR messages > 0 ORDER BY bytes DESC, messages DESC LIMIT 12`).map((r) => ({ ...r, quota: quotaFor(getUser(r.id)) }));
-  const chats = q.all(
-    `SELECT c.id, c.type, c.title, c.imported_from, COUNT(f.id) files, COALESCE(SUM(f.size),0) bytes,
-            (SELECT COUNT(*) FROM messages m WHERE m.chat_id = c.id) messages
-     FROM chats c LEFT JOIN files f ON f.chat_id = c.id GROUP BY c.id ORDER BY bytes DESC, messages DESC LIMIT 10`)
-    .map((r) => ({ id: r.id, type: r.type, title: r.title || '', bridge: r.imported_from === 'tgbridge', files: r.files, bytes: r.bytes, messages: r.messages }));
-  const bridge = q.get(`SELECT COUNT(*) files, COALESCE(SUM(f.size),0) bytes FROM files f JOIN chats c ON c.id = f.chat_id WHERE c.imported_from = 'tgbridge'`);
-  res.json({ kinds, users, chats, bridge, dedup: { ...dedupTotals(), running: dedupState.running }, total: q.get('SELECT COUNT(*) files, COALESCE(SUM(size),0) bytes FROM files') });
+  // over 600 thousand files and 3 million messages this was three seconds of the one thread: files and messages are counted once each, not per person / per chat
+  const base = cached('storage', 300_000, () => {
+    const kinds = {};
+    for (const r of q.all('SELECT mime, COUNT(*) n, COALESCE(SUM(size),0) b FROM files GROUP BY mime')) {
+      const k = kindOf(r.mime || '');
+      kinds[k] ||= { files: 0, bytes: 0 };
+      kinds[k].files += r.n; kinds[k].bytes += r.b;
+    }
+    const users = q.all(
+      `SELECT u.id, u.name, u.username, COALESCE(f.files, 0) files, COALESCE(f.bytes, 0) bytes, COALESCE(m.n, 0) messages
+       FROM users u
+       LEFT JOIN (SELECT owner_id, COUNT(*) files, SUM(size) bytes FROM files WHERE chat_id IS NOT NULL GROUP BY owner_id) f ON f.owner_id = u.id
+       LEFT JOIN (SELECT sender_id, COUNT(*) n FROM messages GROUP BY sender_id) m ON m.sender_id = u.id
+       WHERE COALESCE(f.bytes, 0) > 0 OR COALESCE(m.n, 0) > 0 ORDER BY bytes DESC, messages DESC LIMIT 12`).map((r) => ({ ...r, quota: quotaFor(getUser(r.id)) }));
+    const chats = q.all(
+      `SELECT t.id, t.type, t.title, t.imported_from, t.files, t.bytes, (SELECT COUNT(*) FROM messages m WHERE m.chat_id = t.id) messages FROM (
+         SELECT c.id, c.type, c.title, c.imported_from, COALESCE(f.files, 0) files, COALESCE(f.bytes, 0) bytes FROM chats c
+         LEFT JOIN (SELECT chat_id, COUNT(*) files, SUM(size) bytes FROM files WHERE chat_id IS NOT NULL GROUP BY chat_id) f ON f.chat_id = c.id
+         ORDER BY bytes DESC, c.last_message_at DESC LIMIT 10) t`)
+      .map((r) => ({ id: r.id, type: r.type, title: r.title || '', bridge: r.imported_from === 'tgbridge', files: r.files, bytes: r.bytes, messages: r.messages }));
+    const bridge = q.get(`SELECT COUNT(*) files, COALESCE(SUM(f.size),0) bytes FROM files f JOIN chats c ON c.id = f.chat_id WHERE c.imported_from = 'tgbridge'`);
+    return { kinds, users, chats, bridge, total: q.get('SELECT COUNT(*) files, COALESCE(SUM(size),0) bytes FROM files') };
+  });
+  res.json({ ...base, dedup: { ...dedupTotals(), running: dedupState.running } });
 });
 
 admin.post('/backups', async (req, res) => {

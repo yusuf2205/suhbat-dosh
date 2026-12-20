@@ -65,7 +65,7 @@ test('only the main administrator appoints; a new administrator starts with noth
 
 test('each right opens exactly its part', async () => {
   const opens = {
-    overview: ['/overview'], users_view: ['/users', `/users/${u1.id}`], chats_read: ['/chats', `/chats/${chat}`, `/chats/${chat}/messages`, `/chats/${chat}/stats`],
+    overview: ['/overview'], users_view: ['/users', `/users/${u1.id}`], chats_read: ['/chats', `/chats/${chat}`, `/chats/${chat}/messages`, `/chats/${chat}/stats`, '/chats/people', `/chats/of/${u1.id}`, `/chats/${chat}/hits?q=abc`],
     journal: ['/audit'], access: ['/settings', '/invites'], bridge: ['/bridge'], server: ['/system', '/backups', '/integrity'], quality: ['/call-quality'], reports: ['/reports'], chats_export: ['/exports'],
   };
   const everything = Object.values(opens).flat();

@@ -30,6 +30,7 @@ const RULES = [
   ['GET', /^\/users\/\d+\/purge$/, 'users_delete'],
   ['GET', /^\/chats$/, 'chats_read'],
   ['GET', /^\/chats\/\d+(\/(messages|stats|find))?$/, 'chats_read'],
+  ['GET', /^\/chats\/(people|of\/\d+|\d+\/hits)$/, 'chats_read'],   // the people view, the chats of one person, the search inside a chat
   ['GET', /^\/search$/, 'chats_read'],
   ['GET', /^\/files\/[^/]+$/, 'chats_read'],
   ['POST', /^\/messages\/\d+\/mark$/, 'chats_read'],
