@@ -1,6 +1,6 @@
 // Suhbat-dosh desktop shell. The UI and all business logic live on the user's own server (same web client),
 // so there is nothing to duplicate here: this process only remembers the server address and hosts a window.
-const { app, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, nativeImage, net, session, shell , systemPreferences } = require('electron');
+const { app, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, nativeImage, net, powerSaveBlocker, session, shell , systemPreferences } = require('electron');
 const os = require('node:os');
 const { autoUpdater } = require('electron-updater');
 const fs = require('node:fs');
@@ -121,6 +121,18 @@ async function checkUpdatesNow() {
   refreshTray();
 }
 
+// the walkie-talkie in the background: the page stays in the air with its window put away; the computer is not let to sleep meanwhile
+const ptt = { on: false, title: '', blocker: null };
+ipcMain.handle('suhbat:ptt-bg', (_e, on, title) => {
+  ptt.on = !!on; ptt.title = String(title || '').slice(0, 60);
+  try {
+    if (ptt.on && ptt.blocker === null) ptt.blocker = powerSaveBlocker.start('prevent-app-suspension');
+    if (!ptt.on && ptt.blocker !== null) { powerSaveBlocker.stop(ptt.blocker); ptt.blocker = null; }
+  } catch { /* the computer may sleep */ }
+  refreshTray();
+  return ptt.on;
+});
+
 function trayMenu() {
   const cfg = readConfig();
   const dnd = shellState.dndUntil > Date.now();
@@ -128,6 +140,7 @@ function trayMenu() {
   return Menu.buildFromTemplate([
     { label: u ? `Непрочитанных: ${u}` : 'Нет непрочитанных', click: showWindow },
     { label: 'Открыть Suhbat-dosh', click: showWindow },
+    ...(ptt.on ? [{ label: `Рация включена${ptt.title ? ': ' + ptt.title : ''} — выключить`, click: () => win?.webContents.send('suhbat:ptt-stop') }] : []),
     { type: 'separator' },
     { label: 'Избранное', click: () => goTo('saved') },
     { label: 'Новое сообщение', click: () => goTo('new') },
@@ -161,7 +174,7 @@ function trayMenu() {
 function refreshTray() {
   if (!tray) return;
   tray.setContextMenu(trayMenu());
-  tray.setToolTip(shellState.unread ? `Suhbat-dosh · непрочитанных: ${shellState.unread}` : 'Suhbat-dosh');
+  tray.setToolTip((shellState.unread ? `Suhbat-dosh · непрочитанных: ${shellState.unread}` : 'Suhbat-dosh') + (ptt.on ? ' · рация включена' : ''));
 }
 
 ipcMain.handle('suhbat:state', (_e, s) => {

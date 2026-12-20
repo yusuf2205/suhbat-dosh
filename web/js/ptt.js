@@ -40,13 +40,23 @@ export function openPttAny() {
 
 // The window may be put away while the walkie-talkie goes on (the Android app, "background" switch on): one session at a time.
 let session = null;
-const native = () => (typeof window !== 'undefined' ? window.SuhbatNative : null);
-const canBackground = () => typeof native()?.pttBackground === 'function';
+// the Android app (SuhbatNative) or the desktop app (suhbatShell) keeps the program awake while the window is put away
+const shellBg = () => {
+  if (typeof window === 'undefined') return null;
+  if (typeof window.SuhbatNative?.pttBackground === 'function') return (on, title) => window.SuhbatNative.pttBackground(on, title);
+  if (typeof window.suhbatShell?.pttBackground === 'function') return (on, title) => window.suhbatShell.pttBackground(on, title);
+  return null;
+};
+const canBackground = () => !!shellBg();
+// the tray menu of the desktop app: "Switch off"
+let stopWired = false;
+const wireStop = () => { if (stopWired) return; stopWired = true; try { window.suhbatShell?.onPttStop?.(() => window.__pttStop?.()); } catch { /* not in the app */ } };
 
 export function openPtt(first) {
   if (session) { session.show(first); return session.win; }
   let chatId = first.id;
   let win = null; let away = false;
+  wireStop();
   let ctx = null; let stream = null; let analyser = null;
   let rec = null; let seq = 0; let sending = Promise.resolve();
   let mode = 'idle';                  // idle | tx | rx
@@ -324,8 +334,8 @@ export function openPtt(first) {
     h('aside', { class: 'ptt-right' }, h('div', { class: 'row section-title' }, h('span', { class: 'grow' }, t('ptt.feed')), feedCount), feedBox));
 
   // the notification that keeps the app awake while the window is away
-  const bgOn = () => { try { native().pttBackground(true, chatTitle(S.chats.get(chatId) || first)); } catch { /* not in the app */ } document.body.dataset.pttBg = '1'; };
-  const bgOff = () => { try { native()?.pttBackground?.(false, ''); } catch { /* not in the app */ } delete document.body.dataset.pttBg; };
+  const bgOn = () => { try { shellBg()?.(true, chatTitle(S.chats.get(chatId) || first)); } catch { /* not in the app */ } document.body.dataset.pttBg = '1'; };
+  const bgOff = () => { try { shellBg()?.(false, ''); } catch { /* not in the app */ } delete document.body.dataset.pttBg; };
 
   // everything is let go: left the air, the position and the microphone released
   const stop = () => {

@@ -22,5 +22,8 @@ contextBridge.exposeInMainWorld('suhbatShell', {
   onGo: (cb) => ipcRenderer.on('suhbat:go', (_e, where) => cb(where)),
   onDnd: (cb) => ipcRenderer.on('suhbat:dnd', (_e, until) => cb(until)),
   onOpenChat: (cb) => ipcRenderer.on('suhbat:open-chat', (_e, id) => cb(id)),
+  // the walkie-talkie goes on with its window put away: keep the computer awake, a line in the tray menu switches it off
+  pttBackground: (on, title) => ipcRenderer.invoke('suhbat:ptt-bg', !!on, String(title || '')),
+  onPttStop: (cb) => ipcRenderer.on('suhbat:ptt-stop', () => cb()),
   onUpdate: (cb) => ipcRenderer.on('suhbat:update', (_e, s) => cb(s)),
 });

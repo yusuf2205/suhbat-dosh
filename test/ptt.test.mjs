@@ -212,3 +212,25 @@ test('background mode: closing the window keeps the person in the air, a notific
     assert.ok(!lastAir().includes(cid), 'after "switch off" the person left the air');
   } finally { await browser.close(); }
 });
+
+test('background mode in the desktop app: the tray line "switch off" lets everything go', { skip: !(browserPath && chromium), timeout: 90_000 }, async () => {
+  const browser = await chromium.launch({ executablePath: browserPath, args: ['--no-sandbox', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
+  try {
+    const ctx = await browser.newContext({ viewport: { width: 900, height: 800 }, permissions: ['microphone', 'geolocation'], geolocation: { latitude: 41.3, longitude: 69.24 } });
+    await ctx.addCookies(cookiesOf(users.b.cookie));
+    await ctx.addInitScript(() => { window.__nat = []; window.suhbatShell = { pttBackground: async (on, title) => { window.__nat.push([on, title]); return on; }, onPttStop: (cb) => { window.__trayStop = cb; } }; });
+    const page = await ctx.newPage();
+    page.on('pageerror', (e) => { throw e; });
+    await page.goto(BASE + '/');
+    await page.waitForSelector('.chatlist .ci');
+    await page.click('.side-head2 .ptt-head');
+    await page.waitForSelector('.modal.ptt .ptt-togs', { timeout: 8000 });
+    assert.equal(await page.locator('.modal.ptt .ptt-togs label').count(), 4, 'the background switch is offered');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.modal.ptt', { state: 'detached', timeout: 5000 });
+    assert.equal((await page.evaluate(() => window.__nat)).at(-1)[0], true, 'the shell was told to stay awake');
+    await page.evaluate(() => window.__trayStop());           // the tray menu line
+    await page.waitForFunction(() => window.__nat.at(-1)[0] === false, null, { timeout: 5000 });
+    assert.equal(await page.evaluate(() => document.body.dataset.pttBg), undefined);
+  } finally { await browser.close(); }
+});
