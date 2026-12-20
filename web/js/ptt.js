@@ -100,8 +100,8 @@ export function openPtt(first) {
       const a = air[c.id];
       return h('button', { class: `ptt-chan${c.id === chatId ? ' on' : ''}`, type: 'button', onclick: () => switchTo(c.id) },
         h('b', { class: 'ellipsis' }, chatTitle(c)),
-        h('span', { class: 'muted' }, a ? `${a.n} ${t('ptt.in_air_short')}${a.speaker ? ` · ${a.speaker}` : ''}` : t('ptt.quiet')),
-        h('i', { class: a ? 'dot live' : 'dot' }));
+        a ? h('span', { class: 'muted' }, `${a.n} ${t('ptt.in_air_short')}${a.speaker ? ` · ${a.speaker}` : ''}`) : null,
+        a ? h('i', { class: 'dot live' }) : null);
     }));
     chanSel.replaceChildren(...list.map((c) => h('option', { value: c.id }, chatTitle(c))));
     chanSel.value = String(chatId);
@@ -155,7 +155,7 @@ export function openPtt(first) {
   const paintClip = () => {
     if (!cp) return;
     const a = cp.audio;
-    if (cp.btn) cp.btn.textContent = `${a.paused ? '\u25B6' : '\u23F8'} ${a.paused ? t('ptt.listen') : t('ptt.pause')}`;
+    if (cp.btn) { cp.btn.textContent = a.paused ? '\u25B6' : '\u23F8'; cp.btn.setAttribute('aria-label', a.paused ? t('ptt.listen') : t('ptt.pause')); }
     if (cp.fill) cp.fill.style.width = a.duration ? `${Math.min(100, (a.currentTime / a.duration) * 100)}%` : '0%';
   };
   const toggleClip = async (m) => {
@@ -174,14 +174,15 @@ export function openPtt(first) {
     feedBox.replaceChildren(...(feed.length ? feed.map((m) => {
       const who = S.users.get(m.sender_id)?.name || '';
       const tr = m.transcript?.status === 'done' ? m.transcript.text : '';
-      const btn = h('button', { class: 'btn secondary small', type: 'button', onclick: () => toggleClip(m) }, `\u25B6 ${t('ptt.listen')}`);
+      const btn = h('button', { class: 'ptt-play', type: 'button', 'aria-label': t('ptt.listen'), title: t('ptt.listen'), onclick: () => toggleClip(m) }, '\u25B6');
       const fill = h('i');
-      if (cp?.id === m.id) { cp.btn = btn; cp.fill = fill; queueMicrotask(paintClip); }
+      const mine = cp?.id === m.id;
+      if (mine) { cp.btn = btn; cp.fill = fill; queueMicrotask(paintClip); }
       return h('div', { class: 'ptt-clip' },
-        h('div', { class: 'row' }, h('b', { class: 'grow' }, who), h('span', { class: 'muted' }, `${fmtTime(m.created_at)} \u2022 ${m.duration || '?'} ${t('ptt.sec')}`)),
-        h('div', null, tr ? `\u00ab${tr}\u00bb` : h('span', { class: 'muted' }, m.transcript?.status === 'error' ? '' : t('ptt.wait_text'))),
-        h('div', { class: 'ptt-prog' }, fill),
-        btn);
+        h('div', { class: 'ptt-clip-row' }, btn,
+          h('div', { class: 'grow' }, h('b', { class: 'ellipsis' }, who), h('small', { class: 'muted' }, `${fmtTime(m.created_at)} \u2022 ${m.duration || '?'} ${t('ptt.sec')}`))),
+        tr ? h('div', { class: 'ptt-clip-text' }, `\u00ab${tr}\u00bb`) : null,
+        mine ? h('div', { class: 'ptt-prog' }, fill) : null);
     }) : [h('p', { class: 'muted' }, t('ptt.no_clips'))]));
   };
   const loadFeed = async () => {
@@ -370,9 +371,11 @@ export function openPtt(first) {
       chanSel, title, people,
       h('div', { class: 'row ptt-range' }, h('label', { class: 'grow' }, t('ptt.range')), range), geoNote,
       pill, canvas, btn, hear,
-      h('div', { class: 'ptt-togs' }, roger.el, hands.el, noise.el, ...(canBackground() ? [bg.el] : [])),
-      h('p', { class: 'muted ptt-note' }, t('ptt.hint')),
-      ...(window.SuhbatNative?.pttBackground ? [h('p', { class: 'muted ptt-note' }, t('ptt.headset'))] : [])),
+      h('div', { class: 'ptt-togs' }, hands.el, ...(canBackground() ? [bg.el] : [])),
+      h('details', { class: 'ptt-more' }, h('summary', null, t('ptt.more')),
+        h('div', { class: 'ptt-togs' }, roger.el, noise.el),
+        h('p', { class: 'muted ptt-note' }, t('ptt.hint')),
+        ...(window.SuhbatNative?.pttBackground ? [h('p', { class: 'muted ptt-note' }, t('ptt.headset'))] : []))),
     h('aside', { class: 'ptt-right' }, h('div', { class: 'row section-title' }, h('span', { class: 'grow' }, t('ptt.feed')), feedCount), feedBox));
 
   // the notification that keeps the app awake while the window is away

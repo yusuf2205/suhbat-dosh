@@ -3,7 +3,7 @@
 // brings a new copy of this file (the build id below changes), which first fetches all of that build and only then takes over.
 const BUILD = '/?v=1'.split('?v=')[1];
 const CACHE = `suhbat-shell-v203-${BUILD}`;
-const SHELL = ['/', '/styles.css?v=30', '/splash.css?v=3', '/design2.css?v=27', '/js/main.js?v=9', '/icon.svg?v=2', '/manifest.webmanifest'];
+const SHELL = ['/', '/styles.css?v=30', '/splash.css?v=3', '/design2.css?v=28', '/js/main.js?v=9', '/icon.svg?v=2', '/manifest.webmanifest'];
 
 /** All of this build into the cache; the start page goes in last, so that it is never there without the rest. */
 async function fill() {
