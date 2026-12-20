@@ -128,6 +128,13 @@ export function openPtt(first) {
     pill.textContent = m === 'rx' ? `${t('ptt.rx')}: ${name}` : m === 'tx' ? `${t('ptt.you_onair')} \u2022 00:00` : t('ptt.free');
     if (m !== 'tx') hear.textContent = '';
   };
+  // the level meter: connected to a silent output, so the browser always feeds it (an analyser with no output may stay empty)
+  const meter = (source) => {
+    const an = ctx.createAnalyser(); an.fftSize = 64; an.smoothingTimeConstant = 0.55;
+    const mute = ctx.createGain(); mute.gain.value = 0;
+    source.connect(an); an.connect(mute); mute.connect(ctx.destination);
+    return an;
+  };
   const wave = () => {
     raf = requestAnimationFrame(wave);
     const g = canvas.getContext('2d'); const { width: w, height: hh } = canvas;
@@ -137,21 +144,44 @@ export function openPtt(first) {
       const d = new Uint8Array(analyser.frequencyBinCount); analyser.getByteFrequencyData(d);
       g.fillStyle = mode === 'tx' ? '#ef4444' : '#3b82f6';
       const bw = w / d.length;
-      d.forEach((v, i) => { const bh = Math.max(3, (v / 255) * hh); g.fillRect(i * bw + 1, (hh - bh) / 2, Math.max(1, bw - 3), bh); });
+      d.forEach((v, i) => { const bh = Math.max(3, Math.pow(v / 255, 0.65) * hh); g.fillRect(i * bw + 1, (hh - bh) / 2, Math.max(1, bw - 3), bh); });
     } else {
       g.fillStyle = cs.getPropertyValue('--muted') || '#888';
       for (let x = 6; x < w; x += 12) { g.beginPath(); g.arc(x, hh / 2, 2, 0, 7); g.fill(); }
     }
+  };
+  // a recorded transmission plays right in the window (the top bar of the app is not used here: it would cover the window)
+  let cp = null;   // { id, audio, btn, fill }
+  const paintClip = () => {
+    if (!cp) return;
+    const a = cp.audio;
+    if (cp.btn) cp.btn.textContent = `${a.paused ? '\u25B6' : '\u23F8'} ${a.paused ? t('ptt.listen') : t('ptt.pause')}`;
+    if (cp.fill) cp.fill.style.width = a.duration ? `${Math.min(100, (a.currentTime / a.duration) * 100)}%` : '0%';
+  };
+  const toggleClip = async (m) => {
+    if (cp?.id === m.id) { if (cp.audio.paused) cp.audio.play().catch(() => {}); else cp.audio.pause(); return; }
+    cp?.audio.pause();
+    try { (await import('./voice.js')).closePlayer(); } catch { /* the chat player was not open */ }
+    const a = new Audio(m.file.url);
+    cp = { id: m.id, audio: a, btn: null, fill: null };
+    for (const ev of ['play', 'pause', 'timeupdate', 'loadedmetadata']) a.addEventListener(ev, paintClip);
+    a.addEventListener('ended', () => { a.currentTime = 0; paintClip(); });
+    a.play().catch(() => {});
+    drawFeed();
   };
   const drawFeed = () => {
     feedCount.textContent = `${t('ptt.clips')}: ${feed.length}`;
     feedBox.replaceChildren(...(feed.length ? feed.map((m) => {
       const who = S.users.get(m.sender_id)?.name || '';
       const tr = m.transcript?.status === 'done' ? m.transcript.text : '';
+      const btn = h('button', { class: 'btn secondary small', type: 'button', onclick: () => toggleClip(m) }, `\u25B6 ${t('ptt.listen')}`);
+      const fill = h('i');
+      if (cp?.id === m.id) { cp.btn = btn; cp.fill = fill; queueMicrotask(paintClip); }
       return h('div', { class: 'ptt-clip' },
         h('div', { class: 'row' }, h('b', { class: 'grow' }, who), h('span', { class: 'muted' }, `${fmtTime(m.created_at)} \u2022 ${m.duration || '?'} ${t('ptt.sec')}`)),
         h('div', null, tr ? `\u00ab${tr}\u00bb` : h('span', { class: 'muted' }, m.transcript?.status === 'error' ? '' : t('ptt.wait_text'))),
-        h('button', { class: 'btn secondary small', type: 'button', onclick: async () => (await import('./voice.js')).toggleMessage(m) }, `\u25B6 ${t('ptt.listen')}`));
+        h('div', { class: 'ptt-prog' }, fill),
+        btn);
     }) : [h('p', { class: 'muted' }, t('ptt.no_clips'))]));
   };
   const loadFeed = async () => {
@@ -210,8 +240,8 @@ export function openPtt(first) {
     try {   // the wave of the voice that comes in
       ctx ||= new (window.AudioContext || window.webkitAudioContext)();
       const src = ctx.createMediaElementSource(rx.audio);
-      analyser = ctx.createAnalyser(); analyser.fftSize = 64;
-      src.connect(analyser); analyser.connect(ctx.destination);
+      analyser = meter(src);
+      src.connect(ctx.destination);
     } catch { /* the sound still plays */ }
     rx.audio.play().catch(() => {});
   };
@@ -234,10 +264,10 @@ export function openPtt(first) {
   const press = async () => {
     if (closed || mode !== 'idle') { if (mode === 'rx' && ctx) tone(ctx, [320, 260], 0.08); return; }
     ctx ||= new (window.AudioContext || window.webkitAudioContext)();
-    if (ctx.state === 'suspended') ctx.resume();
+    if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
     if (!(await mic())) return;
     if (mode !== 'idle' || closed) return;
-    try { analyser = ctx.createAnalyser(); analyser.fftSize = 64; ctx.createMediaStreamSource(stream).connect(analyser); } catch { analyser = null; }
+    try { analyser = meter(ctx.createMediaStreamSource(stream)); } catch { analyser = null; }
     wsSend({ type: 'ptt.talk', chat_id: chatId, range: Number(range.value) });
     if (roger.cb.checked) tone(ctx, [880], 0.05);
     navigator.vibrate?.(25);
@@ -345,6 +375,7 @@ export function openPtt(first) {
     if (rec && rec.state !== 'inactive') { rec.onstop = null; rec.stop(); }
     wsSend({ type: 'ptt.leave', chat_id: chatId });
     stopRx(false);
+    cp?.audio.pause();
     stream?.getTracks().forEach((x) => x.stop());
     document.removeEventListener('keydown', keyDown);
     document.removeEventListener('keyup', keyUp);

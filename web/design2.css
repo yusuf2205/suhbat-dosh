@@ -482,3 +482,11 @@ html.compact-ui .app .bottomnav button[aria-current='true'] .nb-label { display:
 
 /* the walkie-talkie goes on with its window put away (background mode of the Android app) */
 body[data-ptt-bg] .ptt-head, body[data-ptt-bg] .ptt-start { color: var(--ok) !important; }
+.ptt-prog { height: 4px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.ptt-prog i { display: block; height: 100%; width: 0; background: var(--brand); transition: width .2s linear; }
+
+/* the "Update" button of the side panel: a new version is ready (like in Telegram) */
+.rail-update { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 0 0 6px; padding: 10px 8px; border: 0; border-radius: 16px; cursor: pointer; font: inherit; font-weight: 800; font-size: .9rem; background: linear-gradient(135deg, var(--yel-2, #ffd84d), var(--yel, #fbc700)); color: #1b1b1b; box-shadow: 0 6px 16px rgba(251, 199, 0, .35); animation: rise .25s both; }
+.rail-update:hover { filter: brightness(1.05); }
+.rail-update-text { display: none; }
+.rail.wide .rail-update-text { display: inline; }

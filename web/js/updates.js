@@ -29,6 +29,15 @@ const bridge = window.suhbatShell;                                          // p
 
 let banner = null;
 let pendingReload = false;
+
+// An update that waits for one press: the "Update" button in the side panel (like Telegram's). { text, run } or null.
+let pending = null;
+export const getPendingUpdate = () => pending;
+function setPending(p) {
+  if (pending && p && pending.text === p.text) return;
+  pending = p;
+  document.dispatchEvent(new CustomEvent('suhbat:update-pending'));
+}
 // the build this code came from (the server writes it into every address of a module)
 const RUNNING = /^[a-f0-9]{12}$/.exec(document.querySelector('meta[name="suhbat-build"]')?.content || '')?.[0] || null;   // the build of the page that started this code (the page names it; a module's address no longer does)
 let newest = '';
@@ -95,7 +104,7 @@ export async function checkForUpdate({ build, silent = false } = {}) {
   const serverBuild = build || info.build;
   if (!S.build) S.build = RUNNING || serverBuild;
   const webNew = serverBuild !== S.build;
-  if (webNew) newest = serverBuild;
+  if (webNew) { newest = serverBuild; if (!pendingReload) setPending({ text: serverBuild, run: applyWebUpdate }); }
 
   const key = shell === 'mobile' ? 'android' : 'windows';
   const remote = info.apps?.[key];
@@ -127,6 +136,7 @@ function autoDownload(remote) {
     const s = nativeState();
     if (s.state === 'ready') {
       clearInterval(timer); // Android installs it by itself when the app is in the background
+      setPending({ text: `apk ${s.version || remote.version}`, run: () => nat.installUpdate() });
     } else if (s.state === 'error' || s.state === 'idle') {
       clearInterval(timer);
       autoStarted = '';
@@ -157,7 +167,10 @@ export function initUpdates() {
         offered = e.version;
         showBanner(t('update.desktop_ready', { v: e.version }), t('update.restart'), () => bridge.installUpdate());
       }
+      if (e?.state === 'downloaded') setPending({ text: `desktop ${e.version}`, run: () => bridge.installUpdate() });
     });
+    // an update that was downloaded earlier (the app was running a long time): the button is there from the start
+    setTimeout(() => { Promise.resolve(bridge.checkUpdate?.()).then((r) => { if (r?.state === 'downloaded') setPending({ text: `desktop ${r.version}`, run: () => bridge.installUpdate() }); }).catch(() => {}); }, 20_000);
   }
 }
 

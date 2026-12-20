@@ -152,7 +152,14 @@ test('the window: one holds the button, the other sees who speaks and hears the 
     await b.waitForFunction(() => /ПРИЁМ|QABUL/.test(document.querySelector('.modal.ptt .ptt-pill')?.textContent || ''), null, { timeout: 8000 });
     assert.match(await b.locator('.modal.ptt .ptt-pill').innerText(), /A/);
     assert.match(await a.locator('.modal.ptt .ptt-pill').innerText(), /ЭФИРЕ|EFIRDASIZ/);
-    await a.waitForTimeout(1500);
+    // the equalizer moves with the voice: some bar is taller than the resting dash
+    let tall = 0;
+    for (let i = 0; i < 24 && !tall; i++) {
+      tall = await a.evaluate(() => { const c = document.querySelector('.modal.ptt canvas'); const g = c.getContext('2d'); const w = c.width; const h = c.height; let n = 0; const top = g.getImageData(0, 0, w, Math.floor(h / 2) - 4).data; for (let k = 3; k < top.length; k += 4) if (top[k] > 0) n++; return n; });
+      if (!tall) await a.waitForTimeout(100);
+    }
+    assert.ok(tall > 0, 'the equalizer shows the voice');
+    await a.waitForTimeout(1000);
     if (process.env.PTT_SHOT) { await a.setViewportSize({ width: 1300, height: 800 }); await a.waitForTimeout(300); await a.screenshot({ path: process.env.PTT_SHOT + '-a.png' }); await b.screenshot({ path: process.env.PTT_SHOT + '-b.png' }); await b.setViewportSize({ width: 340, height: 720 }); await b.waitForTimeout(300); await b.screenshot({ path: process.env.PTT_SHOT + '-b-narrow.png' }); }
     await a.mouse.up();
     await b.waitForFunction(() => /СВОБОДЕН|BO‘SH/.test(document.querySelector('.modal.ptt .ptt-pill')?.textContent || ''), null, { timeout: 8000 });
@@ -232,5 +239,30 @@ test('background mode in the desktop app: the tray line "switch off" lets everyt
     await page.evaluate(() => window.__trayStop());           // the tray menu line
     await page.waitForFunction(() => window.__nat.at(-1)[0] === false, null, { timeout: 5000 });
     assert.equal(await page.evaluate(() => document.body.dataset.pttBg), undefined);
+  } finally { await browser.close(); }
+});
+
+test('a transmission of the feed plays inside the window (no bar of the app over it); a new version shows the "Update" button in the side panel', { skip: !(browserPath && chromium), timeout: 90_000 }, async () => {
+  const browser = await chromium.launch({ executablePath: browserPath, args: ['--no-sandbox', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
+  try {
+    const ctx = await browser.newContext({ viewport: { width: 1300, height: 800 }, permissions: ['microphone', 'geolocation'], geolocation: { latitude: 41.3, longitude: 69.24 } });
+    await ctx.addCookies(cookiesOf(users.a.cookie));
+    const page = await ctx.newPage();
+    page.on('pageerror', (e) => { throw e; });
+    await page.goto(BASE + '/');
+    await page.waitForSelector('.chatlist .ci');
+    assert.equal(await page.locator('.rail-update').count(), 0, 'no update, no button');
+    // the server now reports another build of the interface
+    await page.route('**/api/version', async (route) => { const r = await route.fetch(); const j = await r.json(); await route.fulfill({ response: r, json: { ...j, build: 'deadbeef0001' } }); });
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await page.waitForSelector('.rail-update', { timeout: 8000 });
+    // the feed
+    await page.click('.side-head2 .ptt-head');
+    await page.click('.modal.ptt .ptt-chan:has-text("Дорога")');
+    await page.waitForSelector('.modal.ptt .ptt-clip button', { timeout: 8000 });
+    await page.click('.modal.ptt .ptt-clip button');
+    await page.waitForTimeout(500);
+    assert.equal(await page.locator('.gplayer').count(), 0, 'the top bar of the app does not cover the window');
+    assert.equal(await page.locator('.modal.ptt .ptt-prog').count() > 0, true, 'the clip has its own progress line');
   } finally { await browser.close(); }
 });

@@ -6,6 +6,7 @@ import { api } from './net.js';
 import { icon } from './icons.js';
 import { avatar, toast, modal } from './ui.js';
 import { openSettings } from './dialogs.js';
+import { getPendingUpdate } from './updates.js';
 import { openCalendar } from './events.js';
 import { openNearby } from './nearby.js';
 import { openScanner } from './scanner.js';
@@ -44,6 +45,7 @@ export function mount(node) {
     on('tasks', render);
     on('gcalls', render);
     on('focus', render);
+    document.addEventListener('suhbat:update-pending', render);   // a new version is ready: the "Update" button
     if (featureOn('tasks')) refreshTaskCount();
     loadAwaits();
   }
@@ -134,6 +136,7 @@ function render() {
       ...pinned.map((x) => item(x.id, x.ico, x.label, { onclick: x.onclick, active: x.active, dot: x.dot })),
       h('div', { class: 'rail-sep', role: 'separator' }),
       item('more', 'apps', t('nav.more'), { onclick: openMore, dot: tools().some((x) => x.dot && !pins().includes(x.id)) })),
+    getPendingUpdate() ? h('button', { class: 'rail-update', type: 'button', title: t('update.update'), 'aria-label': t('update.update'), onclick: () => getPendingUpdate()?.run() }, icon('download', 20), h('span', { class: 'rail-update-text' }, t('update.update'))) : null,
     h('button', { class: 'rail-me', type: 'button', 'aria-label': S.me?.name || t('nav.settings'), onclick: openSettings },
       avatar({ ...S.me, online: true }, ''),
       h('span', { class: 'rail-me-text' }, h('b', null, S.me?.name || ''), h('small', null, S.me?.username ? `@${S.me.username}` : ''))),
