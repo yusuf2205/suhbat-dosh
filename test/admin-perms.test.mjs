@@ -93,9 +93,34 @@ test('an action needs its own right, not only the sight of the page', async () =
   assert.equal((await call(helper.cookie, 'POST', `/api/admin/users/${u3.id}/ban`, { banned: true })).status, 403);
   assert.equal((await call(helper.cookie, 'POST', `/api/admin/users/${u3.id}/logout`, {})).status, 403);
   assert.equal((await call(helper.cookie, 'DELETE', `/api/admin/users/${u3.id}`, { confirm: 'DELETE' })).status, 403);
+  // every action by its own right: ending sessions, blocking, the storage limit
   await setPerms(owner, helper.id, ['users_manage']);
+  assert.equal((await call(helper.cookie, 'POST', `/api/admin/users/${u3.id}/logout`, {})).status, 200);
+  assert.equal((await call(helper.cookie, 'POST', `/api/admin/users/${u3.id}/ban`, { banned: true })).status, 403, 'blocking is its own right');
+  assert.equal((await call(helper.cookie, 'PUT', `/api/admin/users/${u3.id}/quota`, { mb: 5 })).status, 403, 'so is the limit');
+  await setPerms(owner, helper.id, ['users_block']);
   assert.equal((await call(helper.cookie, 'POST', `/api/admin/users/${u3.id}/ban`, { banned: true })).status, 200);
   assert.equal((await call(helper.cookie, 'POST', `/api/admin/users/${u3.id}/ban`, { banned: false })).status, 200);
+  assert.equal((await call(helper.cookie, 'POST', `/api/admin/users/${u3.id}/logout`, {})).status, 403);
+  assert.equal((await call(helper.cookie, 'PUT', `/api/admin/users/${u3.id}/quota`, { mb: 5 })).status, 403);
+  await setPerms(owner, helper.id, ['users_quota']);
+  assert.equal((await call(helper.cookie, 'PUT', `/api/admin/users/${u3.id}/quota`, { mb: 5 })).status, 200);
+  assert.equal((await call(helper.cookie, 'POST', `/api/admin/users/${u3.id}/ban`, { banned: true })).status, 403);
+  // the announcement and the versions of the app: each by its own right
+  await setPerms(owner, helper.id, ['maintenance']);
+  assert.equal((await call(helper.cookie, 'GET', '/api/admin/maintenance')).status, 200);
+  assert.equal((await call(helper.cookie, 'GET', '/api/admin/app-versions')).status, 403);
+  await setPerms(owner, helper.id, ['app_versions']);
+  assert.equal((await call(helper.cookie, 'GET', '/api/admin/app-versions')).status, 200);
+  assert.equal((await call(helper.cookie, 'GET', '/api/admin/maintenance')).status, 403);
+  // the trash: seeing it is one thing, putting back and erasing another (and it is not the right to export)
+  await setPerms(owner, helper.id, ['chats_read']);
+  assert.equal((await call(helper.cookie, 'GET', '/api/admin/trash')).status, 200);
+  assert.equal((await call(helper.cookie, 'POST', '/api/admin/trash/999999/restore')).status, 403);
+  await setPerms(owner, helper.id, ['trash']);
+  assert.equal((await call(helper.cookie, 'POST', '/api/admin/trash/999999/restore')).status, 404, 'allowed, only there is nothing with this number');
+  assert.equal((await call(helper.cookie, 'GET', '/api/admin/exports')).status, 403);
+  await setPerms(owner, helper.id, ['users_view']);
   assert.equal((await call(helper.cookie, 'DELETE', `/api/admin/users/${u3.id}`, { confirm: 'DELETE' })).status, 403);
 });
 

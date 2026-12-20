@@ -500,12 +500,12 @@ async function viewUsers() {
       h('div', { class: 'ud-pills' }, u.online ? h('span', { class: 'pill ok' }, 'в сети') : h('span', { class: 'pill' }, `был(а) ${fmtShort(u.last_seen)}`), u.is_admin ? h('span', { class: 'pill ok' }, 'админ') : null, u.banned ? h('span', { class: 'pill warn' }, 'заблокирован') : null),
       h('div', { class: 'pp-stats' }, stat(u.messages, 'сообщений'), stat(u.chats, 'чатов'), stat(u.sessions, 'сессий')),
       h('div', { class: 'pp-f' }, h('span', null, `Хранилище: ${fmtBytes(u.storage || 0)}${u.quota ? ` из ${fmtBytes(u.quota)}` : u.is_admin ? ' (админ без лимита)' : ''}`), bar,
-        may('users_manage') ? h('div', { class: 'toolbar' }, qIn, h('button', { class: 'btn small', type: 'button', onclick: () => act(() => send('PUT', `/api/admin/users/${u.id}/quota`, { mb: qIn.value === '' ? null : Number(qIn.value) })) }, 'Сохранить')) : null),
+        may('users_quota') ? h('div', { class: 'toolbar' }, qIn, h('button', { class: 'btn small', type: 'button', onclick: () => act(() => send('PUT', `/api/admin/users/${u.id}/quota`, { mb: qIn.value === '' ? null : Number(qIn.value) })) }, 'Сохранить')) : null),
       h('div', { class: 'pp-acts' },
         h('button', { class: 'btn', type: 'button', onclick: () => openUser(u.id) }, 'Открыть полностью'),
         !may('journal') ? null : h('button', { class: 'btn secondary', type: 'button', onclick: () => { state.preset = { actor: u.id }; setTab('journal'); } }, 'Журнал'),
         !may('users_manage') ? null : h('button', { class: 'btn secondary', type: 'button', onclick: async () => { if (!(await askConfirm('Завершить все сессии пользователя?'))) return; act(() => send('POST', `/api/admin/users/${u.id}/logout`)); } }, 'Завершить сессии'),
-        !may('users_manage') || u.is_admin ? null : u.banned
+        !may('users_block') || u.is_admin ? null : u.banned
           ? h('button', { class: 'btn secondary', type: 'button', onclick: () => act(() => send('POST', `/api/admin/users/${u.id}/ban`, { banned: false })) }, 'Разблокировать')
           : h('button', { class: 'btn danger-o', type: 'button', onclick: async () => {
             const reason = await askText('Заблокировать аккаунт? Все сессии будут завершены.', 'Причина (необязательно)', 'Заблокировать');
@@ -759,7 +759,7 @@ async function showUser(id) {
       }, 'Пароль даёт только администратор'),
       u.is_bot || !state.owner ? null : act('shield', u.is_admin ? 'Снять админа' : 'Сделать админом', 'secondary', run(u.is_admin ? 'Снять права администратора?' : 'Выдать права администратора?', () => send('POST', `/api/admin/users/${id}/admin`, { is_admin: !u.is_admin }))),
       h('span', { class: 'ud-sp' }),
-      !may('users_manage') ? null : u.banned_at
+      !may('users_block') ? null : u.banned_at
         ? act('block', 'Разблокировать', '', run(null, () => send('POST', `/api/admin/users/${id}/ban`, { banned: false })))
         : act('block', 'Заблокировать', 'danger-o', async () => {
           const reason = await askText('Заблокировать аккаунт? Все сессии будут завершены.', 'Причина (необязательно)', 'Заблокировать');
@@ -1521,7 +1521,7 @@ async function openChatSummary(id, title, onAuthor) {
 
 /** A deleted message that is still kept can be put back: a button for the lists of deleted ones. */
 function restoreBtn(mid, trashed, done) {
-  if (!trashed?.includes(Number(mid)) || !may('chats_export')) return null;
+  if (!trashed?.includes(Number(mid)) || !may('trash')) return null;
   return h('button', { class: 'btn small secondary', type: 'button', onclick: async (e) => {
     const btn = e.currentTarget;   // after an await the event no longer has its target
     if (!(await askConfirm('Вернуть это сообщение в чат? Его снова увидят участники.', 'Вернуть', false))) return;
@@ -2073,13 +2073,13 @@ async function viewTrash() {
         h('small', { class: 'muted' }, left(t.purge_at)),
         h('span', { class: 'trc-acts' },
           h('button', { class: 'btn small secondary', type: 'button', onclick: () => go(`#/chat/${t.chat_id}`) }, 'К чату'),
-          !may('chats_export') ? null : h('button', { class: 'btn small', type: 'button', onclick: async (e) => {
+          !may('trash') ? null : h('button', { class: 'btn small', type: 'button', onclick: async (e) => {
             const btn = e.currentTarget;   // after an await the event no longer has its target
             if (!(await askConfirm('Вернуть это сообщение в чат? Его снова увидят участники.', 'Вернуть', false))) return;
             btn.disabled = true;
             try { await send('POST', `/api/admin/trash/${t.id}/restore`); node.remove(); notify('Сообщение возвращено в чат'); } catch (x) { notify(x.message === 'already_there' ? 'Оно уже на месте' : x.message === 'chat_gone' ? 'Чата больше нет' : errMsg(x)); btn.disabled = false; }
           } }, icon('reply', 14), 'Вернуть'),
-          !may('chats_export') ? null : h('button', { class: 'btn small danger-o', type: 'button', onclick: async (e) => {
+          !may('trash') ? null : h('button', { class: 'btn small danger-o', type: 'button', onclick: async (e) => {
             const btn = e.currentTarget;   // after an await the event no longer has its target
             if (!(await askConfirm('Удалить насовсем? Сообщение и его файл будут стёрты, вернуть их будет нельзя.', 'Удалить'))) return;
             btn.disabled = true;
@@ -2258,12 +2258,7 @@ function bridgePanel(data) {
 }
 
 async function viewAccess() {
-  if (!may('access')) {
-    const only = await get('/api/admin/bridge').catch(() => ({ configured: false, users: [] }));
-    setView(bridgePanel(only));
-    return;
-  }
-  const [st, inv, br] = await Promise.all([get('/api/admin/settings'), get('/api/admin/invites'), !may('bridge') ? { configured: false, users: [] } : get('/api/admin/bridge').catch(() => ({ configured: false, users: [] }))]);
+  const [st, inv, br] = await Promise.all([may('access') ? get('/api/admin/settings') : {}, may('access') ? get('/api/admin/invites') : { invites: [] }, !may('bridge') ? { configured: false, users: [] } : get('/api/admin/bridge').catch(() => ({ configured: false, users: [] }))]);
   const MODES = {
     open: ['Открыта', 'Любой может зарегистрироваться'],
     invite: ['По приглашениям', 'Только по ссылке-приглашению'],
@@ -2345,7 +2340,7 @@ async function viewAccess() {
   };
   const av = await get('/api/admin/app-versions').catch(() => null);
   const avMsg = h('span', { class: 'muted', role: 'status' });
-  const avPanel = av ? h('div', { class: 'panel' }, h('h2', null, icon('phone', 18), 'Версии приложения на Android'),
+  const avPanel = av ? h('div', { class: 'panel', 'data-need': 'app_versions' }, h('h2', null, icon('phone', 18), 'Версии приложения на Android'),
     h('p', { class: 'muted' }, av.latest ? `Последняя версия на сайте: ${av.latest}. Считаются люди, заходившие за последние 30 дней.` : 'На сайте нет файла приложения.'),
     av.groups.length ? h('div', { class: 'toolbar' }, ...av.groups.map((g) => h('span', { class: 'chip' }, `${g.version}: ${g.users}`))) : h('p', { class: 'muted' }, 'Пока нет данных: версия записывается, когда человек заходит с обновлённым приложением.'),
     av.outdated.length ? h('div', null, h('p', null, `Отстают от последней версии: ${av.outdated.length}`),
@@ -2370,31 +2365,34 @@ async function viewAccess() {
       cMsg.textContent = M[e.message] || errMsg(e);
     }
   };
-  setView(
-    h('div', { class: 'panel' }, h('h2', null, icon('disk', 18), 'Лимит хранилища по умолчанию'),
+  // the panels the administrator has no right for are left out (the rights are checked by the server as well)
+  const allowed = (node) => { const need = node?.dataset?.need; return !need || (need === 'owner' ? state.owner : may(need)); };
+  const shown = (...nodes) => setView(...nodes.filter(allowed));
+  shown(
+    h('div', { class: 'panel', 'data-need': 'access' }, h('h2', null, icon('disk', 18), 'Лимит хранилища по умолчанию'),
       h('p', { class: 'muted' }, 'Сколько файлов в чатах может хранить один пользователь. 0 — без ограничений. Для отдельного человека лимит меняется на его странице.'),
       h('div', { class: 'toolbar' }, quotaIn, quotaSave, quotaMsg)),
-    h('div', { class: 'panel' }, h('h2', null, icon('phone', 18), 'Групповые звонки и голосовые комнаты'),
+    h('div', { class: 'panel', 'data-need': 'access' }, h('h2', null, icon('phone', 18), 'Групповые звонки и голосовые комнаты'),
       h('p', { class: 'muted' }, `Сколько человек может быть в одном звонке или комнате (от 2 до ${st.gcall_max_top ?? 25}). Каждый участник отправляет своё видео всем остальным, поэтому при больших значениях нужен быстрый интернет у людей и на сервере TURN. Действует для новых входов, идущие звонки не прерываются.`),
       h('div', { class: 'toolbar' }, gcIn, gcSave, gcMsg)),
-    h('div', { class: 'panel' }, h('h2', null, icon('bell', 18), 'Объявление наверху'),
+    h('div', { class: 'panel', 'data-need': 'maintenance' }, h('h2', null, icon('bell', 18), 'Объявление наверху'),
       h('p', { class: 'muted' }, 'Тонкая полоса сверху у всех, кто сейчас в мессенджере (и у тех, кто зайдёт позже). Можно указать время, когда она сама исчезнет. Пустой текст убирает объявление.'),
       h('div', { class: 'toolbar' }, mtText, mtUntil, h('button', { class: 'btn', type: 'button', onclick: () => mtSave(false) }, 'Показать'), h('button', { class: 'btn secondary', type: 'button', onclick: () => mtSave(true) }, 'Убрать'), mtMsg)),
     avPanel,
     may('bridge') ? bridgePanel(br) : '',
-    await exportsPanel(),
-    h('div', { class: 'panel' }, h('h2', null, icon('lock', 18), 'Вход администратора'),
+    may('chats_export') ? await exportsPanel() : '',
+    h('div', { class: 'panel', 'data-need': 'owner' }, h('h2', null, icon('lock', 18), 'Вход администратора'),
       h('p', { class: 'muted' }, cred.has_password
         ? `Включён вход по логину «${cred.login}» и паролю. Код из SMS для этого аккаунта больше не принимается.`
         : 'Сейчас вход по коду. Задайте логин и пароль: после этого аккаунт администратора будет открываться только ими.'),
       h('div', { class: 'toolbar' }, cLogin, cNew, cSave), cMsg),
-    h('div', { class: 'panel' }, h('h2', null, icon('key', 18), 'Регистрация'), h('div', { class: 'toolbar' }, mode, modeMsg),
+    h('div', { class: 'panel', 'data-need': 'access' }, h('h2', null, icon('key', 18), 'Регистрация'), h('div', { class: 'toolbar' }, mode, modeMsg),
       h('p', { class: 'muted' }, 'Уже существующие аккаунты входят всегда. Режим «по приглашениям» требует ссылку вида /?invite=КОД при первой регистрации (телефон, e-mail или Telegram).')),
-    h('div', { class: 'panel' }, h('h2', null, icon('users', 18), 'Приглашения'),
+    h('div', { class: 'panel', 'data-need': 'access' }, h('h2', null, icon('users', 18), 'Приглашения'),
       h('div', { class: 'toolbar' }, note, uses, days, create),
       h('div', { class: 'tablewrap' }, h('table', { class: 't' },
         h('thead', null, h('tr', null, ['Приглашение', 'Ссылка', 'Использовано', 'Действует до', ''].map((x) => h('th', null, x)))), body))),
-    h('div', { class: 'panel' }, h('h2', null, icon('bell', 18), 'Рассылка'), text, h('div', { class: 'toolbar' }, sendBtn, sendMsg),
+    h('div', { class: 'panel', 'data-need': 'access' }, h('h2', null, icon('bell', 18), 'Рассылка'), text, h('div', { class: 'toolbar' }, sendBtn, sendMsg),
       h('p', { class: 'muted' }, 'Сообщение приходит каждому пользователю в отдельный чат от имени сервиса «Suhbat-dosh». Ответить на него нельзя.')),
   );
 }
@@ -2659,12 +2657,12 @@ function stopLive() {
 
 const VIEWS = { admins: viewAdmins, overview: viewOverview, users: viewUsers, chats: viewChats, journal: viewJournal, trash: viewTrash, access: viewAccess, server: viewServer, quality: viewQuality, reports: viewReports };
 /** Which right opens which part of the console. */
-const TAB_RIGHT = { overview: ['overview'], users: ['users_view'], chats: ['chats_read'], trash: ['chats_read'], journal: ['journal'], access: ['access', 'bridge'], server: ['server'], quality: ['quality'], reports: ['reports'] };
+const TAB_RIGHT = { overview: ['overview'], users: ['users_view'], chats: ['chats_read'], trash: ['chats_read'], journal: ['journal'], access: ['access', 'bridge', 'maintenance', 'app_versions'], server: ['server'], quality: ['quality'], reports: ['reports'] };
 const tabAllowed = (k) => (k === 'admins' ? state.owner : (TAB_RIGHT[k] || []).some(may));
 
 const PRESETS = [
   ['Только смотреть', ['overview', 'users_view', 'journal', 'quality']],
-  ['Модератор', ['overview', 'users_view', 'users_manage', 'reports', 'journal']],
+  ['Модератор', ['overview', 'users_view', 'users_manage', 'users_block', 'reports', 'journal']],
   ['Техник', ['overview', 'server', 'quality']],
 ];
 
