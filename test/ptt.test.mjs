@@ -129,7 +129,10 @@ test('the window: one holds the button, the other sees who speaks and hears the 
     await page.waitForSelector('.chatlist .ci');
     await page.click('.chatlist .ci:has-text("Дорога")');
     await page.waitForSelector('button[aria-label="Ещё"]');
-    for (let i = 0; i < 5 && !(await page.locator('.modal.ptt').count()); i++) { await page.locator('button[aria-label="Ещё"]').last().click({ timeout: 3000 }).catch(() => {}); await page.click('.menu >> text=Рация', { timeout: 3000 }).catch(() => {}); await page.waitForTimeout(300); }
+    // a button in the chat header itself (on a phone the menu is long and the item is far down)
+    await page.waitForSelector('.chat-head .ptt-start:not([hidden])', { timeout: 8000 });
+    await page.click('.chat-head .ptt-start');
+    await page.waitForSelector('.modal.ptt', { timeout: 8000 });
     await page.waitForSelector('.modal.ptt .ptt-btn');
     return page;
   };

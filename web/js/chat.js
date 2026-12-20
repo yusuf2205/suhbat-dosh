@@ -449,6 +449,7 @@ function buildView() {
     h('div', { class: 'chat-head' }, view.back, view.who,
       (view.tagBtn = h('button', { class: 'icon-btn tag-toggle', type: 'button', hidden: true, onclick: () => { S.prefs.showTags = !S.prefs.showTags; savePrefs(); paintTags(); } }, '#')),
       (view.trBtn = h('button', { class: 'icon-btn tr-toggle', type: 'button', hidden: true, onclick: toggleTranslate }, icon('globe', 22))),
+      (view.pttBtn = h('button', { class: 'icon-btn ptt-start', type: 'button', hidden: true, 'aria-label': t('ptt.title'), title: t('ptt.title'), onclick: () => import('./ptt.js').then((x) => x.openPtt(activeChat())) }, icon('speaker', 22))),
       h('button', { class: 'icon-btn hide-narrow', type: 'button', 'aria-label': t('chat.search'), onclick: () => openChatSearch(S.active) }, icon('search', 22)),
       (view.callBtns = [h('button', { class: 'icon-btn call-start', type: 'button', 'aria-label': t('chat.call'), onclick: () => (['group', 'channel'].includes(activeChat()?.type) ? joinGroupCall(S.active, false) : startCall(S.active, false)) }, icon('phone', 22)),
       h('button', { class: 'icon-btn call-start video', type: 'button', 'aria-label': t('chat.video'), onclick: () => (['group', 'channel'].includes(activeChat()?.type) ? joinGroupCall(S.active, true) : startCall(S.active, true)) }, icon('video', 22))]),
@@ -588,6 +589,11 @@ function refreshTags(c, force = false) {
   api('GET', '/api/saved/tags').then((r) => { tagsList = r.tags; paintTags(); }).catch(() => {});
 }
 
+/** The walkie-talkie works in a group or a chat of two people (not a bot, not saved, not secret / encrypted / imported). */
+function pttAllowed(c) {
+  return !c.imported && !c.e2e && !c.secret && !c.saved && (c.type === 'group' || (c.type === 'direct' && !!c.peer && !c.peer.is_bot));
+}
+
 export function renderHeader() {
   const c = activeChat();
   if (!c || !view) return;
@@ -602,6 +608,7 @@ export function renderHeader() {
     view.trBtn.setAttribute('aria-label', `${t('atr.title')}: ${autoOn(c.id) ? t('st.on') : t('st.off')}`);
     view.trBtn.title = view.trBtn.getAttribute('aria-label');
   }
+  if (view.pttBtn) view.pttBtn.hidden = !pttAllowed(c);
   // in a channel only an administrator opens a live broadcast
   for (const b of view.callBtns || []) b.hidden = c.type === 'channel' && c.my_role === 'member';
   clear(view.who).append(
@@ -2304,7 +2311,7 @@ function chatMoreMenu(anchor) {
       { icon: 'phone', label: t('gcall.audio'), onClick: () => joinGroupCall(c.id, false) },
       { icon: 'video', label: t('gcall.video'), onClick: () => joinGroupCall(c.id, true) },
     ] : []),
-    ...(!c.imported && !c.e2e && !c.secret && !c.saved && (c.type === 'group' || (c.type === 'direct' && c.peer && !c.peer.is_bot)) ? [{ icon: 'speaker', label: t('ptt.title'), onClick: () => import('./ptt.js').then((x) => x.openPtt(c)) }] : []),
+    ...(pttAllowed(c) ? [{ icon: 'speaker', label: t('ptt.title'), onClick: () => import('./ptt.js').then((x) => x.openPtt(c)) }] : []),
     { icon: 'user', label: t('chat.profile'), onClick: toggleInfo },
     { icon: 'grid', label: t('media.title'), onClick: () => openMediaPanel(c.id) },
     { icon: 'archive', label: c.archived ? t('archive.remove') : t('archive.add'), onClick: () => api('PATCH', `/api/chats/${c.id}/me`, { archived: !c.archived }).catch((e) => toast(errText(e.code))) },
