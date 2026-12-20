@@ -134,8 +134,19 @@ function holdBottom() {
     lastTop = list.scrollTop;
   };
   const timer = setInterval(go, 200);
+  // the list grows in steps (the stored messages, then the answer of the server, the older ones): the end is taken again at once, before the next frame,
+  // and not at the next tick of the timer (the reader would see the chat jump up and down)
+  const grew = new MutationObserver(go);
+  grew.observe(list, { childList: true, subtree: true });
+  // the first seconds: the end is taken again before every frame (the heights of the messages are corrected as they are measured, with no change of the tree at all)
+  const until = performance.now() + 3000;
+  let frame = 0;
+  const watch = () => { if (view?.list !== list) return; go(); if (performance.now() < until) frame = requestAnimationFrame(watch); };
+  frame = requestAnimationFrame(watch);
   const stop = () => {
     clearInterval(timer);
+    cancelAnimationFrame(frame);
+    grew.disconnect();
     list.removeEventListener('load', go, true);
     list.removeEventListener('scroll', moved);
     for (const name of touches) list.removeEventListener(name, taken);
