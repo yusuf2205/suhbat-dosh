@@ -16,6 +16,12 @@
   "build": {
     "appId": "app.suhbat.desktop",
     "productName": "Suhbat-dosh",
+    "compression": "maximum",
+    "electronLanguages": [
+      "en-US",
+      "ru",
+      "uk"
+    ],
     "directories": {
       "output": "dist",
       "buildResources": "build"
