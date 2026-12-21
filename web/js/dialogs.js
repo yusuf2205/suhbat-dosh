@@ -299,10 +299,24 @@ function editChat(chat, redraw) {
 // ---------------------------------------------------------------- in-chat search / forward / join
 export function openChatSearch(chatId, preset = '') {
   const results = h('div', { role: 'list' });
+  // the calendar: a chosen day and the conversation opens at its first message
+  const calendar = () => {
+    const day = h('input', { class: 'input', type: 'date', max: new Date().toISOString().slice(0, 10), 'aria-label': t('chat.search_date') });
+    day.addEventListener('change', async () => {
+      if (!day.value) return;
+      try {
+        const r = await api('GET', `/api/chats/${chatId}/day?ts=${new Date(`${day.value}T00:00:00`).getTime()}`);
+        m.close();
+        if (!r.same_day) toast(t('chat.search_date_none'));
+        fire('jump', { chatId, msgId: r.id });
+      } catch (e) { if (e.status === 404) toast(t('list.nothing')); else fail(e); }
+    });
+    return h('label', { class: 'row', style: { gap: '8px', alignItems: 'center' } }, h('span', null, `\u{1F4C5} ${t('chat.search_date')}`), day);
+  };
   const input = h('input', { class: 'input', type: 'search', placeholder: t('chat.search_ph'), 'aria-label': t('chat.search_ph') });
   // by meaning: the messages that say the same in other words (only where the server has the search by meaning)
   const meaning = S.cfg?.semantic ? h('input', { type: 'checkbox', id: 'cs-meaning' }) : null;
-  const m = modal({ title: t('chat.search'), body: [input, meaning ? h('label', { class: 'row', for: 'cs-meaning' }, meaning, h('span', null, `\u2728 ${t('sem.toggle')}`), h('small', { class: 'muted' }, ` ${t('sem.hint')}`)) : null, results] });
+  const m = modal({ title: t('chat.search'), body: [input, meaning ? h('label', { class: 'row', for: 'cs-meaning' }, meaning, h('span', null, `\u2728 ${t('sem.toggle')}`), h('small', { class: 'muted' }, ` ${t('sem.hint')}`)) : null, calendar(), results] });
   let seq = 0;
   const line = (msg, term, sem) => h('button', { class: 'list-item clickable', type: 'button', role: 'listitem', onclick: () => { m.close(); fire('jump', { chatId, msgId: msg.id }); } },
     h('span', { class: 'grow' }, h('span', { class: 'muted' }, `${sem ? '\u2728 ' : ''}${S.users.get(msg.sender_id)?.name ?? msg.import_author ?? ''} \u00b7 ${new Date(msg.created_at).toLocaleString()}`), h('br'), sem ? spokenPreview(msg) : matchLine(msg, term)));

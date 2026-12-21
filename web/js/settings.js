@@ -468,6 +468,16 @@ export function openSettings() {
     }) });
   };
 
+  // who is named when my message is forwarded: everybody, or nobody ("a hidden author")
+  const forwardRow = () => row(null, t('st.forward'), { value: t(`privacy.${S.me.privacy?.forward === 'nobody' ? 'nobody' : 'everyone'}`), onclick: () => go({
+    title: () => t('st.forward'),
+    render: () => ({
+      nodes: [heading(t('st.forward_hint')), group(...['everyone', 'nobody'].map((v) => radio(t(`privacy.${v}`), (S.me.privacy?.forward === 'nobody' ? 'nobody' : 'everyone') === v, async () => {
+        try { S.me = (await api('PATCH', '/api/me', { privacy: { forward: v } })).user; fire('me'); draw(); } catch (e) { fail(e); }
+      })))],
+    }),
+  }) });
+
   pages.privacy = {
     title: () => t('st.privacy'),
     render() {
@@ -491,7 +501,7 @@ export function openSettings() {
           group(switchRow(t('shot.setting'), !!S.prefs.noShot, (v) => { S.prefs.noShot = v; savePrefs(); fire('shotguard'); }, screenGuardNative() ? t('shot.hint_app') : t('shot.hint_web'))),
           group(switchRow(t('lp.setting'), !S.prefs.noPreview, (v) => { S.prefs.noPreview = !v; savePrefs(); }, t('lp.setting_hint')), switchRow(t('e2e.default'), S.prefs.secretDefault, (v) => { S.prefs.secretDefault = v; savePrefs(); }, t('e2e.default_hint'))),
           heading(t('settings.privacy')),
-          group(privacyRow('photo', 'st.photo'), privacyRow('status', 'st.status'), privacyRow('last_seen', 'st.lastseen'), privacyRow('birthday', 'st.birthday')),
+          group(privacyRow('photo', 'st.photo'), privacyRow('status', 'st.status'), privacyRow('last_seen', 'st.lastseen'), privacyRow('birthday', 'st.birthday'), forwardRow()),
           heading(t('export.title')),
           group(row('download', t('export.all'), { onclick: () => { const a = h('a', { href: '/api/export', download: '' }); document.body.append(a); a.click(); a.remove(); } })),
           note(t('export.hint')),

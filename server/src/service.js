@@ -68,7 +68,7 @@ export function selfUser(u) {
     greeting: u.greeting || '',
     read_receipts: u.read_receipts !== 0,
     focus: normalizeFocus(parseJson(u.focus)),
-    privacy: { photo: u.privacy_photo, status: u.privacy_status, last_seen: u.privacy_last_seen, birthday: u.privacy_birthday },
+    privacy: { photo: u.privacy_photo, status: u.privacy_status, last_seen: u.privacy_last_seen, birthday: u.privacy_birthday, forward: u.privacy_forward || 'everyone' },
     is_admin: !!u.is_admin,
     created_at: u.created_at,
   };

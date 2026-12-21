@@ -85,6 +85,8 @@ import zlib from 'node:zlib';
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 export const api = express.Router();
+/** What is written in "forwarded from" when the author asked not to be named (the screens show it in their own language). */
+export const HIDDEN_AUTHOR = '~hidden';
 
 // the topic the sender is looking at travels in a header, so polls, tasks, notes and files land in the right topic too
 const requestContext = new AsyncLocalStorage();
@@ -674,12 +676,13 @@ api.patch('/me', (req, res) => {
   for (const f of ['photo', 'status', 'last_seen', 'birthday']) {
     if (priv[f] !== undefined) put(`privacy_${f}`, oneOf(priv[f], `privacy.${f}`, PRIVACY_VALUES));
   }
+  if (priv.forward !== undefined) put('privacy_forward', oneOf(priv.forward, 'privacy.forward', ['everyone', 'nobody']));
   if (sets.length) {
     try {
       q.run(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`, ...vals, req.user.id);
       const after = getUser(req.user.id);
       const changed = {};
-      for (const col of ['name', 'bio', 'status', 'username', 'birthday', 'privacy_photo', 'privacy_status', 'privacy_last_seen', 'privacy_birthday']) {
+      for (const col of ['name', 'bio', 'status', 'username', 'birthday', 'privacy_photo', 'privacy_status', 'privacy_last_seen', 'privacy_birthday', 'privacy_forward']) {
         if (after[col] !== req.user[col]) changed[col] = [req.user[col], after[col]];
       }
       if (Object.keys(changed).length) aud(req, 'profile.update', { target_type: 'user', target_id: req.user.id, details: { changed } });
@@ -1368,7 +1371,9 @@ api.post('/chats/:id/messages', (req, res) => {
     const src = getMessage(int(b.forward_of, 'forward_of'));
     if (!src || !membership(src.chat_id, req.user.id)) throw new HttpError(404, 'not_found');
     if (isSecretChat(src.chat_id) || isSecretChat(chat.id) || src.once) throw new HttpError(403, 'secret_no_forward');
-    const sender = src.sender_id ? getUser(src.sender_id)?.name : null;
+    const author = src.sender_id ? getUser(src.sender_id) : null;
+    // the author asked not to be named when their messages are forwarded (their own forwarding of it shows them as usual)
+    const sender = author ? (author.privacy_forward === 'nobody' && author.id !== req.user.id ? HIDDEN_AUTHOR : author.name) : null;
     text = src.text;
     kind = ['poll', 'event', 'miniapp', 'task', 'note', 'deal'].includes(src.kind) ? 'text' : src.kind;
     fileId = src.file_id;
@@ -2039,6 +2044,18 @@ api.post('/messages/:id/reactions', (req, res) => {
   res.json({ message });
 });
 
+/** The calendar of a chat: the first message from this moment on (the start of a chosen day); a day without any gives the last one before it. */
+api.get('/chats/:id/day', (req, res) => {
+  const id = int(req.params.id, 'id');
+  const mine = requireMember(id, req.user.id);
+  const ts = int(req.query.ts, 'ts', { min: 0 });
+  const floor = Math.max(0, mine.cleared_before || 0);
+  const next = q.get('SELECT id, created_at FROM messages WHERE chat_id = ? AND id > ? AND thread_of IS NULL AND created_at >= ? ORDER BY created_at, id LIMIT 1', id, floor, ts);
+  const row = next || q.get('SELECT id, created_at FROM messages WHERE chat_id = ? AND id > ? AND thread_of IS NULL ORDER BY created_at DESC, id DESC LIMIT 1', id, floor);
+  if (!row) throw new HttpError(404, 'not_found');
+  res.json({ id: row.id, at: row.created_at, same_day: new Date(row.created_at).toDateString() === new Date(ts).toDateString() });
+});
+
 api.get('/search/messages', (req, res) => {
   if (!rateLimit(`msearch:${req.user.id}`, 60, 60_000)) throw new HttpError(429, 'too_many_requests');
   // a kind (photos, videos, files, links) may be searched without words, like the tabs of the search in Telegram
@@ -2046,6 +2063,9 @@ api.get('/search/messages', (req, res) => {
   const term = kind && !String(req.query.q ?? '').trim() ? '' : str(String(req.query.q ?? ''), 'q', { min: 2, max: 100 });
   const chatId = int(req.query.chat_id, 'chat_id', { optional: true });
   const before = int(req.query.before, 'before', { min: 1, optional: true });
-  const rows = searchMessages(req.user.id, { term, chatId, before, type: kind, limit: 40 });
+  const from = int(req.query.from_user, 'from_user', { optional: true });
+  const since = int(req.query.since, 'since', { min: 0, optional: true });
+  const until = int(req.query.until, 'until', { min: 0, optional: true });
+  const rows = searchMessages(req.user.id, { term, chatId, before, type: kind, from, since, until, stem: true, limit: 40 });
   res.json({ messages: rows.map(messageOut), more: rows.length === 40 });
 });

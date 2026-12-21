@@ -524,7 +524,9 @@ function renderSearch(q) {
     class: 'stab', type: 'button', role: 'tab', 'aria-selected': String(stab === k),
     onmousedown: (e) => e.preventDefault(),   // the field keeps the focus, the panel stays
     onclick: () => { stab = k; if (STAB_KIND[k]) { remote = { users: [], messages: [], loading: true, term: S.query }; runRemote(); } render(); },
-  }, t(`stab.${k}`))));
+  }, t(`stab.${k}`))),
+  // the filters (a person, kind of documents, a period): the full search opens with the words typed so far
+  h('button', { class: 'stab-adv', type: 'button', onmousedown: (e) => e.preventDefault(), onclick: () => openGlobalSearch(S.query) }, `\u2699 ${t('gsearch.advanced')}`));
   hscroll(bar);
   listEl.append(bar);
   listEl.onmousedown = (e) => { if (searchOn && e.target.closest('.sp, .stabs')) e.preventDefault(); };

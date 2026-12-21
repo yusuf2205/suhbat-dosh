@@ -13,7 +13,7 @@ import {
   chatOut, directPeerId, eventOut, getMessage, getUser, memberIds, membership, messageOut, publicUser, requireMember,
 } from './service.js';
 import { serviceMessage } from './notify.js';
-import { searchMessages } from './search.js';
+import { FILE_GROUPS, searchMessages } from './search.js';
 
 let host = { postMessage: null };
 export function wireFeatures(h) { host = h; }
@@ -124,9 +124,24 @@ features.post('/chats/:id/sound', (req, res) => {
 });
 
 // ------------------------------------------------------------------ scheduled messages and reminders
-const schedOut = (s) => ({ id: s.id, kind: s.kind, chat_id: s.chat_id, text: s.text, reply_to: s.reply_to, send_at: s.send_at, created_at: s.created_at, silent: !!s.silent, when_online: !!s.when_online, file: !!s.file_id });
+const schedOut = (s) => ({ id: s.id, kind: s.kind, chat_id: s.chat_id, text: s.text, reply_to: s.reply_to, send_at: s.send_at, created_at: s.created_at, silent: !!s.silent, when_online: !!s.when_online, file: !!s.file_id, repeat: s.repeat || null });
 const scheduledOf = (uid) => q.all('SELECT * FROM scheduled WHERE user_id = ? ORDER BY send_at', uid).map(schedOut);
 const MAX_AHEAD = 366 * 86400_000;
+export const REPEATS = ['daily', 'weekdays', 'weekly', 'monthly'];
+const repeatOf = (v) => (v === undefined || v === null || v === '' ? null : REPEATS.includes(v) ? v : (() => { throw new HttpError(400, 'invalid_input', 'repeat'); })());
+/** The next time of a repeating message: the first one after now, one step at a time from the chosen time (a month keeps its day, shortened to the last day of a short month). */
+export function nextRun(at, rule, from = now()) {
+  const start = new Date(at);
+  const day = start.getDate();
+  let n = new Date(at);
+  for (let i = 0; i < 4000; i++) {
+    if (rule === 'monthly') { n = new Date(n.getFullYear(), n.getMonth() + 1, 1, n.getHours(), n.getMinutes(), n.getSeconds()); n.setDate(Math.min(day, new Date(n.getFullYear(), n.getMonth() + 1, 0).getDate())); }
+    else if (rule === 'weekly') n.setDate(n.getDate() + 7);
+    else { n.setDate(n.getDate() + 1); if (rule === 'weekdays') while (n.getDay() === 0 || n.getDay() === 6) n.setDate(n.getDate() + 1); }
+    if (n.getTime() > from) return n.getTime();
+  }
+  return from + 86400_000;
+}
 
 function parseWhen(v) {
   const at = Number(v);
@@ -147,7 +162,8 @@ features.post('/chats/:id/schedule', (req, res) => {
   const reply = int(req.body?.reply_to, 'reply_to', { optional: true }) ?? null;
   const silent = req.body?.silent === true ? 1 : 0;
   const whenOnline = req.body?.when_online === true && q.get('SELECT type FROM chats WHERE id = ?', id)?.type === 'direct' ? 1 : 0;
-  q.run("INSERT INTO scheduled (user_id, chat_id, kind, text, reply_to, send_at, silent, when_online, created_at) VALUES (?,?,'message',?,?,?,?,?,?)", req.user.id, id, text, reply, at, silent, whenOnline, now());
+  const repeat = whenOnline ? null : repeatOf(req.body?.repeat);
+  q.run("INSERT INTO scheduled (user_id, chat_id, kind, text, reply_to, send_at, silent, when_online, created_at, repeat) VALUES (?,?,'message',?,?,?,?,?,?,?)", req.user.id, id, text, reply, at, silent, whenOnline, now(), repeat);
   res.status(201).json({ scheduled: q.all('SELECT * FROM scheduled WHERE user_id = ? ORDER BY send_at', req.user.id).map(schedOut) });
 });
 
@@ -171,7 +187,7 @@ features.post('/reminders', (req, res) => {
   const at = parseWhen(req.body?.send_at);
   const chat = int(req.body?.chat_id, 'chat_id', { optional: true });
   if (chat !== undefined) requireMember(chat, req.user.id);
-  q.run("INSERT INTO scheduled (user_id, chat_id, kind, text, send_at, created_at) VALUES (?,?,'reminder',?,?,?)", req.user.id, chat ?? null, text, at, now());
+  q.run("INSERT INTO scheduled (user_id, chat_id, kind, text, send_at, created_at, repeat) VALUES (?,?,'reminder',?,?,?,?)", req.user.id, chat ?? null, text, at, now(), repeatOf(req.body?.repeat));
   res.status(201).json({ scheduled: q.all('SELECT * FROM scheduled WHERE user_id = ? ORDER BY send_at', req.user.id).map(schedOut) });
 });
 
@@ -182,6 +198,7 @@ features.patch('/scheduled/:id', (req, res) => {
   const b = req.body || {};
   if (b.text !== undefined) q.run('UPDATE scheduled SET text = ? WHERE id = ?', str(b.text, 'text', { min: 1, max: s.kind === 'reminder' ? 500 : LIMITS.TEXT_MAX }), s.id);
   if (b.send_at !== undefined) q.run('UPDATE scheduled SET send_at = ? WHERE id = ?', parseWhen(b.send_at), s.id);
+  if (b.repeat !== undefined && !s.file_id) q.run('UPDATE scheduled SET repeat = ? WHERE id = ?', repeatOf(b.repeat), s.id);
   if (s.kind === 'message') {
     if (b.silent !== undefined) q.run('UPDATE scheduled SET silent = ? WHERE id = ?', b.silent ? 1 : 0, s.id);
     if (b.when_online !== undefined) q.run('UPDATE scheduled SET when_online = ? WHERE id = ?', b.when_online && q.get('SELECT type FROM chats WHERE id = ?', s.chat_id)?.type === 'direct' ? 1 : 0, s.id);
@@ -204,18 +221,21 @@ function runDue() {
       const peer = directPeerId(s.chat_id, s.user_id);
       if (peer && peer !== s.user_id && !isOnline(peer)) continue;
     }
-    q.run('DELETE FROM scheduled WHERE id = ?', s.id);
+    // a repeating one stays for its next time (set before it is sent: a failure never makes it come again at once); the others are gone
+    if (s.repeat && REPEATS.includes(s.repeat)) q.run('UPDATE scheduled SET send_at = ? WHERE id = ?', nextRun(s.send_at, s.repeat), s.id); else q.run('DELETE FROM scheduled WHERE id = ?', s.id);
     try {
       const user = getUser(s.user_id);
-      if (!user || user.banned_at) continue;
+      if (!user || user.banned_at) { q.run('DELETE FROM scheduled WHERE id = ?', s.id); continue; }
       if (s.kind === 'reminder') {
         if (s.ref?.startsWith('await:') && !awaitStillOpen(s.ref)) continue;   // answered in the meantime
         serviceMessage(s.user_id, `⏰ Напоминание: ${s.text}`);
-      } else if (membership(s.chat_id, s.user_id)) {
+      } else if (!membership(s.chat_id, s.user_id)) {
+        q.run('DELETE FROM scheduled WHERE id = ?', s.id);   // left the chat: nothing to repeat into
+      } else {
         const chat = q.get('SELECT * FROM chats WHERE id = ?', s.chat_id);
         const replyTo = s.reply_to && q.get('SELECT 1 AS x FROM messages WHERE id = ? AND chat_id = ?', s.reply_to, s.chat_id) ? s.reply_to : null;
         const fileOk = s.file_id && q.get('SELECT 1 AS x FROM files WHERE id = ?', s.file_id);
-        host.postMessage({ chat, user, text: s.text, replyTo, silent: !!s.silent, ...(fileOk ? { kind: s.file_kind || 'file', fileId: s.file_id, duration: s.file_duration } : {}) });
+        host.postMessage({ chat, user, text: s.text, replyTo: s.repeat ? null : replyTo, silent: !!s.silent, ...(fileOk ? { kind: s.file_kind || 'file', fileId: s.file_id, duration: s.file_duration } : {}) });
       }
     } catch (e) { log('error', 'scheduled send failed', { id: s.id, err: e.message }); }
   }
@@ -405,8 +425,9 @@ features.get('/search/global', (req, res) => {
   const until = int(req.query.until, 'until', { min: 0, optional: true });
   const before = int(req.query.before, 'before', { min: 1, optional: true });
   const chatType = ['direct', 'group', 'channel'].includes(req.query.chat_type) ? req.query.chat_type : null;
-  if (term.length < 2 && !from && !type && !since && !until) throw new HttpError(400, 'invalid_input', 'query too short');
-  const rows = searchMessages(req.user.id, { term, from, type, since, until, before, chatType, limit: 60 });
+  const ext = Object.keys(FILE_GROUPS).includes(req.query.ext) ? req.query.ext : null;
+  if (term.length < 2 && !from && !type && !since && !until && !ext) throw new HttpError(400, 'invalid_input', 'query too short');
+  const rows = searchMessages(req.user.id, { term, from, type: ext ? 'file' : type, ext, stem: true, since, until, before, chatType, limit: 60 });
   res.json({
     more: rows.length === 60,
     results: rows.map((r) => {

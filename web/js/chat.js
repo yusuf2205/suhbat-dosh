@@ -1614,9 +1614,9 @@ function buildMessage(m, c) {
   if (m.forward_path?.length > 1) {
     // who wrote it, then everybody who passed it on: the path the message travelled
     const hops = [];
-    m.forward_path.forEach((n, i) => { if (i) hops.push(h('span', { class: 'arrow', 'aria-hidden': 'true' }, '\u2192')); hops.push(h('span', { class: `hop${i === 0 ? ' origin' : ''}` }, n)); });
+    m.forward_path.forEach((n, i) => { if (i) hops.push(h('span', { class: 'arrow', 'aria-hidden': 'true' }, '\u2192')); hops.push(h('span', { class: `hop${i === 0 ? ' origin' : ''}` }, fwdName(n))); });
     bubble.append(h('div', { class: 'fwd-chain', role: 'note', 'aria-label': t('fwd.path') }, ...hops));
-  } else if (m.forward_from) bubble.append(h('div', { class: 'fwd' }, t('chat.forwarded_from', { name: m.forward_from })));
+  } else if (m.forward_from) bubble.append(h('div', { class: 'fwd' }, t('chat.forwarded_from', { name: fwdName(m.forward_from) })));
   if (m.reply_to) {
     bubble.append(h('div', { class: 'quote', onclick: () => jumpTo(c.id, m.reply_to.id) },
       h('b', null, shownName(c, m.reply_to.sender_id, m.reply_to.sender_name || '')), m.reply_to.quote ? h('span', { class: 'quote-part' }, m.reply_to.quote) : previewText(m.reply_to)));
@@ -1893,6 +1893,9 @@ function markTimecodes(el, m, c) {
   }
 }
 
+/** The author who asked not to be named when their messages are forwarded. */
+const fwdName = (n) => (n === '~hidden' ? t('fwd.hidden') : n);
+
 function buildFile(m) {
   const mine = m.sender_id === S.me.id;
   if (m.access_until && m.access_until <= Date.now() && !mine) {
@@ -2052,7 +2055,7 @@ function messageMenu(anchor, m) {
     if (!isSecret(c) && c.can_post && ['text', 'image', 'video', 'file', 'voice', 'audio'].includes(m.kind)) more.push(...(featureOn('tasks') ? [{ icon: 'tasks', label: t('task.make'), onClick: () => openTaskCreate(c.id, m) }] : []), ...(featureOn('deals') ? [{ icon: 'check', label: t('deal.make'), onClick: () => openDealCreate(c.id, m) }] : []));
     if (!isSecret(c) && canAwait(m, c)) more.push({ icon: 'clock', label: t('await.menu'), onClick: () => openAwaitMenu(anchor, m) });
     if (!isSecret(c)) { const ack = ackMenuItem(m, c); if (ack) more.push(ack); }
-    more.push({ icon: 'bell', label: t('msg.remind'), onClick: () => pickTime(anchor, (ts) => remind(previewText(m).slice(0, 300), c.id, ts).catch((e) => toast(errText(e.code)))) });
+    more.push({ icon: 'bell', label: t('msg.remind'), onClick: () => pickTime(anchor, (ts, fl) => remind(previewText(m).slice(0, 300), c.id, ts, fl).catch((e) => toast(errText(e.code)))) });
     items.push({ icon: 'selectc', label: t('msg.select'), onClick: () => enterSelect(m.id) });
   }
   if (mine && c.can_post && (m.kind === 'text' || m.file)) {

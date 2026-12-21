@@ -257,6 +257,7 @@ textarea.input { resize: vertical; min-height: 80px; }
 .stabs { display: flex; gap: 6px; overflow-x: auto; padding: 4px 12px 8px; scrollbar-width: none; position: sticky; top: 0; z-index: 2; background: var(--surface, #fff); }
 .stabs::-webkit-scrollbar { display: none; }
 .stab { flex: none; border: 0; background: none; font: inherit; font-weight: 600; font-size: .9rem; color: var(--muted); padding: 8px 12px 6px; border-bottom: 2.5px solid transparent; cursor: pointer; }
+.stab-adv { flex: none; border: 0; background: none; font: inherit; font-weight: 600; font-size: .9rem; color: var(--brand); padding: 8px 12px 6px; cursor: pointer; }
 .stab[aria-selected=true] { color: var(--ink, inherit); border-bottom-color: var(--brand); }
 .sp-head { display: flex; justify-content: space-between; align-items: center; padding: 8px 16px; margin-top: 4px; background: var(--surface-2, rgba(0, 0, 0, .04)); font-size: .82rem; font-weight: 600; color: var(--muted); }
 .sp-link { border: 0; background: none; font: inherit; font-weight: 600; color: var(--muted); cursor: pointer; padding: 2px 4px; }

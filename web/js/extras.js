@@ -200,6 +200,10 @@ export function localInput(ts) {
 }
 
 /** Quick presets + a date/time picker. onPick(timestamp). */
+export const REPEAT_RULES = ['', 'daily', 'weekdays', 'weekly', 'monthly'];
+export const repeatLabel = (r) => (r ? t(`rep.${r}`) : t('rep.none'));
+/** The choice of "how often": once, every day, every working day, every week, every month. */
+const repeatSelect = (value = '') => h('select', { class: 'input', 'aria-label': t('rep.label') }, REPEAT_RULES.map((r) => h('option', { value: r, selected: r === value }, repeatLabel(r))));
 export function pickTime(anchor, onPick, { online = false } = {}) {
   const now = Date.now();
   const tomorrow9 = new Date();
@@ -214,11 +218,12 @@ export function pickTime(anchor, onPick, { online = false } = {}) {
     { label: t('when.custom'), onClick: () => {
       const input = h('input', { class: 'input', type: 'datetime-local', value: localInput(now + 3600_000), min: localInput(now + 60_000), 'aria-label': t('when.custom') });
       const err = h('div', { class: 'err', role: 'alert' });
-      const m = modal({ title: t('when.custom'), body: [input, err, h('button', { class: 'btn', type: 'button', onclick: () => {
+      const every = repeatSelect();
+      const m = modal({ title: t('when.custom'), body: [input, h('label', { class: 'muted', style: { display: 'block', marginTop: '8px' } }, t('rep.label')), every, err, h('button', { class: 'btn', type: 'button', onclick: () => {
         const ts = new Date(input.value).getTime();
         if (!Number.isFinite(ts) || ts < Date.now() + 5000) { err.textContent = t('when.past'); return; }
         m.close();
-        onPick(ts);
+        onPick(ts, every.value ? { repeat: every.value } : {});
       } }, t('common.ok'))] });
     } },
   ]);
@@ -230,13 +235,13 @@ export function whenLabel(ts) {
 }
 
 export async function scheduleText(chatId, text, replyTo, ts, flags = {}) {
-  await api('POST', `/api/chats/${chatId}/schedule`, { text, send_at: ts, ...(replyTo ? { reply_to: replyTo } : {}), ...(flags.silent ? { silent: true } : {}), ...(flags.when_online ? { when_online: true } : {}) });
-  toast(flags.when_online ? t('when.scheduled_online') : `${t('when.scheduled')} ${whenLabel(ts)}${flags.silent ? ` \u00b7 ${t('sched.silent')}` : ''}`);
+  await api('POST', `/api/chats/${chatId}/schedule`, { text, send_at: ts, ...(replyTo ? { reply_to: replyTo } : {}), ...(flags.silent ? { silent: true } : {}), ...(flags.repeat ? { repeat: flags.repeat } : {}), ...(flags.when_online ? { when_online: true } : {}) });
+  toast(flags.when_online ? t('when.scheduled_online') : `${t('when.scheduled')} ${whenLabel(ts)}${flags.silent ? ` \u00b7 ${t('sched.silent')}` : ''}${flags.repeat ? ` \u00b7 \u{1f501} ${repeatLabel(flags.repeat)}` : ''}`);
 }
 
-export async function remind(text, chatId, ts) {
-  await api('POST', '/api/reminders', { text, send_at: ts, ...(chatId ? { chat_id: chatId } : {}) });
-  toast(`${t('when.reminder_set')} ${whenLabel(ts)}`);
+export async function remind(text, chatId, ts, flags = {}) {
+  await api('POST', '/api/reminders', { text, send_at: ts, ...(chatId ? { chat_id: chatId } : {}), ...(flags.repeat ? { repeat: flags.repeat } : {}) });
+  toast(`${t('when.reminder_set')} ${whenLabel(ts)}${flags.repeat ? ` \u00b7 \u{1f501} ${repeatLabel(flags.repeat)}` : ''}`);
 }
 
 /** The list of messages and reminders waiting to be sent; `chatId` shows only one chat's. A row opens for editing. */
@@ -251,7 +256,7 @@ export async function openScheduled(chatId = null) {
       return h('div', { class: 'list-item sched-item' },
         h('button', { class: 'sched-main grow', type: 'button', onclick: () => edit(s, all) },
           h('b', { class: 'ellipsis', style: { display: 'block' } }, `${s.kind === 'reminder' ? '\u23f0 ' : ''}${s.text}`),
-          h('span', { class: 'muted' }, `${s.when_online ? t('when.online') : whenLabel(s.send_at)}${c ? ` \u00b7 ${chatTitle(c)}` : ''}${s.silent ? ` \u00b7 \u{1f515} ${t('sched.silent')}` : ''}`)),
+          h('span', { class: 'muted' }, `${s.when_online ? t('when.online') : whenLabel(s.send_at)}${c ? ` \u00b7 ${chatTitle(c)}` : ''}${s.silent ? ` \u00b7 \u{1f515} ${t('sched.silent')}` : ''}${s.repeat ? ` \u00b7 \u{1f501} ${repeatLabel(s.repeat)}` : ''}`)),
         h('button', { class: 'btn link', type: 'button', onclick: async () => { draw((await api('DELETE', `/api/scheduled/${s.id}`)).scheduled); } }, t('chat.cancel')));
     }) : [h('p', { class: 'muted' }, t('sched.none'))]), only && list.length < all.length ? h('button', { class: 'btn link', type: 'button', onclick: () => { only = null; draw(all); } }, t('sched.all', { n: all.length })) : null);
   };
@@ -261,8 +266,9 @@ export async function openScheduled(chatId = null) {
     const silent = h('input', { type: 'checkbox', id: 'sc-silent', checked: !!s.silent });
     const online = h('input', { type: 'checkbox', id: 'sc-online', checked: !!s.when_online });
     const direct = s.kind === 'message' && S.chats.get(s.chat_id)?.type === 'direct';
+    const every = repeatSelect(s.repeat || '');
     const err = h('div', { class: 'err', role: 'alert' });
-    clear(box).append(text, when,
+    clear(box).append(text, when, s.file ? null : every,
       s.kind === 'message' ? h('label', { class: 'row', for: 'sc-silent' }, silent, h('span', null, t('sched.silent'))) : null,
       direct ? h('label', { class: 'row', for: 'sc-online' }, online, h('span', null, t('when.online'))) : null, err,
       h('div', { class: 'row' },
@@ -270,7 +276,7 @@ export async function openScheduled(chatId = null) {
           const ts = new Date(when.value).getTime();
           if (!Number.isFinite(ts) || ts < Date.now() + 5000) { err.textContent = t('when.past'); return; }
           try {
-            const r = await api('PATCH', `/api/scheduled/${s.id}`, { text: text.value.trim(), send_at: ts, ...(s.kind === 'message' ? { silent: silent.checked, when_online: online.checked } : {}) });
+            const r = await api('PATCH', `/api/scheduled/${s.id}`, { text: text.value.trim(), send_at: ts, ...(s.file ? {} : { repeat: every.value || null }), ...(s.kind === 'message' ? { silent: silent.checked, when_online: online.checked } : {}) });
             draw(r.scheduled);
           } catch (e) { err.textContent = errText(e.code); }
         } }, t('settings.save')),
@@ -408,13 +414,18 @@ export function pollNode(m) {
 }
 
 // ---------------------------------------------------------------- search across all chats
-export function openGlobalSearch() {
-  const q = h('input', { class: 'input', type: 'search', placeholder: t('gsearch.placeholder'), 'aria-label': t('gsearch.placeholder') });
+export function openGlobalSearch(preset = '') {
+  const q = h('input', { class: 'input', type: 'search', value: preset, placeholder: t('gsearch.placeholder'), 'aria-label': t('gsearch.placeholder') });
   const people = [...S.users.values()].filter((u) => u.id !== S.me.id).sort((a, b) => a.name.localeCompare(b.name));
   const from = h('select', { class: 'input', 'aria-label': t('gsearch.from') },
     h('option', { value: '' }, t('gsearch.anyone')), people.map((u) => h('option', { value: u.id }, u.name)));
   const type = h('select', { class: 'input', 'aria-label': t('gsearch.type') },
     ['', 'text', 'image', 'video', 'voice', 'file', 'link', 'poll'].map((v) => h('option', { value: v }, t(`gsearch.t_${v || 'any'}`))));
+  // which documents ("all the PDFs"), and a period in one choice (this week, last year...)
+  const ext = h('select', { class: 'input', 'aria-label': t('gsearch.ext') },
+    ['', 'pdf', 'doc', 'sheet', 'slides', 'archive'].map((v) => h('option', { value: v }, t(`gsearch.e_${v || 'any'}`))));
+  const period = h('select', { class: 'input', 'aria-label': t('gsearch.period') },
+    ['', 'week', 'month', 'year', 'lastyear'].map((v) => h('option', { value: v }, t(`gsearch.p_${v || 'any'}`))));
   const where = h('select', { class: 'input', 'aria-label': t('gsearch.where') },
     ['', 'direct', 'group', 'channel'].map((v) => h('option', { value: v }, t(`gsearch.w_${v || 'any'}`))));
   const since = h('input', { class: 'input', type: 'date', 'aria-label': t('gsearch.since') });
@@ -426,7 +437,9 @@ export function openGlobalSearch() {
     body: [q, meaning ? h('label', { class: 'row', for: 'gs-meaning' }, meaning, h('span', null, `\u2728 ${t('sem.toggle')}`), h('small', { class: 'muted' }, ` ${t('sem.hint')}`)) : null, h('div', { class: 'gs-filters' },
       h('label', { class: 'field' }, h('span', null, t('gsearch.from')), from),
       h('label', { class: 'field' }, h('span', null, t('gsearch.type')), type),
+      h('label', { class: 'field' }, h('span', null, t('gsearch.ext')), ext),
       h('label', { class: 'field' }, h('span', null, t('gsearch.where')), where),
+      h('label', { class: 'field' }, h('span', null, t('gsearch.period')), period),
       h('label', { class: 'field' }, h('span', null, t('gsearch.since')), since),
       h('label', { class: 'field' }, h('span', null, t('gsearch.until')), until)), out],
   });
@@ -437,9 +450,17 @@ export function openGlobalSearch() {
     if (from.value) params.set('from_user', from.value);
     if (type.value) params.set('type', type.value);
     if (where.value) params.set('chat_type', where.value);
+    if (ext.value) params.set('ext', ext.value);
+    if (period.value) {
+      const day0 = new Date(); day0.setHours(0, 0, 0, 0);
+      const y = day0.getFullYear();
+      const range = { week: [day0.getTime() - 6 * 86400_000, null], month: [new Date(y, day0.getMonth() - 1, day0.getDate()).getTime(), null], year: [new Date(y - 1, day0.getMonth(), day0.getDate()).getTime(), null], lastyear: [new Date(y - 1, 0, 1).getTime(), new Date(y, 0, 1).getTime() - 1] }[period.value];
+      params.set('since', String(range[0]));
+      if (range[1]) params.set('until', String(range[1]));
+    }
     if (since.value) params.set('since', String(new Date(`${since.value}T00:00:00`).getTime()));
     if (until.value) params.set('until', String(new Date(`${until.value}T23:59:59`).getTime()));
-    if (!meaning?.checked && term.length < 2 && ![from.value, type.value, since.value, until.value].some(Boolean)) { clear(out).append(h('p', { class: 'muted' }, t('gsearch.hint'))); return; }
+    if (!meaning?.checked && term.length < 2 && ![from.value, type.value, ext.value, period.value, since.value, until.value].some(Boolean)) { clear(out).append(h('p', { class: 'muted' }, t('gsearch.hint'))); return; }
     clear(out).append(h('p', { class: 'muted' }, t('list.loading')));
     try {
       if (meaning?.checked && term.length >= 3) {
@@ -475,7 +496,7 @@ export function openGlobalSearch() {
       draw(await api('GET', `/api/search/global?${params}`), false);
     } catch (e) { clear(out).append(h('p', { class: 'err' }, errText(e.code))); }
   }, 350);
-  for (const el of [q, from, type, where, since, until]) el.addEventListener(el === q ? 'input' : 'change', run);
+  for (const el of [q, from, type, ext, period, where, since, until]) el.addEventListener(el === q ? 'input' : 'change', run);
   run();
   q.focus();
   return m;

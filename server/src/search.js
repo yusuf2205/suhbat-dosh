@@ -50,7 +50,34 @@ export function textCondition(term, alias = 'm') {
  * @param {{term?: string, chatId?: number, from?: number, type?: string, since?: number, until?: number, chatType?: string, before?: number, limit?: number}} o
  * @returns {object[]} message rows (newest first), each with chat_type and chat_title
  */
+/** The kinds of documents a person asks for by name ("all the PDFs"): the endings of the file names. */
+export const FILE_GROUPS = {
+  pdf: ['pdf'],
+  doc: ['doc', 'docx', 'odt', 'rtf', 'txt'],
+  sheet: ['xls', 'xlsx', 'ods', 'csv'],
+  slides: ['ppt', 'pptx', 'odp', 'key'],
+  archive: ['zip', 'rar', '7z', 'tar', 'gz'],
+};
+/** A word with a wrong or another ending ("документами" for "документы"): the long words are cut by two letters, so the stem is what is looked for. */
+const stemmed = (term, cut) => String(term || '').split(/\s+/).filter(Boolean).map((w) => ([...w].length >= 7 ? [...w].slice(0, Math.max(5, [...w].length - cut)).join('') : w)).join(' ');
+
 export function searchMessages(userId, o = {}) {
+  const rows = searchOnce(userId, o);
+  // nothing by the words as typed: the same with the endings cut (only on the first page, only when it changes something)
+  if (!rows.length && o.stem && !o.before && String(o.term || '').trim()) {
+    const tried = new Set([o.term.trim()]);
+    for (const cut of [2, 3, 4]) {   // the ending is one to four letters ("документами" - "документы")
+      const stem = stemmed(o.term, cut);
+      if (tried.has(stem)) continue;
+      tried.add(stem);
+      const found = searchOnce(userId, { ...o, term: stem });
+      if (found.length) return found;
+    }
+  }
+  return rows;
+}
+
+function searchOnce(userId, o = {}) {
   const where = ['m.id > MAX(mb.cleared_before, 0)', 'c.e2e = 0'];
   const params = [userId];
   const tc = textCondition(o.term);
@@ -60,6 +87,10 @@ export function searchMessages(userId, o = {}) {
   if (o.since !== undefined) { where.push('m.created_at >= ?'); params.push(o.since); }
   if (o.until !== undefined) { where.push('m.created_at <= ?'); params.push(o.until); }
   if (o.chatType) { where.push('c.type = ?'); params.push(o.chatType); }
+  if (o.ext && FILE_GROUPS[o.ext]) {
+    where.push(`m.file_id IN (SELECT id FROM files WHERE ${FILE_GROUPS[o.ext].map(() => "lower(name) LIKE ? ESCAPE '\\'").join(' OR ')})`);
+    params.push(...FILE_GROUPS[o.ext].map((e) => `%.${e}`));
+  }
   if (o.before) { const at = place(o.before, '<', 'm'); where.push(at.sql); params.push(...at.args); }   // by the time written, like the chats show them
   if (o.type === 'link') where.push("m.kind = 'text' AND (m.text LIKE '%http://%' OR m.text LIKE '%https://%')");
   else if (o.type === 'text') where.push("m.kind = 'text'");
