@@ -28,8 +28,30 @@ function writeIndex(i) {
   try { localStorage.setItem(INDEX, JSON.stringify(i)); } catch { /* quota / private mode */ }
 }
 
+// ---- the order of the downloads, like in Telegram: what the person opened (or stopped the screen on) goes first and gets the whole line;
+// the pictures that are fetched ahead wait their turn (three at a time) and give way whenever something is wanted right now.
+let wanted = 0;           // how many things the person is waiting for right now
+let running = 0;          // the background downloads that are going
+const waiting = [];       // the background downloads that wait for their turn
+const going = new Map();  // url -> AbortController of the background downloads that are going
+const MAX_BACKGROUND = 3;
+function pump() {
+  while (!wanted && running < MAX_BACKGROUND && waiting.length) start(waiting.shift());
+}
+/** Whatever the person waits for (a photo they opened, the start of a video) goes first: the background ones step aside until it is there. */
+export function foreground(task) {
+  wanted += 1;
+  for (const c of going.values()) c.abort();   // they are put back at the front of the line and go on afterwards
+  const done = () => { wanted = Math.max(0, wanted - 1); pump(); };
+  Promise.resolve(task).then(done, done);
+  return task;
+}
+
 /** Blob URL for an authenticated file, served from the device cache when present. */
-export async function cachedBlobUrl(url, { signal, kind } = {}) {
+export function cachedBlobUrl(url, opts) {
+  return foreground(cachedBlobUrlNow(url, opts));
+}
+async function cachedBlobUrlNow(url, { signal, kind } = {}) {
   if (!supported()) return null;
   const c = await caches.open(NAME);
   let res = await c.match(url);
@@ -53,23 +75,43 @@ export async function cachedBlobUrl(url, { signal, kind } = {}) {
 
 /** Fetch a file into the device cache ahead of time (nothing is shown); resolves when it is there. */
 const warming = new Map();
-export function prefetch(url, kind) {
-  if (!supported() || !url) return Promise.resolve();
-  if (warming.has(url)) return warming.get(url);
-  const p = (async () => {
-    const c = await caches.open(NAME);
-    if (await c.match(url)) return;
-    const net = await fetch(url, { credentials: 'same-origin' });
-    if (!net.ok) return;
+async function download(job) {
+  const { url, kind, urgent } = job;
+  const c = await caches.open(NAME);
+  if (await c.match(url)) return true;
+  const ctrl = new AbortController();
+  if (!urgent) going.set(url, ctrl);
+  try {
+    const net = await fetch(url, { credentials: 'same-origin', signal: ctrl.signal });
+    if (!net.ok) return true;
     const len = Number(net.headers.get('content-length') || 0);
-    if (len && len > MAX_ITEM) { net.body?.cancel?.(); return; }
+    if (len && len > MAX_ITEM) { net.body?.cancel?.(); return true; }
     await c.put(url, net.clone());
     const idx = readIndex();
     idx[url] = [Date.now(), len || 0, kindOf(kind)];
     writeIndex(idx);
-  })().catch(() => {}).finally(() => setTimeout(() => warming.delete(url), 60_000));
-  warming.set(url, p);
-  return p;
+    return true;
+  } catch { return !ctrl.signal.aborted; }   // stepped aside for something wanted right now: false = to be done later
+  finally { going.delete(url); }
+}
+function start(job) {
+  if (!job.urgent) running += 1;
+  download(job).then((ok) => { if (!ok) waiting.unshift(job); else job.done(); }, () => job.done()).finally(() => { if (!job.urgent) running -= 1; pump(); });
+}
+/** A picture that is fetched ahead of time (nothing is shown); resolves when it is on the device. urgent: the person tapped it, it does not wait. */
+export function prefetch(url, kind, { urgent = false } = {}) {
+  if (!supported() || !url) return Promise.resolve();
+  const old = warming.get(url);
+  if (old) {
+    if (urgent && old.job && waiting.includes(old.job)) { waiting.splice(waiting.indexOf(old.job), 1); old.job.urgent = true; start(old.job); }   // it was waiting in the line: a tap sends it first
+    return old.promise;
+  }
+  const job = { url, kind, urgent, done: () => {} };
+  const promise = new Promise((resolve) => { job.done = resolve; });
+  warming.set(url, { promise, job });
+  promise.finally(() => setTimeout(() => warming.delete(url), 60_000));
+  if (urgent) start(job); else { waiting.push(job); pump(); }
+  return promise;
 }
 
 /** Drop old entries, then least-recently-used ones until under the size limit. */

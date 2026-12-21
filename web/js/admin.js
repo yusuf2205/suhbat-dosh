@@ -1023,9 +1023,18 @@ const isSticker = (f) => /^sticker[.]/.test(f.name || '') || f.mime === 'video/w
 /** The place of a picture is kept before it arrives (its size is known), so the conversation does not jump while the pictures load. */
 function sized(img, f) {
   const w = Number(f?.width); const hh = Number(f?.height);
-  if (w > 0 && hh > 0 && !isSticker(f)) {
+  const known = w > 0 && hh > 0;
+  if (isSticker(f) || isMotion(f)) {
+    // a sticker is at most 200 x 200: its box is kept from its shape (a square while the shape is not known)
+    const ratio = known ? w / hh : 1;
+    img.style.aspectRatio = String(ratio);
+    img.style.width = `${Math.round(Math.min(200, 200 * ratio))}px`;
+  } else if (known) {
     img.style.aspectRatio = `${w} / ${hh}`;
     img.style.width = `${Math.round(Math.min(w, (320 * w) / hh, 340))}px`;
+  } else {
+    img.style.aspectRatio = '4 / 3';   // the shape is not known: a usual one, so that the correction later is small
+    img.style.width = '240px';
   }
   return img;
 }
@@ -1287,7 +1296,7 @@ function messageNode(m, ctx, prev) {
     m.kind === 'call' ? h('div', { class: 'abub-text' }, `📞 Звонок: ${m.text.replace(':video', ' (видео)')}${m.duration ? `, ${m.duration} с` : ''}`) : '',
     m.file && m.kind === 'image' ? h('a', { href: `/api/admin/files/${m.file.id}`, target: '_blank', rel: 'noopener' }, sized(h('img', { class: `abub-img${isSticker(m.file) ? ' abub-sticker' : ''}`, src: `/api/admin/files/${m.file.id}`, alt: '', loading: 'lazy' }), m.file)) : '',
     m.file && (m.kind === 'voice' || m.kind === 'audio') ? voiceBubble(m) : '',
-    m.file && m.kind === 'video' && isMotion(m.file) ? lazyVideo(h('video', { class: 'abub-vid abub-motion', autoplay: !nearScreen, muted: true, loop: true, playsinline: true, src: `/api/admin/files/${m.file.id}` })) : '',
+    m.file && m.kind === 'video' && isMotion(m.file) ? lazyVideo(sized(h('video', { class: 'abub-vid abub-motion', autoplay: !nearScreen, muted: true, loop: true, playsinline: true, src: `/api/admin/files/${m.file.id}` }), m.file)) : '',
     m.file && m.kind === 'video' && !isMotion(m.file) ? h('div', { class: 'abub-video' }, player(lazyVideo(sizedVideo(h('video', { class: 'abub-vid', controls: true, preload: 'metadata', playsinline: true, src: `/api/admin/files/${m.file.id}`, poster: m.file.thumb || undefined }), m.file))), h('a', { class: 'abub-dl', href: `/api/admin/files/${m.file.id}`, target: '_blank', rel: 'noopener' }, `${m.file.name} (${fmtBytes(m.file.size)})`)) : '',
     m.file && !['image', 'voice', 'audio', 'video'].includes(m.kind) ? h('div', { class: 'abub-text' }, kindIcon, ' ', h('a', { href: `/api/admin/files/${m.file.id}`, target: '_blank', rel: 'noopener', onclick: (e) => { if (viewable(m.file)) { e.preventDefault(); viewOffice(m.file); return; } if (isOffice(m.file)) { e.preventDefault(); openDocument({ url: `/api/admin/files/${m.file.id}`, name: m.file.name, mime: m.file.mime, id: m.file.id }, { toast: (x) => notify(x, 2500) }); return; } if (!canOpenNative()) return; e.preventDefault(); openNative({ url: `/api/admin/files/${m.file.id}`, name: m.file.name, mime: m.file.mime, id: m.file.id }).then((ok) => { if (!ok) window.open(`/api/admin/files/${m.file.id}`, '_blank', 'noopener'); }); } }, m.file.name), ` (${fmtBytes(m.file.size)}) `, h('a', { class: 'abub-dl', href: `/api/admin/files/${m.file.id}?download=1`, download: m.file.name, title: 'Скачать файл' }, '⬇ скачать')) : '',
     m.kind === 'location' ? locationLine(m.text) : '',
@@ -1655,12 +1664,22 @@ async function showChat(id, focus = null) {   // focus: a message to scroll to (
       more = r.has_more; moreBtn.hidden = !more;
       holdAnchor();
       // the pictures above arrive later and push everything down: keep the same message in place until the user moves on
-      clearTimeout(loadEarlier.t);
-      loadEarlier.t = setTimeout(() => { anchor = null; }, 8000);
     } finally { loading = false; }
   };
   moreBtn.onclick = loadEarlier;
   list.addEventListener('load', () => { if (stick && Date.now() - lastScrollAt > 800) toEnd(); else if (!stick) holdAnchor(); }, true);   // pictures change the height as they arrive
+  // whatever else changes the height (a video that learns its shape, a font, a preview): the end stays the end, the place being read stays where it is
+  if (typeof ResizeObserver === 'function') {
+    let lastH = 0;
+    const grew = new ResizeObserver(() => {
+      if (!list.isConnected) { grew.disconnect(); return; }
+      const hNow = list.offsetHeight;
+      if (hNow === lastH) return;
+      lastH = hNow;
+      if (stick && Date.now() - lastScrollAt > 800) toEnd(); else if (!stick) holdAnchor();
+    });
+    grew.observe(list);
+  }
   let ready = false;   // the page settles on the newest message first; its own scrolling must not count as the user's
   setTimeout(() => { ready = true; }, 900);
   let lastScrollAt = 0;
@@ -1671,7 +1690,8 @@ async function showChat(id, focus = null) {   // focus: a message to scroll to (
     if (!ready) return;
     const sc = scroller();
     if (sc.scrollHeight - sc.scrollTop - sc.clientHeight > 160) stick = false;   // scrolled away from the end by any means (wheel, bar, touch, keys)
-    if (anchor) { const el = bubbleOf(anchor.id); if (el) anchor.top = el.getBoundingClientRect().top; }
+    if (!stick && Date.now() - lastScrollAt < 800) anchor = takeAnchor();   // the reader moved: this is the place to keep
+    else if (anchor) { const el = bubbleOf(anchor.id); if (el) anchor.top = el.getBoundingClientRect().top; }
     // reached the beginning of what is loaded: bring the earlier part in, without a button press
     if (more && !loading && moreBtn.getBoundingClientRect().bottom > -200 && moreBtn.getBoundingClientRect().top < innerHeight) loadEarlier();
   };

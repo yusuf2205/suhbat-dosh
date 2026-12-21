@@ -1931,7 +1931,7 @@ function buildFileInner(m) {
     blurUnder(img, f);
     // like Telegram: a picture that is on screen is fetched whole in the background, so opening it is instant
     if (f.thumb && !m.once && !S.chats.get(m.chat_id)?.secret) img.addEventListener('load', () => (window.requestIdleCallback || setTimeout)(() => { if (autoPhotosOn()) prefetch(f.url, S.chats.get(m.chat_id)?.type); }), { once: true });
-    return h('button', { class: 'media media-btn', type: 'button', 'aria-label': f.name, onclick: open, onpointerdown: () => prefetch(f.url, S.chats.get(m.chat_id)?.type) }, img);   // a tap: the person is about to look, so this one is fetched even on a poor connection
+    return h('button', { class: 'media media-btn', type: 'button', 'aria-label': f.name, onclick: open, onpointerdown: () => prefetch(f.url, S.chats.get(m.chat_id)?.type, { urgent: true }) }, img);   // a tap: the person is about to look, so this one is fetched even on a poor connection
   }
   if (isVideoNote(m)) return videoNoteNode(m);
   if (m.kind === 'video') {

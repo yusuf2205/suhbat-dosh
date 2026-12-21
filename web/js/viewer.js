@@ -7,7 +7,7 @@ import { S } from './state.js';
 import { api } from './net.js';
 import { icon } from './icons.js';
 import { confirmDialog, fmtDay, fmtTime, modal, popMenu, toast } from './ui.js';
-import { cachedBlobUrl, clearAll, prefetch, usage } from './mediacache.js';
+import { cachedBlobUrl, clearAll, foreground, prefetch, usage } from './mediacache.js';
 import { autoPhotosOn } from './downloads.js';
 import { canSaveToGallery, saveToGallery } from './gallery.js';
 import { pdfNode } from './pdfview.js';
@@ -286,6 +286,8 @@ export async function openViewer(chatId, messageId, single = null, origin = null
         }
       });
       v.addEventListener('error', () => { if (my === token) fail(m); });
+      // the start of the video is what the person waits for: the pictures that are fetched ahead step aside until it plays (it is streamed, it does not wait for the whole file)
+      foreground(new Promise((done) => { for (const ev of ['canplay', 'error']) v.addEventListener(ev, done, { once: true }); setTimeout(done, 8000); }));
       const rate = speedRow(v);
       rate.classList.add('viewer-spd');
       stage.append(v, rate);
